@@ -40,7 +40,26 @@ internal static class RecoilSettings
     public static ConfigEntry<float> ForegripLeverageScale = null!;
     public static ConfigEntry<float> WeaponCustomizerInfluence = null!;
 
-    // 05. Diagnostics (IsAdvanced = true)
+    // 05. Advanced Tuning (Curves & Clamps - IsAdvanced = true)
+    public static ConfigEntry<float> VisualKickBackGain = null!;
+    public static ConfigEntry<float> ErgoInfluenceHalfSpan = null!;
+    public static ConfigEntry<float> MuzzleBrakeMaxGasCut = null!;
+    public static ConfigEntry<float> CompensatorMaxPortFrac = null!;
+    public static ConfigEntry<float> SuppressorMaxGasCut = null!;
+    public static ConfigEntry<float> StockBaseQuality = null!;
+    public static ConfigEntry<float> StockBoreTrimGain = null!;
+    public static ConfigEntry<float> ForegripRecoilGain = null!;
+    public static ConfigEntry<float> ReachInfluenceHalfSpan = null!;
+    public static ConfigEntry<float> GasBlockMaxBcgCut = null!;
+    public static ConfigEntry<float> TorsoPitchYieldRate = null!;
+    public static ConfigEntry<float> TorsoYawYieldRate = null!;
+    public static ConfigEntry<float> UnanchoredYawPenalty = null!;
+    public static ConfigEntry<float> RapidFireGripShift = null!;
+    public static ConfigEntry<float> PistolForearmInertia = null!;
+    public static ConfigEntry<float> WcMaxStockAxialCm = null!;
+    public static ConfigEntry<float> WcMaxStockVerticalMm = null!;
+
+    // 06. Diagnostics (IsAdvanced = true)
     public static ConfigEntry<float> DebugHudX = null!;
     public static ConfigEntry<float> DebugHudY = null!;
     public static ConfigEntry<bool> VerboseLogging = null!;
@@ -53,7 +72,8 @@ internal static class RecoilSettings
         const string secAssist = "02. Game Assists (Uncoupled)";
         const string secOp = "03. Operator & Skills";
         const string secAdv = "04. Advanced Multipliers";
-        const string secDiag = "05. Diagnostics";
+        const string secTune = "05. Advanced Tuning (Curves & Clamps)";
+        const string secDiag = "06. Diagnostics";
 
         Enabled = config.Bind(secGen, "Enable Mod", true, new ConfigDescription(
             "Enable Physically Accurate Recoil for the local player (AI bots always use vanilla). Toggle off live in Hideout for instant A/B comparison.",
@@ -150,7 +170,76 @@ internal static class RecoilSettings
             "How strongly custom foregrip and stock bone positions from com.tyfon.weaponcustomizer affect leverage, inertia, and bore-axis offset (0 = ignore).",
             new AcceptableValueRange<float>(0.0f, 1.5f), new ConfigurationManagerAttributes { Order = 10, IsAdvanced = true }));
 
-        // 05. Diagnostics
+        // 05. Advanced Tuning (Curves & Clamps)
+        VisualKickBackGain = config.Bind(secTune, "Visual Rearward Kickback Gain", 2.2f, new ConfigDescription(
+            "Visual scale mapping physical shoulder compression to EFT HandPositionRecoil (compensates for EFT's 0.65x FOV Z-scale; default 2.2x gives ~35-40mm on 5.56).",
+            new AcceptableValueRange<float>(0.5f, 4.0f), new ConfigurationManagerAttributes { Order = 170, IsAdvanced = true }));
+
+        ErgoInfluenceHalfSpan = config.Bind(secTune, "Ergonomics Influence (+/- Half-Span)", 0.12f, new ConfigDescription(
+            "Half-span of Ergonomics stiffness swing across 0..100 Ergo (0.12 = 0.88x..1.12x; 0.0 = Ergonomics has zero recoil effect).",
+            new AcceptableValueRange<float>(0.0f, 0.40f), new ConfigurationManagerAttributes { Order = 160, IsAdvanced = true }));
+
+        MuzzleBrakeMaxGasCut = config.Bind(secTune, "Muzzle Brake Max Gas Redirection", 0.62f, new ConfigDescription(
+            "Maximum fraction of propellant-gas momentum redirected by top muzzle brakes (0.62 = 62% of gas, never affects bullet momentum).",
+            new AcceptableValueRange<float>(0.10f, 0.85f), new ConfigurationManagerAttributes { Order = 150, IsAdvanced = true, ShowRangeAsPercent = true }));
+
+        CompensatorMaxPortFrac = config.Bind(secTune, "Compensator Max Upward Port Fraction", 0.018f, new ConfigDescription(
+            "Maximum upward-venting gas fraction creating downward muzzle torque on top compensators (tau = frac * p_gas * L_muzzle).",
+            new AcceptableValueRange<float>(0.002f, 0.050f), new ConfigurationManagerAttributes { Order = 140, IsAdvanced = true }));
+
+        SuppressorMaxGasCut = config.Bind(secTune, "Suppressor Max Gas Reduction", 0.38f, new ConfigDescription(
+            "Maximum fraction of propellant-gas momentum slowed inside a traditional suppressor.",
+            new AcceptableValueRange<float>(0.05f, 0.70f), new ConfigurationManagerAttributes { Order = 130, IsAdvanced = true, ShowRangeAsPercent = true }));
+
+        StockBaseQuality = config.Bind(secTune, "Stock Baseline Coupling Quality", 0.84f, new ConfigDescription(
+            "Baseline shoulder coupling quality of a standard unfolded stock before -Recoil% upgrades (higher = less gap between basic and meta stocks).",
+            new AcceptableValueRange<float>(0.50f, 1.00f), new ConfigurationManagerAttributes { Order = 120, IsAdvanced = true, ShowRangeAsPercent = true }));
+
+        StockBoreTrimGain = config.Bind(secTune, "Stock Bore-Offset Trim Gain", 0.24f, new ConfigDescription(
+            "How strongly stock -Recoil% flattens the vertical bore-to-shoulder lever arm h.",
+            new AcceptableValueRange<float>(0.0f, 0.60f), new ConfigurationManagerAttributes { Order = 110, IsAdvanced = true }));
+
+        ForegripRecoilGain = config.Bind(secTune, "Foregrip -Recoil% Leverage Gain", 1.45f, new ConfigDescription(
+            "Multiplier converting foregrip -Recoil% into rotational hand leverage (1.45 -> a -5% grip adds ~+7% leverage).",
+            new AcceptableValueRange<float>(0.0f, 3.50f), new ConfigurationManagerAttributes { Order = 100, IsAdvanced = true }));
+
+        ReachInfluenceHalfSpan = config.Bind(secTune, "Support-Hand Reach (+/- Half-Span)", 0.14f, new ConfigDescription(
+            "Half-span of support-hand forward reach leverage (0.14 = 0.86x..1.14x from short to long handguards/WeaponCustomizer slides).",
+            new AcceptableValueRange<float>(0.0f, 0.40f), new ConfigurationManagerAttributes { Order = 90, IsAdvanced = true }));
+
+        GasBlockMaxBcgCut = config.Bind(secTune, "Adjustable Gas Block Max BCG Cut", 0.32f, new ConfigDescription(
+            "Maximum BCG Stage 2/3 impulse reduction from lightweight adjustable gas blocks.",
+            new AcceptableValueRange<float>(0.0f, 0.55f), new ConfigurationManagerAttributes { Order = 80, IsAdvanced = true, ShowRangeAsPercent = true }));
+
+        TorsoPitchYieldRate = config.Bind(secTune, "Torso Pitch Climb Rate (1/s)", 3.6f, new ConfigDescription(
+            "Base viscoplastic upper-body pitch yield rate (higher = faster unmanaged spray climb).",
+            new AcceptableValueRange<float>(1.0f, 8.0f), new ConfigurationManagerAttributes { Order = 70, IsAdvanced = true }));
+
+        TorsoYawYieldRate = config.Bind(secTune, "Torso Yaw Drift Rate (1/s)", 2.3f, new ConfigDescription(
+            "Base viscoplastic upper-body horizontal drift rate.",
+            new AcceptableValueRange<float>(0.5f, 6.0f), new ConfigurationManagerAttributes { Order = 60, IsAdvanced = true }));
+
+        UnanchoredYawPenalty = config.Bind(secTune, "Unanchored Horizontal Penalty", 1.15f, new ConfigDescription(
+            "Extra horizontal dispersion multiplier when firing without shoulder anchor (bare pistols / folded stocks).",
+            new AcceptableValueRange<float>(0.0f, 2.50f), new ConfigurationManagerAttributes { Order = 50, IsAdvanced = true }));
+
+        RapidFireGripShift = config.Bind(secTune, "Rapid-Fire Grip-Shift Jitter", 0.95f, new ConfigDescription(
+            "Max extra horizontal grip-shift dispersion during rapid bursts / high-RPM sprays while the muzzle is still deflected.",
+            new AcceptableValueRange<float>(0.0f, 2.50f), new ConfigurationManagerAttributes { Order = 40, IsAdvanced = true }));
+
+        PistolForearmInertia = config.Bind(secTune, "Unstocked Pistol Arm Inertia (kg*m^2)", 0.085f, new ConfigDescription(
+            "Effective wrist + two-forearm rotational inertia for bare handguns (higher = calmer first-shot pistol flip).",
+            new AcceptableValueRange<float>(0.03f, 0.16f), new ConfigurationManagerAttributes { Order = 30, IsAdvanced = true }));
+
+        WcMaxStockAxialCm = config.Bind(secTune, "WeaponCustomizer Max Stock Axial Clamp (cm)", 10.0f, new ConfigDescription(
+            "Maximum rearward length-of-pull offset (cm) accepted from WeaponCustomizer stock adjustments.",
+            new AcceptableValueRange<float>(0.0f, 20.0f), new ConfigurationManagerAttributes { Order = 20, IsAdvanced = true }));
+
+        WcMaxStockVerticalMm = config.Bind(secTune, "WeaponCustomizer Max Stock Vertical Clamp (mm)", 15.0f, new ConfigDescription(
+            "Maximum vertical comb height shift (mm) accepted from WeaponCustomizer stock adjustments.",
+            new AcceptableValueRange<float>(0.0f, 35.0f), new ConfigurationManagerAttributes { Order = 10, IsAdvanced = true }));
+
+        // 06. Diagnostics
         DebugHudX = config.Bind(secDiag, "Debug HUD X Position", 16f, new ConfigDescription(
             "Screen X offset in pixels for the Debug HUD.",
             new AcceptableValueRange<float>(0f, 3840f), new ConfigurationManagerAttributes { Order = 30, IsAdvanced = true }));
@@ -234,6 +323,23 @@ internal static class RecoilSettings
         Watch(StockCouplingScale);
         Watch(ForegripLeverageScale);
         Watch(WeaponCustomizerInfluence);
+        Watch(VisualKickBackGain);
+        Watch(ErgoInfluenceHalfSpan);
+        Watch(MuzzleBrakeMaxGasCut);
+        Watch(CompensatorMaxPortFrac);
+        Watch(SuppressorMaxGasCut);
+        Watch(StockBaseQuality);
+        Watch(StockBoreTrimGain);
+        Watch(ForegripRecoilGain);
+        Watch(ReachInfluenceHalfSpan);
+        Watch(GasBlockMaxBcgCut);
+        Watch(TorsoPitchYieldRate);
+        Watch(TorsoYawYieldRate);
+        Watch(UnanchoredYawPenalty);
+        Watch(RapidFireGripShift);
+        Watch(PistolForearmInertia);
+        Watch(WcMaxStockAxialCm);
+        Watch(WcMaxStockVerticalMm);
     }
 
     private static void NotifyChanged()
@@ -265,5 +371,23 @@ internal static class RecoilSettings
         sim.Multipliers.StockCouplingScale = StockCouplingScale.Value;
         sim.Multipliers.ForegripLeverageScale = ForegripLeverageScale.Value;
         sim.Multipliers.WeaponCustomizerInfluence = WeaponCustomizerInfluence.Value;
+
+        sim.Multipliers.VisualKickBackGain = VisualKickBackGain.Value;
+        sim.Multipliers.ErgoInfluenceHalfSpan = ErgoInfluenceHalfSpan.Value;
+        sim.Multipliers.MuzzleBrakeMaxGasCut = MuzzleBrakeMaxGasCut.Value;
+        sim.Multipliers.CompensatorMaxPortFrac = CompensatorMaxPortFrac.Value;
+        sim.Multipliers.SuppressorMaxGasCut = SuppressorMaxGasCut.Value;
+        sim.Multipliers.StockBaseQuality = StockBaseQuality.Value;
+        sim.Multipliers.StockBoreTrimGain = StockBoreTrimGain.Value;
+        sim.Multipliers.ForegripRecoilGain = ForegripRecoilGain.Value;
+        sim.Multipliers.ReachInfluenceHalfSpan = ReachInfluenceHalfSpan.Value;
+        sim.Multipliers.GasBlockMaxBcgCut = GasBlockMaxBcgCut.Value;
+        sim.Multipliers.TorsoPitchYieldRate = TorsoPitchYieldRate.Value;
+        sim.Multipliers.TorsoYawYieldRate = TorsoYawYieldRate.Value;
+        sim.Multipliers.UnanchoredYawPenalty = UnanchoredYawPenalty.Value;
+        sim.Multipliers.RapidFireGripShift = RapidFireGripShift.Value;
+        sim.Multipliers.PistolForearmInertia = PistolForearmInertia.Value;
+        sim.Multipliers.WcMaxStockAxialCm = WcMaxStockAxialCm.Value;
+        sim.Multipliers.WcMaxStockVerticalMm = WcMaxStockVerticalMm.Value;
     }
 }

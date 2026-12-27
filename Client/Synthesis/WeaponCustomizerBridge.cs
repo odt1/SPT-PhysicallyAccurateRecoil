@@ -66,12 +66,13 @@ internal static class WeaponCustomizerBridge
     }
 
     /// <summary>
-    /// Returns the world-space position delta applied by WeaponCustomizer to <paramref name="bone"/>,
-    /// or false if the bone is not customized or WeaponCustomizer is not installed.
+    /// Returns the unscaled parent-local position delta (Position - OriginalPosition) applied by
+    /// WeaponCustomizer to <paramref name="bone"/>. Staying in parent-local space avoids EFT's
+    /// RibcageScaleCurrent FOV scaling completely.
     /// </summary>
-    public static bool TryGetWorldDelta(Transform? bone, out Vector3 worldDelta)
+    public static bool TryGetLocalDelta(Transform? bone, out Vector3 localDeltaInParent)
     {
-        worldDelta = Vector3.zero;
+        localDeltaInParent = Vector3.zero;
         if (bone == null || bone.parent == null || !IsAvailable)
             return false;
 
@@ -91,22 +92,26 @@ internal static class WeaponCustomizerBridge
                 return false;
 
             Vector3 localDelta = cur.Value - orig.Value;
-            if (localDelta.sqrMagnitude < 1e-8f)
+            if (localDelta.sqrMagnitude < 1e-8f
+                || float.IsNaN(localDelta.x) || float.IsNaN(localDelta.y) || float.IsNaN(localDelta.z))
                 return false;
 
-            worldDelta = bone.parent.TransformVector(localDelta);
-            if (float.IsNaN(worldDelta.x) || float.IsNaN(worldDelta.y) || float.IsNaN(worldDelta.z))
-            {
-                worldDelta = Vector3.zero;
-                return false;
-            }
-
+            localDeltaInParent = localDelta;
             return true;
         }
         catch
         {
-            worldDelta = Vector3.zero;
+            localDeltaInParent = Vector3.zero;
             return false;
         }
+    }
+
+    public static bool TryGetWorldDelta(Transform? bone, out Vector3 worldDelta)
+    {
+        worldDelta = Vector3.zero;
+        if (!TryGetLocalDelta(bone, out Vector3 localDelta) || bone == null || bone.parent == null)
+            return false;
+        worldDelta = bone.parent.TransformVector(localDelta);
+        return true;
     }
 }

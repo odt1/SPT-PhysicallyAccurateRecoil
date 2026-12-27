@@ -334,6 +334,7 @@ internal static class WeaponArchetypeDatabase
         string wc = template?.weapClass ?? string.Empty;
         string cal = template?.ammoCaliber ?? string.Empty;
         string name = template != null ? GetLocalizedName(template) : "Modded Weapon";
+        string search = (name + " " + (template?.Name ?? "") + " " + (template?.ShortName ?? "")).ToLowerInvariant();
         double rpm = template != null && template.bFirerate > 0 ? SafeMath.Clamp(template.bFirerate, 20, 2000) : 650.0;
         bool bolt = template != null && template.BoltAction;
 
@@ -350,6 +351,38 @@ internal static class WeaponArchetypeDatabase
         else if (isShotgun)
         {
             e = rpm >= 150 ? ShotgunSemi : ShotgunPump;
+        }
+        else if (search.Contains("vector") || search.Contains("kriss"))
+        {
+            e = VectorSuperV;
+        }
+        else if (search.Contains("mp5") || search.Contains("mp9"))
+        {
+            e = RollerSmg;
+        }
+        else if (search.Contains("416") || search.Contains("scar") || search.Contains("mcx") || search.Contains("spear")
+              || search.Contains("aug") || search.Contains("g36") || search.Contains("mdr") || search.Contains("fal")
+              || search.Contains("sa58") || search.Contains("sa-58") || search.Contains("svds") || search.Contains("sks")
+              || search.Contains("g28") || search.Contains("mpx") || search.Contains("mp7"))
+        {
+            bool heavyCal = cal.IndexOf("762x51", StringComparison.OrdinalIgnoreCase) >= 0
+                || cal.IndexOf("762x54", StringComparison.OrdinalIgnoreCase) >= 0
+                || cal.IndexOf("68x51", StringComparison.OrdinalIgnoreCase) >= 0;
+            e = wc.Equals("smg", StringComparison.OrdinalIgnoreCase)
+                ? ShortPistonSmg
+                : (heavyCal ? ShortPiston308 : ShortPiston556);
+        }
+        else if (search.Contains("ak") || search.Contains("rpk") || search.Contains("pkm") || search.Contains("pkp")
+              || search.Contains("rpd") || search.Contains("val") || search.Contains("vss") || search.Contains("vepr")
+              || search.Contains("galil") || search.Contains("sig 55"))
+        {
+            e = wc.Equals("machinegun", StringComparison.OrdinalIgnoreCase) ? LmgLongPiston : Ak545;
+        }
+        else if (search.Contains("m4") || search.Contains("ar15") || search.Contains("ar-15") || search.Contains("mk18")
+              || search.Contains("sr-25") || search.Contains("rsass") || search.Contains("mk47"))
+        {
+            bool heavyCal = cal.IndexOf("762x51", StringComparison.OrdinalIgnoreCase) >= 0;
+            e = heavyCal ? Ar10Di : Ar15Di;
         }
         else if (wc.Equals("smg", StringComparison.OrdinalIgnoreCase))
         {
@@ -397,9 +430,31 @@ internal static class WeaponArchetypeDatabase
         {
             string loc = template._id.LocalizedShortName();
             if (!string.IsNullOrEmpty(loc) && !string.Equals(loc, template._id.ToString(), StringComparison.OrdinalIgnoreCase))
-                return loc;
+                return StripRichTextTags(loc);
         }
         catch { }
-        return !string.IsNullOrEmpty(template.ShortName) ? template.ShortName : (template.Name ?? "Item");
+        string raw = !string.IsNullOrEmpty(template.ShortName) ? template.ShortName : (template.Name ?? "Item");
+        return StripRichTextTags(raw);
+    }
+
+    /// <summary>
+    /// Strips Unity rich-text tags (such as &lt;color=#FFFFFF&gt;...&lt;/color&gt; injected by item-coloring mods).
+    /// </summary>
+    internal static string StripRichTextTags(string s)
+    {
+        if (string.IsNullOrEmpty(s) || s.IndexOf('<') < 0)
+            return s;
+
+        var buf = new char[s.Length];
+        int len = 0;
+        bool inTag = false;
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (c == '<') { inTag = true; continue; }
+            if (c == '>' && inTag) { inTag = false; continue; }
+            if (!inTag) buf[len++] = c;
+        }
+        return new string(buf, 0, len).Trim();
     }
 }

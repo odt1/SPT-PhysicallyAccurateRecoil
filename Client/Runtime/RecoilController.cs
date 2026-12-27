@@ -79,6 +79,18 @@ internal static class RecoilController
     private static bool _latchedOffByErrors;
     private const int MaxConsecutiveErrors = 5;
 
+    // Zero-allocation burst summary telemetry (emits 1 clean [Burst] line after firing settles when VerboseLogging=ON)
+    private static int _burstShots;
+    private static double _burstIdleTimer;
+    private static double _burstPeakHandP;
+    private static double _burstPeakHandYAbs;
+    private static double _burstPeakZmm;
+    private static double _burstPeakShockDeg;
+    private static double _burstTotalCamP;
+    private static double _burstTotalCamY;
+    private static Stance _burstStance;
+    private static bool _burstAds;
+
     // Public read-only accessors for Debug HUD
     public static bool IsActive => RecoilSettings.Enabled.Value && !_latchedOffByErrors && !_bypassActive && _localEffect != null;
     public static bool IsLatchedOff => _latchedOffByErrors;
@@ -127,7 +139,20 @@ internal static class RecoilController
         _consecutiveErrors = 0;
         _latchedOffByErrors = false;
         _lastOutput = default;
+        ResetBurstStats();
         Simulator.ClearTransientState();
+    }
+
+    private static void ResetBurstStats()
+    {
+        _burstShots = 0;
+        _burstIdleTimer = 0.0;
+        _burstPeakHandP = 0.0;
+        _burstPeakHandYAbs = 0.0;
+        _burstPeakZmm = 0.0;
+        _burstPeakShockDeg = 0.0;
+        _burstTotalCamP = 0.0;
+        _burstTotalCamY = 0.0;
     }
 
     /// <summary>
@@ -264,13 +289,21 @@ internal static class RecoilController
         {
             WeaponPhysicsSnapshot s = Simulator.Snapshot;
             Plugin.Log.LogInfo(
-                $"[Synth] {arch.Name} ({arch.Action}{(arch.IsFallbackArchetype ? ", FALLBACK" : "")}) | " +
-                $"M={s.WeaponMassKg:F2}kg I_p={s.PitchInertia:F3} | Ammo={ammo.Name} v={s.ActualVelocityMps:F0}m/s p_tot={s.TotalImpulseNs:F2}N*s | " +
-                $"Muzzle={diag.MuzzleLabel} (cut -{s.BrakeReductionPct:F1}%, comp={s.CompTorqueNms:F4}, bp={s.EffectiveBackpressure:F2}) | " +
-                $"Stock={diag.StockLabel} (coup={s.StockCoupling * 100:F0}%, h={s.BoreOffsetM * 1000:F1}mm) | " +
-                $"Geo={diag.GeometrySource} L={s.MuzzleDistM * 100:F1}cm reach={s.EffectiveHandguardReachM * 100:F1}cm | " +
-                $"Axes: pos=({_axes.PosKickAxis},{_axes.PosKickSign:+0;-0}) pitch=({_axes.RotPitchAxis},{_axes.RotPitchSign:+0;-0}) " +
-                $"yaw=({_axes.RotYawAxis},{_axes.RotYawSign:+0;-0}) cam=({_axes.CamShockAxis},{_axes.CamShockSign:+0;-0})");
+                $"[Synth] {arch.Name} ({diag.WeaponTemplateId}, {diag.WeaponClass}, {arch.Action}{(arch.IsFallbackArchetype ? ", FALLBACK" : "")}, {arch.Rpm:F0} RPM) | " +
+                $"M={s.WeaponMassKg:F2}kg (bar={mods.BarrelWeightKg:F2} muz={mods.MuzzleWeightKg:F2} stk={mods.StockWeightKg:F2} mag={mods.AmmoMassKg:F2}) | " +
+                $"I_p={s.PitchInertia:F3} I_y={s.YawInertia:F3} | Ergo={mods.TotalErgonomics:F0} Dur={mods.Durability:F0}% SF={mods.DirectSpeedFactor:F3}");
+            Plugin.Log.LogInfo(
+                $"  [Ammo] {ammo.Name} ({ammo.TemplateId}, {ammo.Caliber}) | BM={ammo.BulletMassGrams:F2}g x{ammo.ProjectileCount} -> Ejecta={ammo.ComputeTotalEjectaKg() * 1000.0:F1}g Powder={ammo.ComputePowderMassKg() * 1000.0:F2}g | " +
+                $"v={ammo.InitialSpeedMps:F0}->{s.ActualVelocityMps:F0}m/s | p_b={s.BulletImpulseNs:F2} + p_g={s.RawGasImpulseNs:F2}->{s.EffectiveGasImpulseNs:F2} ({s.GasFraction * 100:F0}%) = p_tot={s.TotalImpulseNs:F2}N*s (E_r={s.FreeRecoilEnergyJ:F1}J)");
+            Plugin.Log.LogInfo(
+                $"  [Mods] Barrel: {diag.BarrelDetail} | Muzzle: {diag.MuzzleDetail} [cut -{s.BrakeReductionPct:F1}%, comp={s.CompTorqueNms:F4}, bp={s.EffectiveBackpressure:F2}]");
+            Plugin.Log.LogInfo(
+                $"  [Rig ] Stock: {diag.StockDetail} [coup={s.StockCoupling * 100:F0}%, h={s.BoreOffsetM * 1000:F1}mm] | {diag.ForegripHandguardGasDetail}");
+            Plugin.Log.LogInfo(
+                $"  [Geo ] {diag.GeometrySource}: {diag.RigidGeoDetail} | L_muz={s.MuzzleDistM * 100:F1}cm reach={s.EffectiveHandguardReachM * 100:F1}cm ({s.HandLeverage:F2}x) | " +
+                $"BCG S2={s.BcgImpulseNs:F2}N*s@{s.BcgBottomTimeS * 1000:F0}ms (lev={s.BcgPitchLeverM * 1000:F1}mm) | " +
+                $"Mults: Glob={Simulator.Multipliers.GlobalRecoilScale:F2} V={Simulator.Multipliers.VerticalClimbScale:F2} H={Simulator.Multipliers.HorizontalYawScale:F2} Z={Simulator.Multipliers.KickBackZScale:F2}x{Simulator.Multipliers.VisualKickBackGain:F1} Punch={Simulator.Multipliers.CheekShockScale:F2} | " +
+                $"Axes: pos=({_axes.PosKickAxis},{_axes.PosKickSign:+0;-0}) pitch=({_axes.RotPitchAxis},{_axes.RotPitchSign:+0;-0}) yaw=({_axes.RotYawAxis},{_axes.RotYawSign:+0;-0}) cam=({_axes.CamShockAxis},{_axes.CamShockSign:+0;-0})");
         }
     }
 
@@ -347,6 +380,13 @@ internal static class RecoilController
             // Double-barrel duplet fires both barrels together (~1.85x impulse); normal shots use pure physics 1.0x
             double shotScale = isDuplet ? 1.85 : 1.0;
             Simulator.FireShot(shotScale);
+            if (_burstShots == 0)
+            {
+                _burstStance = Simulator.Operator.Stance;
+                _burstAds = Simulator.Operator.Ads;
+            }
+            _burstShots++;
+            _burstIdleTimer = 0.0;
             _consecutiveErrors = 0;
             return true;
         }
@@ -398,6 +438,36 @@ internal static class RecoilController
             bool triggerHeld = _localFirearmController != null && _localFirearmController.autoFireOn;
             SimOutput output = Simulator.Step(deltaTime, triggerHeld);
             _lastOutput = output;
+
+            // Track live burst peaks (zero allocations; logs 1 summary line once burst settles when VerboseLogging=ON)
+            if (_burstShots > 0)
+            {
+                if (output.HandPitchDeg > _burstPeakHandP) _burstPeakHandP = output.HandPitchDeg;
+                double absY = Math.Abs(output.HandYawDeg);
+                if (absY > _burstPeakHandYAbs) _burstPeakHandYAbs = absY;
+                double zMm = output.HandPosZMeters * 1000.0;
+                if (zMm > _burstPeakZmm) _burstPeakZmm = zMm;
+                if (output.CheekShockDeg > _burstPeakShockDeg) _burstPeakShockDeg = output.CheekShockDeg;
+                _burstTotalCamP += output.DeltaCamPitchDeg;
+                _burstTotalCamY += output.DeltaCamYawDeg;
+
+                if (!triggerHeld)
+                    _burstIdleTimer += deltaTime;
+                else
+                    _burstIdleTimer = 0.0;
+
+                if (_burstIdleTimer >= 0.35)
+                {
+                    if (RecoilSettings.VerboseLogging.Value)
+                    {
+                        Plugin.Log.LogInfo(
+                            $"[Burst] {Simulator.Archetype.Name} | {_burstShots} rd ({_burstStance}, {(_burstAds ? "ADS" : "Hip")}) | " +
+                            $"Peak HandP={_burstPeakHandP:+0.00;-0.00}deg HandY=+-{_burstPeakHandYAbs:0.00}deg HandZ={_burstPeakZmm:0.1}mm Shock={_burstPeakShockDeg:+0.00;-0.00}deg | " +
+                            $"Net CamClimb={_burstTotalCamP:+0.00;-0.00}deg CamYaw={_burstTotalCamY:+0.00;-0.00}deg | EndSplit={output.HandPitchDeg:+0.00;-0.00}deg");
+                    }
+                    ResetBurstStats();
+                }
+            }
 
             // Write straight into NewRecoilShotEffect's Current vectors so ODT-EngineFixes ViewmodelInterpolation
             // seamlessly blends between 50 Hz ticks at 144+ FPS!

@@ -468,7 +468,8 @@ public sealed class RecoilSimulator
 
         double vertScale = SafeMath.FiniteClamp(Multipliers.VerticalClimbScale, 0.05, 3.0, 1.0);
         double yawScale = SafeMath.FiniteClamp(Multipliers.HorizontalYawScale, 0.0, 3.0, 1.0);
-        double kickZScale = SafeMath.FiniteClamp(Multipliers.KickBackZScale, 0.0, 3.0, 1.0);
+        double unanchPen = SafeMath.FiniteClamp(Multipliers.UnanchoredYawPenalty, 0.0, 2.5, 1.15);
+        double gripShiftMax = SafeMath.FiniteClamp(Multipliers.RapidFireGripShift, 0.0, 2.5, 0.95);
 
         double shotVar = 1.0 + NextGaussian() * 0.025;
         double pTot = s.TotalImpulseNs * shotVar * strength;
@@ -496,11 +497,12 @@ public sealed class RecoilSimulator
 
         // Lack of shoulder anchor (bare pistols / folded stocks) and firing while muzzle is still deflected
         // (rapid bursts / 1200 RPM machine pistols) naturally increase horizontal grip-shift dispersion.
-        double unanchoredYawMult = 1.0 + 1.15 * (1.0 - s.StockCoupling);
-        double rapidGripShift = 1.0 + Math.Min(0.95, Math.Abs(_pitch) * 18.0);
+        double unanchoredYawMult = 1.0 + unanchPen * (1.0 - s.StockCoupling);
+        double rapidGripShift = 1.0 + Math.Min(gripShiftMax, Math.Abs(_pitch) * 18.0);
         double effYawDisc = yawDisc * unanchoredYawMult * rapidGripShift;
 
         // Stage 1: Bullet + Propellant Gas (strictly gas-only compensator torque subtraction!)
+        // Physical Fz stays uncoupled from visual KickBackZScale so turning Z kick to 0 never breaks CheekShock!
         double rawTau1 = pS1 * s.BoreOffsetM;
         double tauPitch1 = (rawTau1 - s.CompTorqueNms * shotVar * strength) * vertScale;
         double yawBias = shoulderSign * pS1 * s.ShoulderLateralM * 0.65;
@@ -512,7 +514,7 @@ public sealed class RecoilSimulator
         {
             TStart = SimTime,
             Duration = 0.0025,
-            FzNs = pS1 * kickZScale,
+            FzNs = pS1,
             TauPitchNms = tauPitch1,
             TauYawNms = tauYaw1,
             TauRollNms = tauRoll1,
@@ -531,7 +533,7 @@ public sealed class RecoilSimulator
             {
                 TStart = SimTime + s.BcgBottomTimeS,
                 Duration = Math.Max(0.004, s.BcgBottomDurS),
-                FzNs = pS2 * kickZScale,
+                FzNs = pS2,
                 TauPitchNms = tauPitch2,
                 TauYawNms = tauYaw2,
                 TauRollNms = tauRoll2,
@@ -546,7 +548,7 @@ public sealed class RecoilSimulator
                 {
                     TStart = SimTime + s.BcgReturnTimeS,
                     Duration = 0.009,
-                    FzNs = pS3 * kickZScale,
+                    FzNs = pS3,
                     TauPitchNms = tauPitch3,
                     TauYawNms = tauYaw3,
                     TauRollNms = 0.0,
@@ -598,15 +600,17 @@ public sealed class RecoilSimulator
         deltaCamY = SafeMath.Clamp(deltaCamY, -12.0, 12.0);
 
         double shockScale = SafeMath.FiniteClamp(Multipliers.CheekShockScale, 0.0, 2.5, 1.0);
+        double kickZScale = SafeMath.FiniteClamp(Multipliers.KickBackZScale, 0.0, 3.0, 1.0);
+        double visZGain = SafeMath.FiniteClamp(Multipliers.VisualKickBackGain, 0.5, 4.0, 2.2);
 
         return new SimOutput(
-            handPosZMeters: SafeMath.Clamp(_z, -0.04, 0.12),
+            handPosZMeters: SafeMath.Clamp(_z * visZGain * kickZScale, -0.05, 0.16),
             handPitchDeg: SafeMath.Clamp(HandPitchViewRad * SafeMath.RadToDeg, -25.0, 45.0),
             handYawDeg: SafeMath.Clamp(HandYawViewRad * SafeMath.RadToDeg, -30.0, 30.0),
             handRollDeg: SafeMath.Clamp(_roll * SafeMath.RadToDeg, -25.0, 25.0),
             deltaCamPitchDeg: deltaCamP,
             deltaCamYawDeg: deltaCamY,
-            cheekShockDeg: SafeMath.Clamp(_shock * SafeMath.RadToDeg * shockScale, -8.0, 10.0),
+            cheekShockDeg: SafeMath.Clamp(_shock * SafeMath.RadToDeg * shockScale, -10.0, 14.0),
             torsoPitchDeg: _torsoPitch * SafeMath.RadToDeg,
             torsoYawDeg: _torsoYaw * SafeMath.RadToDeg,
             elasticPitchDeg: _pitch * SafeMath.RadToDeg,
@@ -677,14 +681,15 @@ public sealed class RecoilSimulator
         WeaponPhysicsSnapshot s = Snapshot;
         GetStanceFactors(out double mM, out double kM, out double cM, out double yM);
 
+        double ergoHalf = SafeMath.FiniteClamp(Multipliers.ErgoInfluenceHalfSpan, 0.0, 0.40, 0.12);
         double effErgo = SafeMath.Clamp(Mods.TotalErgonomics + ergoBonus, 0.0, 100.0);
-        double effErgoFactor = 0.88 + (effErgo / 100.0) * 0.24;
+        double effErgoFactor = (1.0 - ergoHalf) + (effErgo / 100.0) * (2.0 * ergoHalf);
 
         bool unstockedPistol = Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
+        double pistolArmI = SafeMath.FiniteClamp(Multipliers.PistolForearmInertia, 0.03, 0.16, 0.085);
         double mEff = s.WeaponMassKg + (1.6 + 5.2 * s.StockCoupling) * mM;
-        // Two outstretched hands + forearms gripping a bare pistol add ~0.085 kg*m^2 effective wrist/arm pitch inertia
-        double armPitchInertia = unstockedPistol ? 0.085 : (0.04 + 0.14 * s.StockCoupling);
-        double armYawInertia = unstockedPistol ? 0.085 : (0.04 + 0.13 * s.StockCoupling);
+        double armPitchInertia = unstockedPistol ? pistolArmI : (0.04 + 0.14 * s.StockCoupling);
+        double armYawInertia = unstockedPistol ? pistolArmI : (0.04 + 0.13 * s.StockCoupling);
         double iP = s.PitchInertia + armPitchInertia * mM;
         double iY = s.YawInertia + armYawInertia * mM;
         double iR = s.RollInertia + 0.015 * mM;
@@ -708,13 +713,16 @@ public sealed class RecoilSimulator
         // Velocity-Space Burgers Dashpot (energy-consistent torso yield, zero single-shot undershoot)
         double activeGain = SafeMath.Clamp((_firingActiveTime - delayS) / 0.12, 0.0, 1.0);
         double physBrace = 1.0 - 0.18 * activeGain;
-        double ergoYield = 1.08 - 0.16 * (effErgoFactor - 0.88) / 0.24;
+        double ergoNorm = ergoHalf > 1e-6 ? ((effErgoFactor - (1.0 - ergoHalf)) / (2.0 * ergoHalf)) : 0.5;
+        double ergoYield = 1.0 + ergoHalf * 0.65 - (2.0 * ergoHalf * 0.65) * ergoNorm;
         double compliance = SafeMath.FiniteClamp(Operator.TorsoCompliance, 0.35, 2.0, 1.0);
+        double baseYieldP = SafeMath.FiniteClamp(Multipliers.TorsoPitchYieldRate, 1.0, 8.0, 3.6);
+        double baseYieldY = SafeMath.FiniteClamp(Multipliers.TorsoYawYieldRate, 0.5, 6.0, 2.3);
 
-        double yieldRateP = 3.6 * compliance * yM * physBrace * ergoYield / torsoBrace;
+        double yieldRateP = baseYieldP * compliance * yM * physBrace * ergoYield / torsoBrace;
         double torsoVelP = _pitch >= 0.0 ? (yieldRateP * _pitch) : (0.35 * yieldRateP * _pitch);
 
-        double yieldRateY = 2.3 * compliance * yM * physBrace * yawDisc / torsoBrace;
+        double yieldRateY = baseYieldY * compliance * yM * physBrace * yawDisc / torsoBrace;
         double torsoVelY = yieldRateY * _yaw;
 
         double relVp = _vpitch - torsoVelP;
@@ -745,12 +753,13 @@ public sealed class RecoilSimulator
         _vroll += ar * h;
         _roll += _vroll * h;
 
-        // Cheek-weld / blast head transient shock (28 Hz critically damped)
+        // Cheek-weld / blast head transient shock (3.2 Hz critically damped, crisp across 50 Hz ticks:
+        // ~0.5-0.6 deg on 5.56, ~0.9 deg on 7.62x39, ~1.9 deg on .308, cleanly scalable 0x..2.5x)
         double mountDamp = 1.06 - 0.16 * (sightRec - 0.85) / 0.40;
         double shockDrive = ((Math.Max(0.0, az) * 0.0012 * s.CheekShockFactor) + (f1 * 0.0000014 * s.BlastConcussion)) * mountDamp;
-        const double kSh = 1150.0;
-        double cSh = 2.0 * 0.82 * Math.Sqrt(kSh);
-        double aSh = shockDrive * 85.0 - kSh * _shock - cSh * _vshock;
+        const double kSh = 420.0;
+        double cSh = 2.0 * 0.80 * Math.Sqrt(kSh);
+        double aSh = shockDrive * 1400.0 - kSh * _shock - cSh * _vshock;
         _vshock += aSh * h;
         _shock += _vshock * h;
 

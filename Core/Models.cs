@@ -266,6 +266,7 @@ public sealed class GameAssistConfig
 
 public sealed class AdvancedMultipliers
 {
+    // Master & Per-Channel Output Multipliers
     public double GlobalRecoilScale { get; set; } = 1.0;
     public double VerticalClimbScale { get; set; } = 1.0;
     public double HorizontalYawScale { get; set; } = 1.0;
@@ -278,6 +279,25 @@ public sealed class AdvancedMultipliers
     public double StockCouplingScale { get; set; } = 1.0;
     public double ForegripLeverageScale { get; set; } = 1.0;
     public double WeaponCustomizerInfluence { get; set; } = 1.0;
+
+    // Tunable Model Parameters ("Judgment Calls" - all exposed in F12 Advanced Settings)
+    public double VisualKickBackGain { get; set; } = 2.2;
+    public double ErgoInfluenceHalfSpan { get; set; } = 0.12;
+    public double MuzzleBrakeMaxGasCut { get; set; } = 0.62;
+    public double CompensatorMaxPortFrac { get; set; } = 0.018;
+    public double SuppressorMaxGasCut { get; set; } = 0.38;
+    public double StockBaseQuality { get; set; } = 0.84;
+    public double StockBoreTrimGain { get; set; } = 0.24;
+    public double ForegripRecoilGain { get; set; } = 1.45;
+    public double ReachInfluenceHalfSpan { get; set; } = 0.14;
+    public double GasBlockMaxBcgCut { get; set; } = 0.32;
+    public double TorsoPitchYieldRate { get; set; } = 3.6;
+    public double TorsoYawYieldRate { get; set; } = 2.3;
+    public double UnanchoredYawPenalty { get; set; } = 1.15;
+    public double RapidFireGripShift { get; set; } = 0.95;
+    public double PistolForearmInertia { get; set; } = 0.085;
+    public double WcMaxStockAxialCm { get; set; } = 10.0;
+    public double WcMaxStockVerticalMm { get; set; } = 15.0;
 
     public static readonly AdvancedMultipliers Identity = new();
 }

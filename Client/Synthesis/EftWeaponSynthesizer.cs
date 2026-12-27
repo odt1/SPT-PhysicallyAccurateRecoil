@@ -23,24 +23,47 @@ internal static class EftWeaponSynthesizer
 
     public readonly struct SynthesisDiagnostics
     {
+        public readonly string WeaponTemplateId;
+        public readonly string WeaponClass;
         public readonly string MuzzleLabel;
         public readonly string StockLabel;
         public readonly string GeometrySource;
         public readonly bool UsedWeaponCustomizerStock;
         public readonly bool UsedWeaponCustomizerGrip;
 
+        // Detailed attachment snapshot for extended debug logs
+        public readonly string BarrelDetail;
+        public readonly string MuzzleDetail;
+        public readonly string StockDetail;
+        public readonly string ForegripHandguardGasDetail;
+        public readonly string RigidGeoDetail;
+
         public SynthesisDiagnostics(
+            string weaponTemplateId,
+            string weaponClass,
             string muzzleLabel,
             string stockLabel,
             string geometrySource,
             bool usedWcStock,
-            bool usedWcGrip)
+            bool usedWcGrip,
+            string barrelDetail,
+            string muzzleDetail,
+            string stockDetail,
+            string foregripHandguardGasDetail,
+            string rigidGeoDetail)
         {
+            WeaponTemplateId = weaponTemplateId;
+            WeaponClass = weaponClass;
             MuzzleLabel = muzzleLabel;
             StockLabel = stockLabel;
             GeometrySource = geometrySource;
             UsedWeaponCustomizerStock = usedWcStock;
             UsedWeaponCustomizerGrip = usedWcGrip;
+            BarrelDetail = barrelDetail;
+            MuzzleDetail = muzzleDetail;
+            StockDetail = stockDetail;
+            ForegripHandguardGasDetail = foregripHandguardGasDetail;
+            RigidGeoDetail = rigidGeoDetail;
         }
     }
 
@@ -137,6 +160,7 @@ internal static class EftWeaponSynthesizer
         bool barrelIsIntegralSilencer = false;
         double barrelDurabBurn = 1.0;
         double barrelHeat = 1.0;
+        string barrelDetail = "Integral";
         foreach (Mod m in allMods)
         {
             if (m is Barrel b)
@@ -148,6 +172,7 @@ internal static class EftWeaponSynthesizer
                     barrelIsIntegralSilencer = bt.IsSilencer;
                     barrelDurabBurn = SafeMath.FiniteClamp(bt.DurabilityBurnModificator, 0.5, 2.5, 1.0);
                     barrelHeat = SafeMath.FiniteClamp(bt.HeatFactor, 0.5, 2.0, 1.0);
+                    barrelDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(bt)} (wt={barrelWeight:F2}kg vel={bt.Velocity:+0.0;-0.0;0}% cells={bt.ExtraSizeLeft}{(bt.IsSilencer ? " SIL" : "")})";
                 }
                 break;
             }
@@ -177,6 +202,7 @@ internal static class EftWeaponSynthesizer
 
         // 2. Muzzle device tree (OUTERMOST-DEVICE RULE: QD suppressor seals inner brake/comp!)
         MuzzleMod? outermostMuzzle = null;
+        MuzzleMod? innerAdapterMuzzle = null;
         int bestMuzzleDepth = -1;
         double totalMuzzleTreeWeight = 0.0;
         int muzzleModCount = 0;
@@ -188,20 +214,26 @@ internal static class EftWeaponSynthesizer
                 muzzleModCount++;
                 totalMuzzleTreeWeight += SafeMath.FiniteClamp(mm.Template?.Weight ?? 0.05, 0.0, 2.0, 0.05);
                 int depth = ComputeParentDepth(mm, weapon);
-                // Prefer Silencer at same or greater depth; otherwise deepest child in muzzle chain
                 bool isSilencer = mm is Silencer;
                 bool bestIsSilencer = outermostMuzzle is Silencer;
                 if (outermostMuzzle == null
                     || (isSilencer && !bestIsSilencer)
                     || (isSilencer == bestIsSilencer && depth > bestMuzzleDepth))
                 {
+                    if (outermostMuzzle != null)
+                        innerAdapterMuzzle = outermostMuzzle;
                     outermostMuzzle = mm;
                     bestMuzzleDepth = depth;
+                }
+                else if (innerAdapterMuzzle == null)
+                {
+                    innerAdapterMuzzle = mm;
                 }
             }
         }
 
         string muzzleLabel = "Bare";
+        string muzzleDetail = "None";
         mods.MuzzleWeightKg = totalMuzzleTreeWeight;
 
         if (outermostMuzzle != null && outermostMuzzle.Template is MuzzleModTemplate mmt)
@@ -211,12 +243,13 @@ internal static class EftWeaponSynthesizer
             mods.MuzzleRecoilPct = SafeMath.FiniteClamp(mmt.Recoil, -35.0, 15.0, 0.0);
             double dburn = SafeMath.FiniteClamp(mmt.DurabilityBurnModificator, 0.5, 2.5, 1.0);
             double heat = SafeMath.FiniteClamp(mmt.HeatFactor, 0.5, 2.0, 1.0);
+            string mName = WeaponArchetypeDatabase.GetLocalizedName(mmt);
+            string innerName = innerAdapterMuzzle?.Template != null ? $" over [{WeaponArchetypeDatabase.GetLocalizedName(innerAdapterMuzzle.Template)}]" : "";
 
             if (outermostMuzzle is Silencer || mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms)
             {
                 bool isFlow = IsFlowThroughSuppressor(mmt);
                 mods.MuzzleType = isFlow ? MuzzleType.FlowSuppressor : MuzzleType.Suppressor;
-                // Continuous backpressure estimate from EFT DurabilityBurnModificator (1.15..1.80) & HeatFactor (1.03..1.18)
                 double bpFromDb = SafeMath.Clamp((dburn - 1.08) * 0.52 + (heat - 1.02) * 0.70, 0.06, 0.55);
                 mods.MuzzleBackpressure = isFlow ? Math.Min(bpFromDb, 0.14) : Math.Max(0.24, bpFromDb);
                 muzzleLabel = (isFlow ? "FlowCan" : "Suppressor") + (hasSealedInner ? " (sealed QD)" : "");
@@ -233,10 +266,11 @@ internal static class EftWeaponSynthesizer
             }
             else
             {
-                // muzzleCombo (Flash hider / QD mount without suppressor mounted on top)
                 mods.MuzzleType = mmt.Recoil <= -7.5f ? MuzzleType.Compensator : MuzzleType.FlashHider;
                 muzzleLabel = mods.MuzzleType == MuzzleType.Compensator ? "ComboComp" : "FlashHider";
             }
+
+            muzzleDetail = $"{mName}{innerName} (type={mmt.muzzleModType} rec={mmt.Recoil:0.#}% wt={totalMuzzleTreeWeight:F2}kg burn={dburn:F2} heat={heat:F2})";
         }
         else if (barrelIsIntegralSilencer)
         {
@@ -244,6 +278,7 @@ internal static class EftWeaponSynthesizer
             mods.MuzzleRecoilPct = -12.0;
             mods.MuzzleBackpressure = SafeMath.Clamp((barrelDurabBurn - 1.05) * 0.45 + (barrelHeat - 1.0) * 0.5, 0.12, 0.40);
             muzzleLabel = "IntegralSuppressor";
+            muzzleDetail = $"Integral (burn={barrelDurabBurn:F2} heat={barrelHeat:F2})";
         }
         else
         {
@@ -352,6 +387,9 @@ internal static class EftWeaponSynthesizer
         Handguard? handguardMod = null;
         double foregripRec = 0.0;
         double gasBlockRec = 0.0;
+        string fgDetail = "None";
+        string hgDetail = "None";
+        string gbDetail = "None";
 
         foreach (Mod m in allMods)
         {
@@ -359,26 +397,37 @@ internal static class EftWeaponSynthesizer
             {
                 foregripMod = fg;
                 foregripRec += SafeMath.FiniteClamp(fg.Template?.Recoil ?? 0.0, -15.0, 10.0, 0.0);
+                if (fg.Template != null)
+                    fgDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(fg.Template)} (rec={fg.Template.Recoil:0.#}% ergo={fg.Template.Ergonomics:+0;-0;0})";
             }
             else if (m is Handguard hg)
             {
                 handguardMod = hg;
+                if (hg.Template != null)
+                    hgDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(hg.Template)} (cells={hg.Template.ExtraSizeLeft} rec={hg.Template.Recoil:0.#}%)";
             }
             else if (m is Gasblock gb)
             {
                 double gbWt = SafeMath.FiniteClamp(gb.Template?.Weight ?? 0.10, 0.01, 2.0, 0.10);
                 bool hasChildModSlots = gb.Slots != null && gb.Slots.Length > 0;
-                // Only lightweight true gas blocks (e.g. AR-15 JPGS5B 0.064 kg) cut BCG gas drive;
-                // heavy AK handguard+gas-tube combos (VS-33c 0.385 kg, Troy 0.55 kg) are handguards, not gas regulators!
-                if (gbWt < 0.20 && !hasChildModSlots)
+                bool isAdj = gbWt < 0.20 && !hasChildModSlots;
+                if (isAdj)
                 {
                     gasBlockRec += SafeMath.FiniteClamp(gb.Template?.Recoil ?? 0.0, -10.0, 5.0, 0.0);
                 }
+                if (gb.Template != null)
+                    gbDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(gb.Template)} (wt={gbWt:F2}kg rec={gb.Template.Recoil:0.#}% {(isAdj ? "ADJ" : "HG-Combo")})";
             }
         }
 
         mods.ForegripRecoilPct = foregripRec;
         mods.GasBlockRecoilPct = gasBlockRec;
+
+        string stockNames = stockSubtreeMods.Count > 0
+            ? string.Join(" + ", stockSubtreeMods.ConvertAll(sm => sm.Template != null ? WeaponArchetypeDatabase.GetLocalizedName(sm.Template) : "?"))
+            : (hasEffectiveStock ? "Integral" : "None");
+        string stockDetail = $"{stockNames} (folded={isFolded} hasSC={hasShoulderContactStock} rec={stockRecoilSum:0.#}% wt={stockWeight:F2}kg -> {stockLabel})";
+        string gripHgGbDetail = $"FG={fgDetail} | HG={hgDetail} | GB={gbDetail}";
 
         // Default support-hand reach from handguard/barrel before 3D bone measurement
         double fallbackReachM = arch.IsPistol ? 0.14 : SafeMath.Clamp(0.18 + (estBarrelIn / 16.0) * 0.10, 0.18, 0.38);
@@ -389,12 +438,13 @@ internal static class EftWeaponSynthesizer
         }
         mods.HandguardReachM = fallbackReachM;
 
-        // 5. Live Rigid-Body 3D Geometry + com.tyfon.weaponcustomizer Grip & Stock Bone Integration!
-        // Measure strictly in HandsContainer.Weapon local space (rigid gun mesh), NOT WeaponRootAnim,
-        // so draw/holster animations and RibcageScale FOV adjustments never corrupt lengths!
+        // 5. Live Unscaled Rigid-Body 3D Geometry + com.tyfon.weaponcustomizer Grip & Stock Bone Integration!
+        // Walking localPosition/localRotation up to HandsContainer.Weapon ignores localScale completely,
+        // making measurements 100% immune to EFT's RibcageScaleCurrent (0.65x) FOV compression and draw animations!
         string geoSource = "Template";
         bool usedWcStock = false;
         bool usedWcGrip = false;
+        string rigidGeoDetail = "Template fallback";
 
         try
         {
@@ -402,19 +452,19 @@ internal static class EftWeaponSynthesizer
             Transform? fireport = pwa?.HandsContainer?.Fireport;
             ContainerCollectionView? ccv = firearmController?.CCV;
 
-            if (weaponTf != null && fireport != null && fireport.IsChildOf(weaponTf))
+            if (weaponTf != null && fireport != null
+                && TryGetRigidTransformRelativeTo(fireport, weaponTf, out Vector3 fireportRigidPos, out Quaternion fireportRigidRot))
             {
-                // Derive rigid forward & up axes inside weaponTf local space from Fireport
-                Vector3 fwdLocal = weaponTf.InverseTransformDirection(-fireport.up);
+                // In rigid weaponTf space: -Fireport.up = forward toward muzzle, +Fireport.forward = weapon up
+                Vector3 fwdLocal = (fireportRigidRot * Vector3.down);
                 if (fwdLocal.sqrMagnitude < 1e-4f) fwdLocal = new Vector3(0f, -1f, 0f);
                 else fwdLocal.Normalize();
 
-                Vector3 upLocal = weaponTf.InverseTransformDirection(fireport.forward);
+                Vector3 upLocal = (fireportRigidRot * Vector3.forward);
                 if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
                 else upLocal.Normalize();
 
-                Vector3 fireportLocal = weaponTf.InverseTransformPoint(fireport.position);
-                double muzzleAheadOfRoot = Vector3.Dot(fireportLocal, fwdLocal);
+                double muzzleAheadOfRoot = Vector3.Dot(fireportRigidPos, fwdLocal);
 
                 bool unstockedPistol = arch.IsPistol && !hasEffectiveStock;
                 double pivotBehindRoot = unstockedPistol
@@ -430,52 +480,65 @@ internal static class EftWeaponSynthesizer
                 if (muzzleAheadOfRoot > 0.05 && measuredMuzzleDist >= minValidMuzzle && measuredMuzzleDist <= maxValidMuzzle)
                 {
                     mods.MeasuredMuzzleDistM = measuredMuzzleDist;
-                    geoSource = "3D-Weapon";
+                    geoSource = "3D-Rigid";
+                    Vector3 lossy = weaponTf.lossyScale;
+                    string gripGeoInfo = "no-fg";
+                    string stockGeoInfo = "std";
 
                     if (ccv != null)
                     {
-                        // A. Live Foregrip 3D reach in rigid weaponTf space (includes WeaponCustomizer rail slide!)
+                        // A. Live Foregrip unscaled rigid reach (automatically includes WeaponCustomizer rail slide!)
                         if (foregripMod != null && TryFindModBone(ccv, foregripMod, out Transform? gripBone)
-                            && gripBone != null && gripBone.IsChildOf(weaponTf))
+                            && gripBone != null
+                            && TryGetRigidTransformRelativeTo(gripBone, weaponTf, out Vector3 gripRigidPos, out _))
                         {
-                            Vector3 gripLocal = weaponTf.InverseTransformPoint(gripBone.position);
-                            double axialGripM = Vector3.Dot(gripLocal, fwdLocal);
+                            double axialGripM = Vector3.Dot(gripRigidPos, fwdLocal);
                             if (axialGripM > -0.05 && axialGripM < muzzleAheadOfRoot + 0.05)
                             {
                                 double maxReach = Math.Max(0.20, Math.Min(0.48, measuredMuzzleDist - 0.08));
                                 double liveReachM = SafeMath.Clamp(axialGripM + 0.14, 0.14, maxReach);
                                 mods.HandguardReachM = liveReachM;
-                                usedWcGrip = WeaponCustomizerBridge.TryGetWorldDelta(gripBone, out _);
+                                usedWcGrip = WeaponCustomizerBridge.TryGetLocalDelta(gripBone, out Vector3 gripWcLocal);
                                 mods.HasCustomForegripReach = usedWcGrip;
                                 if (usedWcGrip)
+                                {
                                     geoSource += "+WC-Grip";
+                                    gripGeoInfo = $"axial={axialGripM * 100:F1}cm (WC d={gripWcLocal.magnitude * 100:F1}cm)";
+                                }
+                                else
+                                {
+                                    gripGeoInfo = $"axial={axialGripM * 100:F1}cm";
+                                }
                             }
                         }
 
-                        // B. WeaponCustomizer Stock bone delta projected into rigid weaponTf space
+                        // B. WeaponCustomizer Stock unscaled rigid delta projected onto fwdLocal / upLocal
                         if (hasEffectiveStock && stockSubtreeMods.Count > 0)
                         {
-                            Vector3 totalStockLocalDelta = Vector3.zero;
+                            Vector3 totalStockRigidDelta = Vector3.zero;
                             for (int i = 0; i < stockSubtreeMods.Count; i++)
                             {
                                 if (TryFindModBone(ccv, stockSubtreeMods[i], out Transform? stockBone)
-                                    && stockBone != null && stockBone.IsChildOf(weaponTf)
-                                    && WeaponCustomizerBridge.TryGetWorldDelta(stockBone, out Vector3 worldDelta))
+                                    && stockBone != null && stockBone.parent != null
+                                    && WeaponCustomizerBridge.TryGetLocalDelta(stockBone, out Vector3 localDeltaInParent)
+                                    && TryGetRigidTransformRelativeTo(stockBone.parent, weaponTf, out _, out Quaternion parentRigidRot))
                                 {
-                                    totalStockLocalDelta += weaponTf.InverseTransformVector(worldDelta);
+                                    totalStockRigidDelta += parentRigidRot * localDeltaInParent;
                                     usedWcStock = true;
                                 }
                             }
 
                             if (usedWcStock)
                             {
-                                // Rearward extension = -Dot(delta, fwdLocal) > 0; upward comb raise = +Dot(delta, upLocal) > 0
-                                mods.StockAxialDeltaM = SafeMath.Clamp(-Vector3.Dot(totalStockLocalDelta, fwdLocal), -0.08, 0.10);
-                                mods.StockVerticalDeltaM = SafeMath.Clamp(Vector3.Dot(totalStockLocalDelta, upLocal), -0.018, 0.015);
+                                mods.StockAxialDeltaM = -Vector3.Dot(totalStockRigidDelta, fwdLocal);
+                                mods.StockVerticalDeltaM = Vector3.Dot(totalStockRigidDelta, upLocal);
                                 geoSource += "+WC-Stock";
+                                stockGeoInfo = $"WC raw dAx={mods.StockAxialDeltaM * 100:+0.0;-0.0;0.0}cm dVt={mods.StockVerticalDeltaM * 1000:+0.0;-0.0;0.0}mm";
                             }
                         }
                     }
+
+                    rigidGeoDetail = $"fpAhead={muzzleAheadOfRoot * 100:F1}cm + piv={pivotBehindRoot * 100:F1}cm (lossyScale=({lossy.x:F2},{lossy.y:F2},{lossy.z:F2})) | grip={gripGeoInfo} | stock={stockGeoInfo}";
                 }
             }
         }
@@ -499,8 +562,46 @@ internal static class EftWeaponSynthesizer
             mods.AmmoMassKg = 0.0;
         }
 
-        var diag = new SynthesisDiagnostics(muzzleLabel, stockLabel, geoSource, usedWcStock, usedWcGrip);
+        var diag = new SynthesisDiagnostics(
+            weaponTemplateId: wt?._id.ToString() ?? string.Empty,
+            weaponClass: wt?.weapClass ?? string.Empty,
+            muzzleLabel: muzzleLabel,
+            stockLabel: stockLabel,
+            geometrySource: geoSource,
+            usedWcStock: usedWcStock,
+            usedWcGrip: usedWcGrip,
+            barrelDetail: barrelDetail,
+            muzzleDetail: muzzleDetail,
+            stockDetail: stockDetail,
+            foregripHandguardGasDetail: gripHgGbDetail,
+            rigidGeoDetail: rigidGeoDetail);
         return (arch, ammo, mods, diag);
+    }
+
+    /// <summary>
+    /// Walks localPosition/localRotation from <paramref name="child"/> up to <paramref name="ancestor"/>
+    /// strictly ignoring all intermediate localScale transforms (100% immune to EFT RibcageScaleCurrent FOV compression).
+    /// </summary>
+    private static bool TryGetRigidTransformRelativeTo(
+        Transform child,
+        Transform ancestor,
+        out Vector3 rigidLocalPos,
+        out Quaternion rigidLocalRot)
+    {
+        rigidLocalPos = Vector3.zero;
+        rigidLocalRot = Quaternion.identity;
+
+        Transform? cur = child;
+        int guard = 0;
+        while (cur != null && cur != ancestor && guard < 32)
+        {
+            rigidLocalPos = cur.localRotation * rigidLocalPos + cur.localPosition;
+            rigidLocalRot = cur.localRotation * rigidLocalRot;
+            cur = cur.parent;
+            guard++;
+        }
+
+        return cur == ancestor;
     }
 
     private static bool IsFlowThroughSuppressor(MuzzleModTemplate mmt)

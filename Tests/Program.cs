@@ -374,6 +374,36 @@ internal static class Program
         Assert(metaRatio >= 0.38 && metaRatio <= 0.72, $"Meta M4 climb ratio out of realistic band [0.38..0.72]: {metaRatio:F3} ({m4StockShots[^1]:F2} -> {m4MetaShots[^1]:F2} deg)");
         Console.WriteLine($"[PASS] Anti-lasergun meta calibration: M4A1 stock {m4StockShots[^1]:F2} deg -> full meta {m4MetaShots[^1]:F2} deg ({metaRatio*100:F0}% retained)");
 
+        // 10d. CameraPunch (CheekShock) & Visual KickBackZ visibility + strict uncoupling
+        var (m4ShockSamples, _) = RunBurst(m4Spec, m4Ammo, m4Mods, numShots: 1, settleS: 0.3);
+        double pkShock1 = 0.0, pkZ1 = 0.0;
+        foreach (var smp in m4ShockSamples)
+        {
+            pkShock1 = Math.Max(pkShock1, smp.CheekShockDeg);
+            pkZ1 = Math.Max(pkZ1, smp.HandPosZMeters * 1000.0);
+        }
+        Assert(pkShock1 >= 0.35 && pkShock1 <= 1.20, $"M4A1 1.0x CheekShock out of crisp visible range [0.35..1.20]: {pkShock1:F3} deg");
+        Assert(pkZ1 >= 30.0 && pkZ1 <= 65.0, $"M4A1 1.0x Visual KickBackZ out of visible range [30..65] mm: {pkZ1:F1} mm");
+
+        var simNoZ = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, multipliers: new AdvancedMultipliers { KickBackZScale = 0.0, CheekShockScale = 1.0 }, seed: 42);
+        var simNoPunch = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, multipliers: new AdvancedMultipliers { KickBackZScale = 1.0, CheekShockScale = 0.0 }, seed: 42);
+        simNoZ.FireShot(); simNoPunch.FireShot();
+        double noZPeakZ = 0.0, noZPeakShock = 0.0, noPunchPeakZ = 0.0, noPunchPeakShock = 0.0;
+        for (int k = 0; k < 20; k++)
+        {
+            var oz = simNoZ.Step(0.02, false);
+            var op2 = simNoPunch.Step(0.02, false);
+            noZPeakZ = Math.Max(noZPeakZ, Math.Abs(oz.HandPosZMeters));
+            noZPeakShock = Math.Max(noZPeakShock, oz.CheekShockDeg);
+            noPunchPeakZ = Math.Max(noPunchPeakZ, op2.HandPosZMeters * 1000.0);
+            noPunchPeakShock = Math.Max(noPunchPeakShock, Math.Abs(op2.CheekShockDeg));
+        }
+        AssertNear(noZPeakZ, 0.0, 1e-12, "KickBackZScale=0 zeroes Z");
+        Assert(noZPeakShock >= 0.35, $"KickBackZScale=0 must NOT break CheekShock: {noZPeakShock:F3} deg");
+        AssertNear(noPunchPeakShock, 0.0, 1e-12, "CheekShockScale=0 zeroes punch");
+        Assert(noPunchPeakZ >= 30.0, $"CheekShockScale=0 must NOT break KickBackZ: {noPunchPeakZ:F1} mm");
+        Console.WriteLine($"[PASS] CameraPunch & KickBackZ calibrated & uncoupled: M4A1 shock={pkShock1:F2} deg, Z={pkZ1:F1} mm");
+
         // 11. Safety > Correctness: NaN / Infinity / Zero / Extreme modded items fuzz test
         var toxicSpec = new WeaponArchetype { Rpm = double.NaN, BoreOffsetInlineM = double.PositiveInfinity, BcgMassKg = -5.0, RiflingTwistM = double.NaN };
         var toxicAmmo = new AmmoPhysicsInput { Caliber = "", BulletMassGrams = double.NaN, ProjectileCount = -3, InitialSpeedMps = double.NegativeInfinity, CartridgeWeightKg = double.NaN };
