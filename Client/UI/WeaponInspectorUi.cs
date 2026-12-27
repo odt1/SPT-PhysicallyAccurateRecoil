@@ -1226,7 +1226,7 @@ internal static class WeaponInspectorUi
                         $"Constricts shot pattern ({weightGrams} g). Contributes muzzle mass only in PAR and does not redirect propellant gas like a muzzle brake.",
                         vanillaRec, usedAsTier: false);
                 }
-                else if (search.Contains("barrel_shroud"))
+                else if (search.Contains("barrel_shroud") || search.Contains("barrel shroud"))
                 {
                     chipValue = "Barrel Shroud";
                     tooltip = BuildModTooltip(itemName, "Vented Barrel Shroud (Weight Only)",

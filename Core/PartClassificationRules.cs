@@ -37,6 +37,7 @@ public static class PartClassificationRules
         "pws_cqb", "pws cqb",
         "troy_claymore", "troy claymore",
         "noveske", "kx3",
+        "oppressor", "opressor",
         "linear comp", "linear_comp",
         "whistle pig", "whistle_pig"
     };
@@ -54,7 +55,7 @@ public static class PartClassificationRules
         "m4-72", "m4_72", "witt machine", "witt_machine",
         "rrd-4c", "rrd_4c", "rrd4c",
         "lan-tac", "lantac",
-        "allen engineering spr", "three port", "weighted muzzle brake",
+        "allen engineering spr", "allen_engineering_spr", "three port", "weighted muzzle brake",
         "svt40_toz_std",
         "dtk1", "dtk-1", "dtk_1", "dtk_ar", "dtk_jet"
     };
@@ -67,7 +68,8 @@ public static class PartClassificationRules
         "gatelok_hammer", "hammer_comp",
         "carlson_tac_comp",
         "2a_x3_titanium",
-        "dtk_tt", "дтк-тт"
+        "dtk_tt", "дтк-тт",
+        "carbine compensator"
     };
 
     // Pure flash hiders & conical boosters that EFT tags as `brake`/`conpensator`/`muzzleCombo`
@@ -96,6 +98,7 @@ public static class PartClassificationRules
         "sv-98_izhmash_std",
         "pk_zid_pkm_std", "pk_zid_pkm_long",
         "pp-19-01_izhmash_vityaz_std", "saiga_9_izhmash_saiga_9_std",
+        "qbz191_norinco_191_std",
         "пламегас"
     };
 
@@ -120,6 +123,7 @@ public static class PartClassificationRules
         "pt-1", "pt_1", "pt-3", "pt_3", "pt2", "zhukov", "akts", "lpt", "me4",
         "ab arms", "ab_arms", "abarms", "lynx arms", "lynx_arms", "lynxarms",
         "pro 700", "pro_700", "aics", "m12b", "t-5000", "t5000", "axmc", "ax_butt", "trg", "dvl", "m200",
+        "remington msr", "mdt srs", "mcmillan", "hk417", "masada", "evo acr", "advanced combat stock",
         "prs", "archangel", "s.a.s.s", "sass", "m14alcs",
         "ak_evo", "ak-evo", "ak evo", "uas_ak", "uas-ak", "uas_sks", "cqr47", "opfor", "aa47",
         "stock_417", "stock_mk16", "stock_g36", "stock_mpx", "stock_vector", "stock_aa12", "stock_m60"
@@ -147,6 +151,7 @@ public static class PartClassificationRules
     {
         "pro 700", "pro_700", "t-5000", "t5000", "axmc", "trg", "dvl", "m200",
         "scar", "mk16", "spear", "acr", "masada", "grot", "carmel", "arfx",
+        "remington msr", "polymer folding", "an-94 polymer", "xm8 polymer",
         "zhukov", "pt-1", "pt_1", "pt-3", "pt_3", "uas", "sa58_ds_arms_para_folding", "vector_kriss_gen_2"
     };
 
@@ -205,7 +210,7 @@ public static class PartClassificationRules
             || s.Contains("threaded_gas_lock")
             || s.Contains("pp-91-01_zmz_std")
             || s.Contains("saiga12_izhmash_saiga12_std") || s.Contains("vpo_209_366tkm")
-            || s.Contains("vented_barrel_shroud") || s.Contains("barrel_shroud")
+            || s.Contains("vented_barrel_shroud") || s.Contains("barrel_shroud") || s.Contains("barrel shroud")
             || s.Contains("choke") || s.Contains("aa12_muzzle_device") || s.Contains("remington_tactical_12")
             || s.Contains("переходник") || s.Contains("втулка предохранительная"))
         {
@@ -625,8 +630,8 @@ public static class PartClassificationRules
     private static readonly string[] AngledForegripTokens =
     {
         "_afg", " afg", "se_5", "se-5", "cobra", "fortis_shift", "stubby", "bcm_mod_3",
-        "zenit_rk_6", "rk-6", "skeletonized", "angled", "handstop", "hand_stop",
-        "base_pad", "pad_std"
+        "zenit_rk_6", "rk-6", "skeletonized", "angled", "handstop", "hand_stop", "hand stop",
+        "base_pad", "pad_std", "padded handguard"
     };
 
     /// <summary>
@@ -668,6 +673,7 @@ public static class PartClassificationRules
         string s = searchText.ToLowerInvariant();
         return s.Contains("butt_pad") || s.Contains("buttpad") || s.Contains("butt pad")
             || s.Contains("recoil_pad") || s.Contains("recoil pad")
+            || s.Contains("recoil reducing") || s.Contains("recoil-reducing")
             || s.Contains("butt_extension") || s.Contains("6g15u") || s.Contains("st_ef74");
     }
 
@@ -681,11 +687,12 @@ public static class PartClassificationRules
             return BufferTubeTier.None;
         string s = searchText.ToLowerInvariant();
         if ((s.Contains("adapter") || s.Contains("adaper") || s.Contains("knuckle") || s.Contains("hinge"))
-            && !s.Contains("low_profile_tube"))
+            && !s.Contains("low_profile_tube") && !s.Contains("m4_akms_p"))
             return BufferTubeTier.None;
 
         bool isTube = s.Contains("buffer_tube") || s.Contains("buffer tube")
-            || s.Contains("stock_tube") || s.Contains("receiver_extension")
+            || s.Contains("stock_tube") || s.Contains("a2_tube") || s.Contains("m4_akms_p")
+            || s.Contains("receiver_extension")
             || s.Contains("mil_spec_tube") || s.Contains("com_spec_std")
             || s.Contains("low_profile_tube") || s.Contains("caa_akts");
         if (!isTube)

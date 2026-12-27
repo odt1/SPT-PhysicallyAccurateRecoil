@@ -1020,7 +1020,25 @@ internal static class Program
         Assert(PartClassificationRules.ClassifyBufferTubeTier("stock_ar15_hk_enhanced_stock_tube", -2.0) == BufferTubeTier.Enhanced, "HK Enhanced tube must be Enhanced");
         Assert(PartClassificationRules.ClassifyBufferTubeTier("stock_ar15_strike_industries_advanced_receiver_extension", -2.0) == BufferTubeTier.Enhanced, "Strike ARE must be Enhanced");
         Assert(PartClassificationRules.ClassifyBufferTubeTier("stock_ar15_colt_stock_tube_std", -1.0) == BufferTubeTier.Standard, "Colt std tube must be Standard");
+        Assert(PartClassificationRules.ClassifyBufferTubeTier("stock_ar15_colt_a2_tube", -1.0) == BufferTubeTier.Standard, "Colt A2 tube must be Standard across locales");
+        Assert(PartClassificationRules.ClassifyBufferTubeTier("stock_akms_fab_defence_m4_akms_p", -2.0) == BufferTubeTier.Enhanced, "FAB M4-AKMS P tube must be Enhanced across locales");
         Assert(PartClassificationRules.ClassifyBufferTubeTier("stock_sa58_ds_arms_para_folding_buffer_tube_adapter", 0.0) == BufferTubeTier.None, "Folding adapter must NOT be BufferTube");
+
+        // Modded (WTT-Armory / WTT-ContentBackport) generalistic rule checks
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -4.0, "muzzle_base_strike_industries_opressor_lite_v2_556x45 Strike Industries Oppressor Lite V2") == MuzzleType.BlastDiffuser, "SI Oppressor Lite V2 must classify as BlastDiffuser");
+        Assert(PartClassificationRules.IsThreadProtectorOrAdapter("CZ Scorpion EVO 3 barrel shroud", -4.0, isBrakeOrComp: true), "CZ Scorpion EVO 3 barrel shroud must be weight-only sleeve");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -8.0, "CZ Scorpion EVO 3 A1 carbine compensator") == MuzzleType.Compensator, "CZ Scorpion EVO 3 carbine compensator must classify as Compensator");
+        Assert(PartClassificationRules.ClassifyForegripStyle("CZ Scorpion EVO 3 picatinny hand stop") == ForegripStyle.Angled, "Hand stop with space must classify as Angled");
+        Assert(PartClassificationRules.ClassifyForegripStyle("AI AXMC padded handguard grip (Black)") == ForegripStyle.Angled, "Armory black AXMC padded handguard grip must classify as Angled");
+        Assert(PartClassificationRules.IsRubberButtpad("Barrett M107A1 recoil reducing stock attachment"), "Barrett M107A1 recoil reducing pad must be RubberButtpad");
+        PartClassificationRules.ClassifyStockStyle("Remington MSR skeletonized ergonomic rifle stock", out bool msrInline, out bool msrWire);
+        Assert(msrInline && !msrWire, "Remington MSR precision skeletonized stock must be Inline, NOT Wire");
+        PartClassificationRules.ClassifyStockStyle("AN-94 Polymer Folding Stock", out _, out bool an94PolyWire);
+        Assert(!an94PolyWire, "AN-94 solid polymer folding stock must NOT be penalized as flimsy Wire");
+        PartClassificationRules.ClassifyStockStyle("HK XM8 polymer folding stock", out _, out bool xm8PolyWire);
+        Assert(!xm8PolyWire, "HK XM8 solid polymer folding stock must NOT be penalized as flimsy Wire");
+        PartClassificationRules.ClassifyStockStyle("MDT SRS-X stock", out bool srsInline, out bool srsWire);
+        Assert(srsInline && !srsWire, "MDT SRS-X precision stock must be Inline");
 
         // 2. Build realistic M4A1 progression (all keeping A2 Flash Hider so we test pure furniture diversity!)
         var (m4Spec, m4Ammo, _) = MakeM4A1();
