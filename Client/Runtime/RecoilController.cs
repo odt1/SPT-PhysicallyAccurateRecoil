@@ -95,6 +95,140 @@ internal static class RecoilController
         }
     }
 
+    public readonly struct TraceSample
+    {
+        public readonly float RawPitchDeg;
+        public readonly float RawYawDeg;
+        public readonly float NetPitchDeg;
+        public readonly float NetYawDeg;
+        public readonly float CamPitchDeg;
+        public readonly float CamYawDeg;
+
+        public TraceSample(float rawPitchDeg, float rawYawDeg, float netPitchDeg, float netYawDeg, float camPitchDeg, float camYawDeg)
+        {
+            RawPitchDeg = rawPitchDeg;
+            RawYawDeg = rawYawDeg;
+            NetPitchDeg = netPitchDeg;
+            NetYawDeg = netYawDeg;
+            CamPitchDeg = camPitchDeg;
+            CamYawDeg = camYawDeg;
+        }
+    }
+
+    public readonly struct ShotSample
+    {
+        public readonly float RawPitchDeg;
+        public readonly float RawYawDeg;
+        public readonly float NetPitchDeg;
+        public readonly float NetYawDeg;
+
+        public ShotSample(float rawPitchDeg, float rawYawDeg, float netPitchDeg, float netYawDeg)
+        {
+            RawPitchDeg = rawPitchDeg;
+            RawYawDeg = rawYawDeg;
+            NetPitchDeg = netPitchDeg;
+            NetYawDeg = netYawDeg;
+        }
+    }
+
+    public readonly struct VisualizerTelemetry
+    {
+        public readonly bool HasTrace;
+        public readonly bool IsLiveBurst;
+        public readonly int TraceShots;
+        public readonly float RawClimbPitchDeg;
+        public readonly float RawClimbYawDeg;
+        public readonly float RawMuzzlePitchDeg;
+        public readonly float RawMuzzleYawDeg;
+        public readonly float NetCamPitchDeg;
+        public readonly float NetCamYawDeg;
+        public readonly float NetMuzzlePitchDeg;
+        public readonly float NetMuzzleYawDeg;
+        public readonly float HandSplitPitchDeg;
+        public readonly float HandSplitYawDeg;
+        public readonly float MouseDownTotalDeg;
+        public readonly float MouseSideNetRightDeg;
+        public readonly float MouseLeftStrokeDeg;
+        public readonly float MouseRightStrokeDeg;
+        public readonly float MouseDownRateDegPerS;
+        public readonly float MouseRightRateDegPerS;
+        public readonly float AssistAutoCompPitchDeg;
+        public readonly float AssistAutoCompYawDeg;
+        public readonly float AssistAutoRecPitchDeg;
+        public readonly float AssistAutoRecYawDeg;
+        public readonly float CompAwareUnwoundPitchDeg;
+        public readonly float CompAwareUnwoundYawDeg;
+        public readonly float UncompRemainPitchDeg;
+        public readonly float UncompRemainYawDeg;
+        public readonly float ActiveReactionGain;
+        public readonly float PeakPitchDeg;
+        public readonly float PeakYawDeg;
+
+        public VisualizerTelemetry(
+            bool hasTrace,
+            bool isLiveBurst,
+            int traceShots,
+            float rawClimbPitchDeg,
+            float rawClimbYawDeg,
+            float rawMuzzlePitchDeg,
+            float rawMuzzleYawDeg,
+            float netCamPitchDeg,
+            float netCamYawDeg,
+            float netMuzzlePitchDeg,
+            float netMuzzleYawDeg,
+            float handSplitPitchDeg,
+            float handSplitYawDeg,
+            float mouseDownTotalDeg,
+            float mouseSideNetRightDeg,
+            float mouseLeftStrokeDeg,
+            float mouseRightStrokeDeg,
+            float mouseDownRateDegPerS,
+            float mouseRightRateDegPerS,
+            float assistAutoCompPitchDeg,
+            float assistAutoCompYawDeg,
+            float assistAutoRecPitchDeg,
+            float assistAutoRecYawDeg,
+            float compAwareUnwoundPitchDeg,
+            float compAwareUnwoundYawDeg,
+            float uncompRemainPitchDeg,
+            float uncompRemainYawDeg,
+            float activeReactionGain,
+            float peakPitchDeg,
+            float peakYawDeg)
+        {
+            HasTrace = hasTrace;
+            IsLiveBurst = isLiveBurst;
+            TraceShots = traceShots;
+            RawClimbPitchDeg = rawClimbPitchDeg;
+            RawClimbYawDeg = rawClimbYawDeg;
+            RawMuzzlePitchDeg = rawMuzzlePitchDeg;
+            RawMuzzleYawDeg = rawMuzzleYawDeg;
+            NetCamPitchDeg = netCamPitchDeg;
+            NetCamYawDeg = netCamYawDeg;
+            NetMuzzlePitchDeg = netMuzzlePitchDeg;
+            NetMuzzleYawDeg = netMuzzleYawDeg;
+            HandSplitPitchDeg = handSplitPitchDeg;
+            HandSplitYawDeg = handSplitYawDeg;
+            MouseDownTotalDeg = mouseDownTotalDeg;
+            MouseSideNetRightDeg = mouseSideNetRightDeg;
+            MouseLeftStrokeDeg = mouseLeftStrokeDeg;
+            MouseRightStrokeDeg = mouseRightStrokeDeg;
+            MouseDownRateDegPerS = mouseDownRateDegPerS;
+            MouseRightRateDegPerS = mouseRightRateDegPerS;
+            AssistAutoCompPitchDeg = assistAutoCompPitchDeg;
+            AssistAutoCompYawDeg = assistAutoCompYawDeg;
+            AssistAutoRecPitchDeg = assistAutoRecPitchDeg;
+            AssistAutoRecYawDeg = assistAutoRecYawDeg;
+            CompAwareUnwoundPitchDeg = compAwareUnwoundPitchDeg;
+            CompAwareUnwoundYawDeg = compAwareUnwoundYawDeg;
+            UncompRemainPitchDeg = uncompRemainPitchDeg;
+            UncompRemainYawDeg = uncompRemainYawDeg;
+            ActiveReactionGain = activeReactionGain;
+            PeakPitchDeg = peakPitchDeg;
+            PeakYawDeg = peakYawDeg;
+        }
+    }
+
     private static readonly RecoilSimulator Simulator = new(seed: 1337, strictSandboxParity: false);
 
     private static Player? _localPlayer;
@@ -147,6 +281,42 @@ internal static class RecoilController
     private static BurstSummary _prevSettledBurst;
     private static float _lastRibcageScale = 1.0f;
 
+    // Zero-allocation Recoil & Compensation Visualizer ring buffers (fixed capacity, zero per-frame GC)
+    private const int MaxTraceSamples = 240;
+    private const int MaxShotSamples = 100;
+    private static readonly TraceSample[] _visTrace = new TraceSample[MaxTraceSamples];
+    private static readonly ShotSample[] _visShots = new ShotSample[MaxShotSamples];
+    private static int _visTraceHead;
+    private static int _visTraceCount;
+    private static int _visShotHead;
+    private static int _visShotCount;
+    private static int _visTotalShots;
+    private static bool _visHasStartRot;
+    private static float _visStartCamYaw;
+    private static float _visStartCamPitchDown;
+    private static float _visRawTorsoP;
+    private static float _visRawTorsoY;
+    private static float _visLastRawMuzP;
+    private static float _visLastRawMuzY;
+    private static float _visLastCamP;
+    private static float _visLastCamY;
+    private static float _visLastMuzP;
+    private static float _visLastMuzY;
+    private static float _visMouseDownTotal;
+    private static float _visMouseSideNetRight;
+    private static float _visMouseLeftStroke;
+    private static float _visMouseRightStroke;
+    private static float _visMouseDownRate;
+    private static float _visMouseRightRate;
+    private static float _visAssistCompP;
+    private static float _visAssistCompY;
+    private static float _visAssistRecP;
+    private static float _visAssistRecY;
+    private static float _visCompAwareUnwoundP;
+    private static float _visCompAwareUnwoundY;
+    private static float _visPeakPitch = 4.0f;
+    private static float _visPeakYaw = 2.5f;
+
     // Monotonic cache-invalidation counters for PhysicsDebugHud (zero per-frame static string allocations)
     public static int SnapshotVersion { get; private set; }
     public static int BurstVersion { get; private set; }
@@ -181,6 +351,60 @@ internal static class RecoilController
         : _lastSettledBurst;
 
     public static BurstSummary PreviousBurst => _burstShots > 0 ? _lastSettledBurst : _prevSettledBurst;
+
+    public static int VisTraceCount => _visTraceCount;
+    public static int VisShotCount => _visShotCount;
+
+    public static TraceSample GetVisTraceAt(int chronologicalIndex)
+    {
+        if (_visTraceCount <= 0 || chronologicalIndex < 0 || chronologicalIndex >= _visTraceCount)
+            return default;
+        int start = (_visTraceHead - _visTraceCount + MaxTraceSamples) % MaxTraceSamples;
+        return _visTrace[(start + chronologicalIndex) % MaxTraceSamples];
+    }
+
+    public static ShotSample GetVisShotAt(int chronologicalIndex)
+    {
+        if (_visShotCount <= 0 || chronologicalIndex < 0 || chronologicalIndex >= _visShotCount)
+            return default;
+        int start = (_visShotHead - _visShotCount + MaxShotSamples) % MaxShotSamples;
+        return _visShots[(start + chronologicalIndex) % MaxShotSamples];
+    }
+
+    public static VisualizerTelemetry GetVisualizerTelemetry()
+    {
+        return new VisualizerTelemetry(
+            hasTrace: _visTraceCount > 0,
+            isLiveBurst: _burstShots > 0,
+            traceShots: _visTotalShots,
+            rawClimbPitchDeg: _visRawTorsoP,
+            rawClimbYawDeg: _visRawTorsoY,
+            rawMuzzlePitchDeg: _visLastRawMuzP,
+            rawMuzzleYawDeg: _visLastRawMuzY,
+            netCamPitchDeg: _visLastCamP,
+            netCamYawDeg: _visLastCamY,
+            netMuzzlePitchDeg: _visLastMuzP,
+            netMuzzleYawDeg: _visLastMuzY,
+            handSplitPitchDeg: (float)_lastOutput.HandPitchDeg,
+            handSplitYawDeg: (float)_lastOutput.HandYawDeg,
+            mouseDownTotalDeg: _visMouseDownTotal,
+            mouseSideNetRightDeg: _visMouseSideNetRight,
+            mouseLeftStrokeDeg: _visMouseLeftStroke,
+            mouseRightStrokeDeg: _visMouseRightStroke,
+            mouseDownRateDegPerS: _visMouseDownRate,
+            mouseRightRateDegPerS: _visMouseRightRate,
+            assistAutoCompPitchDeg: _visAssistCompP,
+            assistAutoCompYawDeg: _visAssistCompY,
+            assistAutoRecPitchDeg: _visAssistRecP,
+            assistAutoRecYawDeg: _visAssistRecY,
+            compAwareUnwoundPitchDeg: _visCompAwareUnwoundP,
+            compAwareUnwoundYawDeg: _visCompAwareUnwoundY,
+            uncompRemainPitchDeg: (float)(Simulator.UncompPitchRad * SafeMath.RadToDeg),
+            uncompRemainYawDeg: (float)(Simulator.UncompYawRad * SafeMath.RadToDeg),
+            activeReactionGain: (float)Simulator.LastActiveGain,
+            peakPitchDeg: _visPeakPitch,
+            peakYawDeg: _visPeakYaw);
+    }
 
     public static void Init()
     {
@@ -234,6 +458,7 @@ internal static class RecoilController
         _prevSettledBurst = default;
         _lastRibcageScale = 1.0f;
         ResetBurstStats();
+        ClearVisualizerTrace(clearMouseRates: true);
         Simulator.ClearTransientState();
         SnapshotVersion++;
         BurstVersion++;
@@ -262,6 +487,7 @@ internal static class RecoilController
         _bypassActive = true;
         _bypassReason = "No firearm";
         _lastOutput = default;
+        ClearVisualizerTrace(clearMouseRates: true);
         Simulator.ClearTransientState();
         SnapshotVersion++;
     }
@@ -276,6 +502,76 @@ internal static class RecoilController
         _burstPeakShockDeg = 0.0;
         _burstTotalCamP = 0.0;
         _burstTotalCamY = 0.0;
+    }
+
+    private static void ClearVisualizerTrace(bool clearMouseRates)
+    {
+        _visTraceHead = 0;
+        _visTraceCount = 0;
+        _visShotHead = 0;
+        _visShotCount = 0;
+        _visTotalShots = 0;
+        _visHasStartRot = false;
+        _visRawTorsoP = 0f;
+        _visRawTorsoY = 0f;
+        _visLastRawMuzP = 0f;
+        _visLastRawMuzY = 0f;
+        _visLastCamP = 0f;
+        _visLastCamY = 0f;
+        _visLastMuzP = 0f;
+        _visLastMuzY = 0f;
+        _visMouseDownTotal = 0f;
+        _visMouseSideNetRight = 0f;
+        _visMouseLeftStroke = 0f;
+        _visMouseRightStroke = 0f;
+        _visAssistCompP = 0f;
+        _visAssistCompY = 0f;
+        _visAssistRecP = 0f;
+        _visAssistRecY = 0f;
+        _visCompAwareUnwoundP = 0f;
+        _visCompAwareUnwoundY = 0f;
+        _visPeakPitch = 4.0f;
+        _visPeakYaw = 2.5f;
+        if (clearMouseRates)
+        {
+            _visMouseDownRate = 0f;
+            _visMouseRightRate = 0f;
+        }
+    }
+
+    private static void StartVisualizerBurst()
+    {
+        ClearVisualizerTrace(clearMouseRates: false);
+        if (_localPlayer != null && _localPlayer.MovementContext != null)
+        {
+            Vector2 rot = _localPlayer.MovementContext.Rotation;
+            _visStartCamYaw = rot.x;
+            _visStartCamPitchDown = rot.y;
+            _visHasStartRot = true;
+        }
+        PushVisualizerTrace(0f, 0f, 0f, 0f, 0f, 0f);
+    }
+
+    private static void PushVisualizerTrace(float rawP, float rawY, float netP, float netY, float camP, float camY)
+    {
+        _visTrace[_visTraceHead] = new TraceSample(rawP, rawY, netP, netY, camP, camY);
+        _visTraceHead = (_visTraceHead + 1) % MaxTraceSamples;
+        if (_visTraceCount < MaxTraceSamples)
+            _visTraceCount++;
+
+        float maxP = Math.Max(Math.Abs(rawP), Math.Max(Math.Abs(netP), Math.Abs(camP)));
+        float maxY = Math.Max(Math.Abs(rawY), Math.Max(Math.Abs(netY), Math.Abs(camY)));
+        if (maxP > _visPeakPitch) _visPeakPitch = maxP;
+        if (maxY > _visPeakYaw) _visPeakYaw = maxY;
+    }
+
+    private static void PushVisualizerShot(float rawP, float rawY, float netP, float netY)
+    {
+        _visShots[_visShotHead] = new ShotSample(rawP, rawY, netP, netY);
+        _visShotHead = (_visShotHead + 1) % MaxShotSamples;
+        if (_visShotCount < MaxShotSamples)
+            _visShotCount++;
+        _visTotalShots++;
     }
 
     private static void FlushActiveBurstIfAny(bool emitLog)
@@ -473,6 +769,8 @@ internal static class RecoilController
         _lastDiag = diag;
         _lastAmmoTemplate = _activeWeapon.CurrentAmmoTemplate;
         Simulator.SetWeapon(arch, ammo, mods, resetState: resetSimState);
+        if (resetSimState)
+            ClearVisualizerTrace(clearMouseRates: false);
         SnapshotVersion++;
 
         if (RecoilSettings.VerboseLogging.Value)
@@ -590,12 +888,30 @@ internal static class RecoilController
                         shotScale *= extRatio;
                 }
             }
-            Simulator.FireShot(shotScale);
             if (_burstShots == 0)
             {
                 _burstStance = Simulator.Operator.Stance;
                 _burstAds = Simulator.Operator.Ads;
+                StartVisualizerBurst();
+                PushVisualizerShot(0f, 0f, 0f, 0f);
             }
+            else
+            {
+                float curCamP = _visLastCamP;
+                float curCamY = _visLastCamY;
+                if (_visHasStartRot && _localPlayer != null && _localPlayer.MovementContext != null)
+                {
+                    Vector2 rotNow = _localPlayer.MovementContext.Rotation;
+                    curCamP = -(rotNow.y - _visStartCamPitchDown);
+                    curCamY = Mathf.DeltaAngle(_visStartCamYaw, rotNow.x);
+                }
+                float shotNetP = curCamP + (float)_lastOutput.HandPitchDeg;
+                float shotNetY = curCamY + (float)_lastOutput.HandYawDeg;
+                float shotRawP = _visRawTorsoP + (float)(Simulator.ElasticPitchRad * SafeMath.RadToDeg);
+                float shotRawY = _visRawTorsoY + (float)(Simulator.ElasticYawRad * SafeMath.RadToDeg);
+                PushVisualizerShot(shotRawP, shotRawY, shotNetP, shotNetY);
+            }
+            Simulator.FireShot(shotScale);
             _burstShots++;
             _burstIdleTimer = 0.0;
             BurstVersion++;
@@ -654,6 +970,8 @@ internal static class RecoilController
             // and feed back any prone/mounted/vertical-pitch clamp excess so phantom climb never causes dive-back.
             double appliedCamP = output.DeltaCamPitchDeg;
             double appliedCamY = output.DeltaCamYawDeg;
+            double clippedP = 0.0;
+            double clippedY = 0.0;
             if ((Math.Abs(output.DeltaCamPitchDeg) > 1e-6 || Math.Abs(output.DeltaCamYawDeg) > 1e-6)
                 && player.MovementContext != null)
             {
@@ -667,8 +985,8 @@ internal static class RecoilController
                     appliedCamP = -(rotAfter.y - rotBefore.y);
                     appliedCamY = Mathf.DeltaAngle(rotBefore.x, rotAfter.x);
 
-                    double clippedP = output.DeltaCamPitchDeg - appliedCamP;
-                    double clippedY = output.DeltaCamYawDeg - appliedCamY;
+                    clippedP = output.DeltaCamPitchDeg - appliedCamP;
+                    clippedY = output.DeltaCamYawDeg - appliedCamY;
                     if (Math.Abs(clippedP) > 1e-4 || Math.Abs(clippedY) > 1e-4)
                     {
                         Simulator.ClipAppliedCameraDelta(clippedP, clippedY);
@@ -676,7 +994,14 @@ internal static class RecoilController
                 }
             }
 
-            // Track live burst peaks (zero allocations; logs 1 summary line once burst settles when VerboseLogging=ON)
+            // Smoothly decay live mouse stroke indicator rates toward zero between strokes
+            float mouseRateDecay = Mathf.Exp(-Mathf.Clamp(deltaTime, 0f, 0.1f) / 0.14f);
+            _visMouseDownRate *= mouseRateDecay;
+            _visMouseRightRate *= mouseRateDecay;
+            if (Math.Abs(_visMouseDownRate) < 0.05f) _visMouseDownRate = 0f;
+            if (Math.Abs(_visMouseRightRate) < 0.05f) _visMouseRightRate = 0f;
+
+            // Track live burst peaks + 2D recoil visualizer samples (zero allocations)
             if (_burstShots > 0)
             {
                 if (output.HandPitchDeg > _burstPeakHandP) _burstPeakHandP = output.HandPitchDeg;
@@ -688,13 +1013,43 @@ internal static class RecoilController
                 _burstTotalCamP += appliedCamP;
                 _burstTotalCamY += appliedCamY;
 
+                // Accumulate pure physics raw climb vs assist pull-back + live burst-relative aim path
+                _visRawTorsoP += (float)(Simulator.LastStepPhysYieldPitchDeg - clippedP);
+                _visRawTorsoY += (float)(Simulator.LastStepPhysYieldYawDeg - clippedY);
+                _visAssistCompP += (float)Simulator.LastStepAutoCompPitchDeg;
+                _visAssistCompY += (float)Simulator.LastStepAutoCompYawDeg;
+                _visAssistRecP += (float)Simulator.LastStepAutoRecPitchDeg;
+                _visAssistRecY += (float)Simulator.LastStepAutoRecYawDeg;
+
+                float curCamP = (float)_burstTotalCamP;
+                float curCamY = (float)_burstTotalCamY;
+                if (_visHasStartRot && player.MovementContext != null)
+                {
+                    Vector2 curRot = player.MovementContext.Rotation;
+                    curCamP = -(curRot.y - _visStartCamPitchDown);
+                    curCamY = Mathf.DeltaAngle(_visStartCamYaw, curRot.x);
+                }
+                float rawMuzP = _visRawTorsoP + (float)(Simulator.ElasticPitchRad * SafeMath.RadToDeg);
+                float rawMuzY = _visRawTorsoY + (float)(Simulator.ElasticYawRad * SafeMath.RadToDeg);
+                float netMuzP = curCamP + (float)output.HandPitchDeg;
+                float netMuzY = curCamY + (float)output.HandYawDeg;
+
+                _visLastRawMuzP = rawMuzP;
+                _visLastRawMuzY = rawMuzY;
+                _visLastCamP = curCamP;
+                _visLastCamY = curCamY;
+                _visLastMuzP = netMuzP;
+                _visLastMuzY = netMuzY;
+                PushVisualizerTrace(rawMuzP, rawMuzY, netMuzP, netMuzY, curCamP, curCamY);
+
                 if (!triggerHeld)
                     _burstIdleTimer += deltaTime;
                 else
                     _burstIdleTimer = 0.0;
 
-                // Wait for heavy low-ergo rifles to finish settling (up to 1.2s) before printing EndSplit
-                if (_burstIdleTimer >= 0.35 && (Math.Abs(output.HandPitchDeg) < 0.05 || _burstIdleTimer >= 1.2))
+                // Wait for heavy rifles (and active AutoRecovery sweeps) to finish settling before flushing burst
+                bool autoRecSettled = RecoilSettings.AutoRecovery.Value <= 0.001f || Math.Abs(output.UncompPitchDeg) < 0.08;
+                if (_burstIdleTimer >= 0.35 && ((Math.Abs(output.HandPitchDeg) < 0.05 && autoRecSettled) || _burstIdleTimer >= 1.25))
                 {
                     FlushActiveBurstIfAny(emitLog: true);
                 }
@@ -721,13 +1076,16 @@ internal static class RecoilController
 
     /// <summary>
     /// Prefix of Player.Rotate: records exact pre-rotation angle while leaving deltaRotation 100% raw.
+    /// Also samples mouse motion when Debug HUD + Visualizer are visible so mouse strokes show even if CompensationAware is OFF.
     /// </summary>
     public static Vector2 BeginLocalPlayerRotate(Player player)
     {
         if (!ReferenceEquals(player, _localPlayer) || !IsActive)
             return new Vector2(float.NaN, float.NaN);
 
-        if (player.MouseLookControl || !RecoilSettings.CompensationAware.Value || player.MovementContext == null)
+        bool needSample = RecoilSettings.CompensationAware.Value
+            || (RecoilSettings.ShowDebugHud.Value && RecoilSettings.ShowRecoilVisualizer.Value);
+        if (player.MouseLookControl || !needSample || player.MovementContext == null)
             return new Vector2(float.NaN, float.NaN);
 
         return player.MovementContext.Rotation;
@@ -755,8 +1113,34 @@ internal static class RecoilController
             if (actualYaw * actualYaw + actualPitchDown * actualPitchDown < 1e-10f)
                 return;
 
+            // Update live mouse pull-down & side-stroke velocity telemetry (zero allocations)
+            float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0.004f, 0.05f);
+            float instDownRate = Mathf.Clamp(actualPitchDown / dt, -180f, 180f);
+            float instRightRate = Mathf.Clamp(actualYaw / dt, -180f, 180f);
+            _visMouseDownRate = Mathf.Lerp(_visMouseDownRate, instDownRate, 0.45f);
+            _visMouseRightRate = Mathf.Lerp(_visMouseRightRate, instRightRate, 0.45f);
+
+            if (_burstShots > 0)
+            {
+                _visMouseDownTotal += actualPitchDown;
+                _visMouseSideNetRight += actualYaw;
+                if (actualYaw < 0f)
+                    _visMouseLeftStroke += -actualYaw;
+                else
+                    _visMouseRightStroke += actualYaw;
+            }
+
+            if (!RecoilSettings.CompensationAware.Value)
+                return;
+
             // EFT actualYaw = RIGHT (+), actualPitchDown = DOWN (+ -> pitch UP = -actualPitchDown)
             Simulator.FilterExternalMouseInput(-actualPitchDown, actualYaw, out double camUpDeg, out double camRightDeg);
+
+            if (_burstShots > 0)
+            {
+                _visCompAwareUnwoundP += (float)Math.Abs(Simulator.LastMouseUnwoundPitchDeg);
+                _visCompAwareUnwoundY += (float)Math.Abs(Simulator.LastMouseUnwoundYawDeg);
+            }
 
             // At CameraClimbScale == 1.0, camUpDeg == -actualPitchDown and camRightDeg == actualYaw,
             // so diff == 0 and EFT's native rotation stays 100% untouched.

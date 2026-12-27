@@ -213,6 +213,10 @@ public static class PhysicsSynthesizer
                     backpressure = Math.Max(backpressure, 0.08);
                     blastConcussion *= 0.28;
                     break;
+                case MuzzleType.BlastDiffuser:
+                    brakeGasEff = Math.Min(0.18, 0.06 + muzzleMag * 1.2);
+                    blastConcussion *= 0.65;
+                    break;
                 default: // Bare
                     break;
             }
@@ -256,6 +260,13 @@ public static class PhysicsSynthesizer
                         brakeGasEff = Math.Min(flowCap, brakeGasEff + 0.03);
                     backpressure = Math.Max(backpressure, 0.07);
                     blastConcussion *= 0.28;
+                    break;
+                case MuzzleType.BlastDiffuser:
+                    // Outer blast-forwarding shroud (BMD / CRD / Warden) channels side-baffle jets forward:
+                    // retains only modest gas expansion damping (~12-24% gas cut -> ~4-8% total impulse cut
+                    // vs ~25-35% for an open brake), zero backpressure, and significantly cuts side blast shock.
+                    brakeGasEff = Math.Min(0.24, 0.08 + muzzleMag * 1.8);
+                    blastConcussion *= 0.65;
                     break;
                 default: // Bare
                     break;

@@ -18,6 +18,24 @@ public static class PartClassificationRules
         "print-x", "print_x", "rbs", "ventum", "velos"
     };
 
+    // Forward blast-forwarding shrouds / linear diffusers mounted over or alongside a muzzle brake
+    // (e.g. Lantac BMD, Ferfrans CRD, SureFire Warden). Redirects side-baffle gas forward, trading
+    // most of the inner brake's recoil reduction for reduced side concussion.
+    private static readonly string[] BlastDiffuserKeywords =
+    {
+        "blast mitigation", "blast_mitigation",
+        "blast regulator", "blast_regulator",
+        "blast diffuser", "blast_diffuser",
+        "blast shield", "blast_shield",
+        "blast jacket", "blast_jacket",
+        "blast diverter", "blast_diverter",
+        "concussion reduction", "concussion_reduction",
+        "ferfrans_crd", "ferfrans crd",
+        "surefire warden", "surefire_warden", "warden",
+        "linear comp", "linear_comp",
+        "whistle pig", "whistle_pig"
+    };
+
     // Real multi-chamber muzzle brakes that BSG or mod authors tagged as `conpensator` or `muzzleCombo`.
     private static readonly string[] ExplicitBrakeKeywords =
     {
@@ -150,11 +168,34 @@ public static class PartClassificationRules
     }
 
     /// <summary>
-    /// Classifies any non-silencer active muzzle device into MuzzleBrake, Compensator, or FlashHider.
+    /// Detects forward blast-forwarding shrouds / linear diffusers (Lantac BMD, Ferfrans CRD,
+    /// SureFire Warden, linear compensators) while excluding bare mounting adapters (e.g. BMD A3).
+    /// </summary>
+    public static bool IsBlastDiffuserShroud(string searchText)
+    {
+        if (string.IsNullOrEmpty(searchText))
+            return false;
+        string s = searchText.ToLowerInvariant();
+        if (s.Contains("adapter"))
+            return false;
+        for (int i = 0; i < BlastDiffuserKeywords.Length; i++)
+        {
+            if (s.Contains(BlastDiffuserKeywords[i]))
+                return true;
+        }
+        return ContainsToken(s, "bmd") || ContainsToken(s, "crd");
+    }
+
+    /// <summary>
+    /// Classifies any non-silencer active muzzle device into BlastDiffuser, MuzzleBrake, Compensator, or FlashHider.
     /// </summary>
     public static MuzzleType ClassifyNonSilencerMuzzle(string muzzleModTypeName, double recoilPct, string searchText)
     {
         string s = (searchText ?? string.Empty).ToLowerInvariant();
+
+        // 0. Forward blast-forwarding shrouds / linear diffusers (checked before brake brand keywords like "lantac"!)
+        if (IsBlastDiffuserShroud(s))
+            return MuzzleType.BlastDiffuser;
 
         // 1. Explicit multi-chamber muzzle brake overrides (e.g. GK-02, JP Tactical, SAI JailBrake, MK23 brakes)
         for (int i = 0; i < ExplicitBrakeKeywords.Length; i++)
@@ -199,7 +240,7 @@ public static class PartClassificationRules
 
     public static bool IsPortedCompensatedBarrel(bool isIntegralSilencer, bool hasChildSlots, double recoilPct, string searchText)
     {
-        if (isIntegralSilencer || hasChildSlots || recoilPct > -4.0)
+        if (isIntegralSilencer || hasChildSlots || recoilPct > -0.5)
             return false;
         string s = (searchText ?? string.Empty).ToLowerInvariant();
         return s.Contains("comp") || s.Contains("port");

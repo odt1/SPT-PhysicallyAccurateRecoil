@@ -24,6 +24,7 @@ public enum MuzzleType
     Compensator,
     Suppressor,
     FlowSuppressor,
+    BlastDiffuser,
 }
 
 public enum StockType

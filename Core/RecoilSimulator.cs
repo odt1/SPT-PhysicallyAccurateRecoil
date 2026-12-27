@@ -72,11 +72,20 @@ public sealed class RecoilSimulator
     private double _activePitchEffort;
     private double _activeYawEffort;
 
-    // Last diagnostics
+    // Last diagnostics (zero-allocation per-step / per-filter telemetry for Debug HUD Visualizer)
     public double LastForceZ { get; private set; }
     public double LastStage1N { get; private set; }
     public double LastStage2N { get; private set; }
     public double LastStage3N { get; private set; }
+    public double LastStepPhysYieldPitchDeg { get; private set; }
+    public double LastStepPhysYieldYawDeg { get; private set; }
+    public double LastStepAutoCompPitchDeg { get; private set; }
+    public double LastStepAutoCompYawDeg { get; private set; }
+    public double LastStepAutoRecPitchDeg { get; private set; }
+    public double LastStepAutoRecYawDeg { get; private set; }
+    public double LastMouseUnwoundPitchDeg { get; private set; }
+    public double LastMouseUnwoundYawDeg { get; private set; }
+    public double LastActiveGain { get; private set; }
 
     public bool StrictSandboxParity { get; set; }
 
@@ -111,7 +120,9 @@ public sealed class RecoilSimulator
     public double TorsoPitchRad => _torsoPitch;
     public double TorsoYawRad => _torsoYaw;
     public double ElasticPitchRad => _pitch;
+    public double ElasticYawRad => _yaw;
     public double UncompPitchRad => _uncompPitch;
+    public double UncompYawRad => _uncompYaw;
     public double FiringActiveTime => _firingActiveTime;
     public int ActivePulseCount => _pulseCount;
 
@@ -211,6 +222,15 @@ public sealed class RecoilSimulator
         LastStage1N = 0.0;
         LastStage2N = 0.0;
         LastStage3N = 0.0;
+        LastStepPhysYieldPitchDeg = 0.0;
+        LastStepPhysYieldYawDeg = 0.0;
+        LastStepAutoCompPitchDeg = 0.0;
+        LastStepAutoCompYawDeg = 0.0;
+        LastStepAutoRecPitchDeg = 0.0;
+        LastStepAutoRecYawDeg = 0.0;
+        LastMouseUnwoundPitchDeg = 0.0;
+        LastMouseUnwoundYawDeg = 0.0;
+        LastActiveGain = 0.0;
 
         RecomputeSnapshot();
     }
@@ -234,6 +254,15 @@ public sealed class RecoilSimulator
         _burstShotCount = 0;
         _activePitchEffort = 0.0;
         _activeYawEffort = 0.0;
+        LastStepPhysYieldPitchDeg = 0.0;
+        LastStepPhysYieldYawDeg = 0.0;
+        LastStepAutoCompPitchDeg = 0.0;
+        LastStepAutoCompYawDeg = 0.0;
+        LastStepAutoRecPitchDeg = 0.0;
+        LastStepAutoRecYawDeg = 0.0;
+        LastMouseUnwoundPitchDeg = 0.0;
+        LastMouseUnwoundYawDeg = 0.0;
+        LastActiveGain = 0.0;
     }
 
     public bool IsIdle()
@@ -265,7 +294,7 @@ public sealed class RecoilSimulator
         return r * Math.Cos(theta);
     }
 
-    private void GetStanceFactors(out double mM, out double kM, out double cM, out double yM)
+    public void GetStanceFactors(out double mM, out double kM, out double cM, out double yM)
     {
         if (StrictSandboxParity)
         {
@@ -459,6 +488,8 @@ public sealed class RecoilSimulator
     {
         double dpDeg = SafeMath.FiniteOr(dPitchUpDeg, 0.0);
         double dyDeg = SafeMath.FiniteOr(dYawRightDeg, 0.0);
+        LastMouseUnwoundPitchDeg = 0.0;
+        LastMouseUnwoundYawDeg = 0.0;
 
         if (!Assists.CompensationAware)
         {
@@ -467,6 +498,8 @@ public sealed class RecoilSimulator
             return;
         }
 
+        double uncompBeforeP = _uncompPitch;
+        double uncompBeforeY = _uncompYaw;
         double camScale = SafeMath.Clamp(Assists.CameraClimbScale, 0.0, 1.0);
         double dp = dpDeg * SafeMath.DegToRad;
         double dy = dyDeg * SafeMath.DegToRad;
@@ -525,6 +558,8 @@ public sealed class RecoilSimulator
             }
         }
         cameraYawRightDeg = (camScale * cancelY + remY) * SafeMath.RadToDeg;
+        LastMouseUnwoundPitchDeg = (uncompBeforeP - _uncompPitch) * SafeMath.RadToDeg;
+        LastMouseUnwoundYawDeg = (uncompBeforeY - _uncompYaw) * SafeMath.RadToDeg;
     }
 
     private void EnqueuePulse(in TimedPulse pulse)
@@ -710,6 +745,13 @@ public sealed class RecoilSimulator
             LastStage1N = 0.0;
             LastStage2N = 0.0;
             LastStage3N = 0.0;
+            LastStepPhysYieldPitchDeg = 0.0;
+            LastStepPhysYieldYawDeg = 0.0;
+            LastStepAutoCompPitchDeg = 0.0;
+            LastStepAutoCompYawDeg = 0.0;
+            LastStepAutoRecPitchDeg = 0.0;
+            LastStepAutoRecYawDeg = 0.0;
+            LastActiveGain = 0.0;
             return new SimOutput(
                 handPosZMeters: 0.0,
                 handPitchDeg: 0.0,
@@ -736,14 +778,28 @@ public sealed class RecoilSimulator
         double startTorsoY = _torsoYaw;
         double alignCamP = 0.0;
         double alignCamY = 0.0;
+        double physYieldP = 0.0;
+        double physYieldY = 0.0;
+        double autoCompP = 0.0;
+        double autoCompY = 0.0;
+        double autoRecP = 0.0;
+        double autoRecY = 0.0;
 
         int steps = 0;
         while (_accumDt >= SubstepDt - 1e-12 && steps < 48)
         {
-            Substep(SubstepDt, isTriggerHeld, ref alignCamP, ref alignCamY);
+            Substep(SubstepDt, isTriggerHeld, ref alignCamP, ref alignCamY,
+                ref physYieldP, ref physYieldY, ref autoCompP, ref autoCompY, ref autoRecP, ref autoRecY);
             _accumDt -= SubstepDt;
             steps++;
         }
+
+        LastStepPhysYieldPitchDeg = physYieldP * SafeMath.RadToDeg;
+        LastStepPhysYieldYawDeg = physYieldY * SafeMath.RadToDeg;
+        LastStepAutoCompPitchDeg = autoCompP * SafeMath.RadToDeg;
+        LastStepAutoCompYawDeg = autoCompY * SafeMath.RadToDeg;
+        LastStepAutoRecPitchDeg = autoRecP * SafeMath.RadToDeg;
+        LastStepAutoRecYawDeg = autoRecY * SafeMath.RadToDeg;
 
         // Guard against any pathological numeric overflow across ALL dynamic state variables
         if (!SafeMath.IsFinite(_z) || !SafeMath.IsFinite(_vz)
@@ -790,7 +846,17 @@ public sealed class RecoilSimulator
         );
     }
 
-    private void Substep(double h, bool isTriggerHeld, ref double alignCamP, ref double alignCamY)
+    private void Substep(
+        double h,
+        bool isTriggerHeld,
+        ref double alignCamP,
+        ref double alignCamY,
+        ref double physYieldP,
+        ref double physYieldY,
+        ref double autoCompP,
+        ref double autoCompY,
+        ref double autoRecP,
+        ref double autoRecY)
     {
         double t0 = SimTime;
         double t1 = t0 + h;
@@ -932,6 +998,7 @@ public sealed class RecoilSimulator
         // shoulder/wrists so heavier / higher-inertia rifles genuinely produce less permanent camera climb,
         // and unstocked pistols pivot elastically in the wrists instead of pitching the shooter's torso.
         double activeGain = SafeMath.Clamp((_firingActiveTime - delayS) / 0.12, 0.0, 1.0);
+        LastActiveGain = activeGain;
         double physBrace = 1.0 - 0.18 * activeGain;
         double ergoNorm = ergoHalf > 1e-6 ? ((effErgoFactor - (1.0 - ergoHalf)) / (2.0 * ergoHalf)) : 0.5;
         double ergoYield = 1.0 + ergoHalf * 0.65 - (2.0 * ergoHalf * 0.65) * ergoNorm;
@@ -993,14 +1060,18 @@ public sealed class RecoilSimulator
 
         double ap = (tp - kP * _pitch - cP * relVp - _activePitchEffort) / iP;
         _vpitch += ap * h;
-        _torsoPitch += torsoVelP * h;
-        _uncompPitch += torsoVelP * h;
+        double dTorsoP = torsoVelP * h;
+        _torsoPitch += dTorsoP;
+        _uncompPitch += dTorsoP;
+        physYieldP += dTorsoP;
         _pitch += (_vpitch - torsoVelP) * h;
 
         double ay = (ty - kY * _yaw - cY * relVy - _activeYawEffort) / iY;
         _vyaw += ay * h;
-        _torsoYaw += torsoVelY * h;
-        _uncompYaw += torsoVelY * h;
+        double dTorsoY = torsoVelY * h;
+        _torsoYaw += dTorsoY;
+        _uncompYaw += dTorsoY;
+        physYieldY += dTorsoY;
         _yaw += (_vyaw - torsoVelY) * h;
 
         double ar = (tr - kR0 * _roll - cR * _vroll) / iR;
@@ -1032,12 +1103,14 @@ public sealed class RecoilSimulator
                 double sp = _uncompPitch * decayP;
                 _torsoPitch -= sp;
                 _uncompPitch -= sp;
+                autoCompP += sp;
             }
             if (Math.Abs(_uncompYaw) > 1e-6)
             {
                 double sy = _uncompYaw * decayY;
                 _torsoYaw -= sy;
                 _uncompYaw -= sy;
+                autoCompY += sy;
             }
         }
 
@@ -1054,12 +1127,14 @@ public sealed class RecoilSimulator
                     double sp = _uncompPitch * decayP;
                     _torsoPitch -= sp;
                     _uncompPitch -= sp;
+                    autoRecP += sp;
                 }
                 if (Math.Abs(_uncompYaw) > 1e-6)
                 {
                     double sy = _uncompYaw * decayY;
                     _torsoYaw -= sy;
                     _uncompYaw -= sy;
+                    autoRecY += sy;
                 }
             }
             else

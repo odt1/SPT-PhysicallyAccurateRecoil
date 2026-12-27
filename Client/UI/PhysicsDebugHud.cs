@@ -27,6 +27,15 @@ internal static class PhysicsDebugHud
     private static GUIStyle? _warnStyle;
     private static GUIStyle? _dangerStyle;
     private static GUIStyle? _devStyle;
+    private static GUIStyle? _microStyle;
+    private static GUIStyle? _microBoldStyle;
+    private static GUIStyle? _compactStyle;
+    private static GUIStyle? _compactMutedStyle;
+    private static GUIStyle? _compactGreenStyle;
+    private static GUIStyle? _compactCyanStyle;
+    private static GUIStyle? _compactWarnStyle;
+    private static GUIStyle? _compactDangerStyle;
+    private static GUIStyle? _compactPurpleStyle;
 
     // Cached static weapon/attachment/config rows (rebuilt ONLY when SnapshotVersion changes!)
     private static int _cachedSnapVersion = -1;
@@ -47,8 +56,38 @@ internal static class PhysicsDebugHud
     private static string _cachedRigLine = string.Empty;
     private static string _cachedCycleLine = string.Empty;
     private static bool _cachedCustomF12;
+    private static string _cachedF12SummaryLine = "F12: All default (1.00x)";
     private static string _cachedDevSiLine = string.Empty;
     private static string _cachedDevRigPrefix = string.Empty;
+
+    // Cached visualizer strings (refreshed at ~15 Hz alongside dynamic cache; zero per-frame allocations)
+    private static string _cachedVisCompAwareTag = "CompAware: ON";
+    private static bool _cachedVisCompAwareOn = true;
+    private static string _cachedVisDownVal = "Idle (pull down)";
+    private static string _cachedVisSideVal = "Idle (move L/R)";
+    private static string _cachedVisUnwindLine = "CompAware ON (1:1 raw CS input)";
+    private static int _cachedVisUnwindSeverity; // 0=muted, 1=cyan, 2=warn
+    private static string _cachedVisDelayTag = "Delay 150ms";
+    private static bool _cachedVisDelayReady;
+    private static string _cachedVisBurstAssistVal = "0% (OFF)";
+    private static string _cachedVisRecAssistVal = "0% (OFF)";
+    private static string _cachedVisSplitLine = "Cam 100% / Hand 0% | Split +0.0d";
+    private static string _cachedVisRcLine = "RC OFF: Yaw 1.00x | Brace 1.00x | 150ms";
+    private static bool _cachedVisRcOn;
+    private static string _cachedVisWpnLine = "Wpn OFF: Grip 1.00x | Rec 1.00x | +0 Ergo";
+    private static bool _cachedVisWpnOn;
+    private static string _cachedVisStanceModLine = "Stance: Mass 1.00x | Stiff 1.00x | Yield 1.00x";
+    private static int _cachedVisStanceModTone; // 0=normal, 1=good(cyan), 2=warn, 3=danger
+    private static float _cachedScopeMaxUp = -1f;
+    private static float _cachedScopeMaxSide = -1f;
+    private static string _cachedScopeTopLabel = "+6d";
+    private static string _cachedScopeSideLabel = "+-3d";
+    private static int _cachedScopeBadgeShots = -1;
+    private static bool _cachedScopeBadgeLive;
+    private static string _cachedScopeBadgeText = "READY";
+
+    private static readonly float[] ScopePitchScales = { 6f, 10f, 15f, 20f, 30f, 45f };
+    private static readonly float[] ScopeYawScales = { 3f, 5f, 8f, 12f, 18f, 25f };
 
     // Cached burst strings (rebuilt on BurstVersion or ~15 Hz while live)
     private static int _cachedBurstVersion = -1;
@@ -81,7 +120,11 @@ internal static class PhysicsDebugHud
     private static readonly Color ColOrange = new(0.96f, 0.56f, 0.24f, 1f);
     private static readonly Color ColRed = new(0.95f, 0.38f, 0.38f, 1f);
     private static readonly Color ColCyan = new(0.32f, 0.80f, 0.98f, 1f);
+    private static readonly Color ColPurple = new(0.76f, 0.50f, 0.98f, 1f);
     private static readonly Color ColMuted = new(0.62f, 0.70f, 0.78f, 1f);
+    private static readonly Color ColScopeBg = new(0.024f, 0.033f, 0.052f, 0.96f);
+    private static readonly Color ColScopeGrid = new(0.45f, 0.58f, 0.78f, 0.14f);
+    private static readonly Color ColScopeAxis = new(0.65f, 0.78f, 0.95f, 0.34f);
 
     public static void Dispose()
     {
@@ -92,8 +135,13 @@ internal static class PhysicsDebugHud
         }
         _titleStyle = null;
         _devStyle = null;
+        _microStyle = null;
+        _compactStyle = null;
         _cachedSnapVersion = -1;
         _cachedBurstVersion = -1;
+        _cachedScopeMaxUp = -1f;
+        _cachedScopeMaxSide = -1f;
+        _cachedScopeBadgeShots = -1;
     }
 
     public static void Draw()
@@ -112,18 +160,19 @@ internal static class PhysicsDebugHud
         float virtH = Screen.height / uiScale;
 
         bool active = RecoilController.IsActive;
+        bool showVis = active && RecoilSettings.ShowRecoilVisualizer.Value;
         bool showDev = active && RecoilSettings.VerboseLogging.Value;
 
         if (active)
         {
             RefreshStaticCacheIfNeeded();
             RefreshBurstCacheIfNeeded();
-            RefreshDynamicCacheIfNeeded(showDev);
+            RefreshDynamicCacheIfNeeded(showVis, showDev);
         }
 
         const float boxW = 540f;
         float boxH = active
-            ? ComputeActiveHeight(_cachedHasWc, _cachedHasCurBurst, _cachedHasPrevBurst, showDev)
+            ? ComputeActiveHeight(_cachedHasWc, _cachedHasCurBurst, _cachedHasPrevBurst, showVis, showDev)
             : 78f;
 
         float x = Mathf.Clamp(RecoilSettings.DebugHudX.Value / uiScale, 6f, Math.Max(6f, virtW - boxW - 6f));
@@ -133,7 +182,7 @@ internal static class PhysicsDebugHud
         GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
         try
         {
-            DrawCard(x, y, boxW, boxH, active, showDev);
+            DrawCard(x, y, boxW, boxH, active, showVis, showDev);
         }
         finally
         {
@@ -142,7 +191,7 @@ internal static class PhysicsDebugHud
         }
     }
 
-    private static float ComputeActiveHeight(bool hasWc, bool hasBurst, bool hasPrevBurst, bool showDev)
+    private static float ComputeActiveHeight(bool hasWc, bool hasBurst, bool hasPrevBurst, bool showVis, bool showDev)
     {
         float h = 34f;                      // Header + top gap (cy starts at y + 34)
         h += 18f + 17f;                     // Identity (Weapon + Ammo)
@@ -153,6 +202,7 @@ internal static class PhysicsDebugHud
         h += hasBurst ? (17f + 17f) : 17f;  // Last/Live burst readout (or prompt)
         if (hasPrevBurst) h += 16f;         // Previous burst A/B comparison line
         h += 21f;                           // Live bounce mini-bars
+        if (showVis) h += 24f + 220f;       // RECOIL & COMPENSATION VISUALIZER (2D scope + mouse/assist/skill panel)
         h += 9f + 17f + 17f;                // Footer (divider + Stance + Mode)
         if (showDev) h += 8f + 2f * 15f;    // Optional VerboseLogging SI telemetry
         h += 10f;                           // Bottom padding
@@ -250,6 +300,7 @@ internal static class PhysicsDebugHud
         _cachedCycleLine = BuildCycleSummary(sim.Archetype, s, d);
 
         _cachedCustomF12 = HasCustomF12Settings(sim.Multipliers, sim.Operator);
+        _cachedF12SummaryLine = BuildF12SummaryLine(sim.Multipliers, sim.Operator, _cachedCustomF12);
 
         var ax = RecoilController.Axes;
         string guardNote = !string.IsNullOrEmpty(s.AmmoSanitizerTag) ? $" [{s.AmmoSanitizerTag}]" : "";
@@ -298,7 +349,7 @@ internal static class PhysicsDebugHud
         }
     }
 
-    private static void RefreshDynamicCacheIfNeeded(bool showDev)
+    private static void RefreshDynamicCacheIfNeeded(bool showVis, bool showDev)
     {
         float now = Time.unscaledTime;
         if ((now - _lastDynamicFormatTime) < 0.06f && _lastDynamicFormatTime >= 0f)
@@ -328,13 +379,138 @@ internal static class PhysicsDebugHud
         _cachedFlipVal = $"{CleanZero(o.HandPitchDeg, 0.05):+0.0;-0.0;0.0}d";
         _cachedKickVal = $"{Math.Max(0.0, o.HandPosZMeters * 1000.0):F0}mm";
 
+        if (showVis)
+        {
+            RefreshVisualizerStrings(sim, op, o);
+        }
+
         if (showDev)
         {
             _cachedDevRigLine = $"{_cachedDevRigPrefix} | FOV={RecoilController.LastRibcageScale:F2}";
         }
     }
 
-    private static void DrawCard(float x, float y, float w, float h, bool active, bool showDev)
+    private static void RefreshVisualizerStrings(RecoilSimulator sim, PhysicsOperatorState op, in SimOutput o)
+    {
+        var vis = RecoilController.GetVisualizerTelemetry();
+        var assists = sim.Assists;
+
+        _cachedVisCompAwareOn = assists.CompensationAware;
+        _cachedVisCompAwareTag = assists.CompensationAware ? "CompAware: ON" : "CompAware: OFF";
+
+        // Mouse pull-down readout
+        if (vis.HasTrace)
+        {
+            float rawP = Math.Max(0f, vis.RawClimbPitchDeg);
+            float pulled = vis.MouseDownTotalDeg;
+            if (rawP > 0.15f)
+            {
+                int pct = Mathf.Clamp(Mathf.RoundToInt((pulled / rawP) * 100f), -99, 199);
+                _cachedVisDownVal = $"{CleanZero(-pulled, 0.05):+0.0;-0.0;0.0}d / +{rawP:0.0}d ({pct}%)";
+            }
+            else
+            {
+                _cachedVisDownVal = $"Pull {CleanZero(-pulled, 0.05):+0.0;-0.0;0.0}d (net {CleanZero(vis.NetMuzzlePitchDeg, 0.05):+0.0;-0.0;0.0}d)";
+            }
+
+            _cachedVisSideVal = $"L {vis.MouseLeftStrokeDeg:0.0}d R {vis.MouseRightStrokeDeg:0.0}d ({CleanZero(vis.MouseSideNetRightDeg, 0.05):+0.0;-0.0;0.0}d)";
+        }
+        else
+        {
+            _cachedVisDownVal = Math.Abs(vis.MouseDownRateDegPerS) > 1.5f
+                ? $"Live {(vis.MouseDownRateDegPerS >= 0f ? "DOWN" : "UP")} {Math.Abs(vis.MouseDownRateDegPerS):F0}d/s"
+                : "Idle (pull mouse down)";
+            _cachedVisSideVal = Math.Abs(vis.MouseRightRateDegPerS) > 1.5f
+                ? $"Live {(vis.MouseRightRateDegPerS >= 0f ? "RIGHT" : "LEFT")} {Math.Abs(vis.MouseRightRateDegPerS):F0}d/s"
+                : "Idle (stroke L / R)";
+        }
+
+        // CompAware unwind / assist buffer readout
+        bool anyAssistOrSplit = assists.AutoRecovery > 0.001 || assists.InBurstAutoComp > 0.001 || assists.CameraClimbScale < 0.999;
+        if (!assists.CompensationAware)
+        {
+            _cachedVisUnwindSeverity = anyAssistOrSplit ? 2 : 0;
+            _cachedVisUnwindLine = anyAssistOrSplit
+                ? $"CompAware OFF: Buf P {CleanZero(vis.UncompRemainPitchDeg, 0.05):+0.0;-0.0;0.0}d NOT unwound"
+                : "CompAware OFF (no assists active)";
+        }
+        else if (vis.CompAwareUnwoundPitchDeg > 0.05f || vis.CompAwareUnwoundYawDeg > 0.05f || Math.Abs(vis.UncompRemainPitchDeg) > 0.05f)
+        {
+            _cachedVisUnwindSeverity = 1;
+            _cachedVisUnwindLine = $"Unwound P {vis.CompAwareUnwoundPitchDeg:0.0}d Y {vis.CompAwareUnwoundYawDeg:0.0}d | Buf {CleanZero(vis.UncompRemainPitchDeg, 0.05):+0.0;-0.0;0.0}d";
+        }
+        else
+        {
+            _cachedVisUnwindSeverity = 0;
+            _cachedVisUnwindLine = anyAssistOrSplit
+                ? "CompAware ON: pulls cancel assist buf"
+                : "CompAware ON (1:1 raw CS passthrough)";
+        }
+
+        // Skills, reaction delay & assists
+        sim.GetSkillFactors(out double yawDisc, out double delayS, out double torsoBrace, out double gripLock, out double ergoBonus, out double sightRec);
+        sim.GetStanceFactors(out double mM, out double kM, out _, out double yM);
+
+        _cachedVisDelayReady = vis.ActiveReactionGain > 0.05f;
+        _cachedVisDelayTag = _cachedVisDelayReady
+            ? $"React {vis.ActiveReactionGain * 100f:F0}%"
+            : $"Delay {delayS * 1000.0:F0}ms";
+
+        _cachedVisBurstAssistVal = assists.InBurstAutoComp > 0.001
+            ? $"{assists.InBurstAutoComp * 100.0:F0}% | pulled -{Math.Max(0f, vis.AssistAutoCompPitchDeg):0.0}d"
+            : "0% (OFF)";
+        _cachedVisRecAssistVal = assists.AutoRecovery > 0.001
+            ? $"{assists.AutoRecovery * 100.0:F0}% | pulled -{Math.Max(0f, vis.AssistAutoRecPitchDeg):0.0}d"
+            : "0% (OFF)";
+
+        double camPct = SafeMath.Clamp(assists.CameraClimbScale, 0.0, 1.0) * 100.0;
+        double handPct = 100.0 - camPct;
+        _cachedVisSplitLine = $"Cam {camPct:F0}% / Hand {handPct:F0}% | Live Split P {CleanZero(o.HandPitchDeg, 0.05):+0.0;-0.0;0.0}d Y {CleanZero(o.HandYawDeg, 0.05):+0.0;-0.0;0.0}d";
+
+        _cachedVisRcOn = op.EnableRecoilControl;
+        _cachedVisRcLine = op.EnableRecoilControl
+            ? $"RC Lv{op.RecoilControlLevel}: Yaw {yawDisc:F2}x | Brace {torsoBrace:F2}x | {delayS * 1000.0:F0}ms"
+            : $"RC OFF: Yaw 1.00x | Brace 1.00x | {delayS * 1000.0:F0}ms";
+
+        _cachedVisWpnOn = op.EnableWeaponSkill;
+        _cachedVisWpnLine = op.EnableWeaponSkill
+            ? $"Wpn Lv{op.WeaponSkillLevel}: Grip {gripLock:F2}x | Rec {sightRec:F2}x | +{ergoBonus:0.0} Ergo"
+            : "Wpn OFF: Grip 1.00x | Rec 1.00x | +0 Ergo";
+
+        _cachedVisStanceModLine = $"Posture: Mass {mM:F2}x | Stiff {kM:F2}x | Yield {yM:F2}x";
+        if (op.ArmInjured)
+            _cachedVisStanceModTone = 3;
+        else if (yM > 1.08)
+            _cachedVisStanceModTone = 2;
+        else if (yM < 0.85)
+            _cachedVisStanceModTone = 1;
+        else
+            _cachedVisStanceModTone = 0;
+
+        // Scope scale & badge strings (only reallocated when discrete scale tier or shot count changes)
+        float maxUp = SnapScale(Math.Max(6f, vis.PeakPitchDeg * 1.15f), ScopePitchScales);
+        float maxSide = SnapScale(Math.Max(3f, vis.PeakYawDeg * 1.25f), ScopeYawScales);
+        if (Math.Abs(maxUp - _cachedScopeMaxUp) > 0.01f)
+        {
+            _cachedScopeMaxUp = maxUp;
+            _cachedScopeTopLabel = $"+{maxUp:0}d";
+        }
+        if (Math.Abs(maxSide - _cachedScopeMaxSide) > 0.01f)
+        {
+            _cachedScopeMaxSide = maxSide;
+            _cachedScopeSideLabel = $"+-{maxSide:0}d";
+        }
+        if (vis.TraceShots != _cachedScopeBadgeShots || vis.IsLiveBurst != _cachedScopeBadgeLive)
+        {
+            _cachedScopeBadgeShots = vis.TraceShots;
+            _cachedScopeBadgeLive = vis.IsLiveBurst;
+            _cachedScopeBadgeText = !vis.HasTrace
+                ? "READY"
+                : (vis.IsLiveBurst ? $"LIVE {vis.TraceShots}rd" : $"LAST {vis.TraceShots}rd");
+        }
+    }
+
+    private static void DrawCard(float x, float y, float w, float h, bool active, bool showVis, bool showDev)
     {
         DrawRect(new Rect(x, y, w, h), BgPanel);
         DrawBorder(new Rect(x, y, w, h), BorderColor);
@@ -457,6 +633,14 @@ internal static class PhysicsDebugHud
         DrawMiniMeter(lx + (thirdW + 8f) * 2f, cy + 2f, thirdW, "Kick", Mathf.Clamp01((float)(Math.Max(0.0, o.HandPosZMeters * 1000.0) / 55.0)), ColYellow, _cachedKickVal);
         cy += 21f;
 
+        // 4b. LIVE RECOIL & COMPENSATION VISUALIZER (2D XY Scope + Mouse Strokes + Assists + Skills/F12)
+        if (showVis)
+        {
+            cy = DrawSectionHeader(lx, cy, cw, "RECOIL & COMPENSATION VISUALIZER");
+            DrawRecoilVisualizer(lx, cy, cw);
+            cy += 220f;
+        }
+
         // 5. OPERATOR STATUS & CONTROL MODE FOOTER
         DrawRect(new Rect(lx, cy + 3f, cw, 1f), DividerColor);
         cy += 9f;
@@ -487,6 +671,12 @@ internal static class PhysicsDebugHud
 
         if (s.ActiveMuzzleType == MuzzleType.FlashHider)
             return $"Muzzle: {name} (flash hider - minimal recoil cut)";
+
+        if (s.ActiveMuzzleType == MuzzleType.BlastDiffuser)
+        {
+            string wtNote = d.MuzzleWeightGrams >= 120 ? $", +{d.MuzzleWeightGrams}g tip" : "";
+            return $"Muzzle: {name} (Blast Diffuser: -{s.BrakeReductionPct:F0}% kick, softer blast{wtNote})";
+        }
 
         double gasCutPct = s.RawGasImpulseNs > 1e-4
             ? SafeMath.Clamp((1.0 - s.EffectiveGasImpulseNs / s.RawGasImpulseNs) * 100.0, 0.0, 130.0)
@@ -584,6 +774,379 @@ internal static class PhysicsDebugHud
             || Math.Abs(m.PistolForearmInertia - d.PistolForearmInertia) > 1e-4
             || Math.Abs(m.WcMaxStockAxialCm - d.WcMaxStockAxialCm) > 1e-3
             || Math.Abs(m.WcMaxStockVerticalMm - d.WcMaxStockVerticalMm) > 1e-3;
+    }
+
+    private static string BuildF12SummaryLine(AdvancedMultipliers m, PhysicsOperatorState op, bool hasCustom)
+    {
+        if (!hasCustom)
+            return "F12 Dials: All default (1.00x)";
+
+        AdvancedMultipliers d = AdvancedMultipliers.Identity;
+        string parts = string.Empty;
+        void AddIf(bool diff, string tag)
+        {
+            if (!diff) return;
+            parts = string.IsNullOrEmpty(parts) ? tag : (parts + " " + tag);
+        }
+
+        AddIf(Math.Abs(m.GlobalRecoilScale - d.GlobalRecoilScale) > 1e-3, $"Glob {m.GlobalRecoilScale:0.##}x");
+        AddIf(Math.Abs(m.VerticalClimbScale - d.VerticalClimbScale) > 1e-3, $"V {m.VerticalClimbScale:0.##}x");
+        AddIf(Math.Abs(m.HorizontalYawScale - d.HorizontalYawScale) > 1e-3, $"H {m.HorizontalYawScale:0.##}x");
+        AddIf(Math.Abs(op.TorsoCompliance - 1.0) > 1e-3, $"Comp {op.TorsoCompliance:0.##}x");
+        AddIf(Math.Abs(m.KickBackZScale - d.KickBackZScale) > 1e-3, $"Z {m.KickBackZScale:0.##}x");
+        AddIf(Math.Abs(m.CheekShockScale - d.CheekShockScale) > 1e-3, $"Punch {m.CheekShockScale:0.##}x");
+        AddIf(Math.Abs(m.BcgImpulseScale - d.BcgImpulseScale) > 1e-3, $"BCG {m.BcgImpulseScale:0.##}x");
+        AddIf(Math.Abs(m.MuzzleBrakeScale - d.MuzzleBrakeScale) > 1e-3, $"Brk {m.MuzzleBrakeScale:0.##}x");
+        AddIf(Math.Abs(m.CompensatorScale - d.CompensatorScale) > 1e-3, $"Cmp {m.CompensatorScale:0.##}x");
+        AddIf(Math.Abs(m.StockCouplingScale - d.StockCouplingScale) > 1e-3, $"Stk {m.StockCouplingScale:0.##}x");
+        AddIf(Math.Abs(m.ForegripLeverageScale - d.ForegripLeverageScale) > 1e-3, $"Grp {m.ForegripLeverageScale:0.##}x");
+
+        if (string.IsNullOrEmpty(parts))
+            parts = "Custom tuning curves";
+
+        return Trunc("F12: " + parts, 48);
+    }
+
+    private static float SnapScale(float value, float[] tiers)
+    {
+        for (int i = 0; i < tiers.Length; i++)
+        {
+            if (value <= tiers[i])
+                return tiers[i];
+        }
+        return tiers[tiers.Length - 1];
+    }
+
+    private static void DrawRecoilVisualizer(float lx, float cy, float cw)
+    {
+        var vis = RecoilController.GetVisualizerTelemetry();
+        var assists = RecoilController.Sim.Assists;
+
+        const float scopeW = 214f;
+        const float scopeCanvasH = 196f;
+        const float gap = 10f;
+        float rightX = lx + scopeW + gap;
+        float rightW = cw - scopeW - gap;
+
+        // =========================================================================
+        // LEFT: 2D XY RECOIL & COMPENSATION SCOPE
+        // =========================================================================
+        Rect scopeRect = new Rect(lx, cy, scopeW, scopeCanvasH);
+        DrawRect(scopeRect, ColScopeBg);
+        DrawBorder(scopeRect, BorderColor);
+
+        float maxUp = _cachedScopeMaxUp > 0f ? _cachedScopeMaxUp : 6f;
+        float minDown = maxUp * 0.28f;
+        float maxSide = _cachedScopeMaxSide > 0f ? _cachedScopeMaxSide : 3f;
+
+        const float pad = 8f;
+        float plotL = scopeRect.x + pad;
+        float plotT = scopeRect.y + pad;
+        float plotW = scopeRect.width - pad * 2f;
+        float plotH = scopeRect.height - pad * 2f;
+        float pitchSpan = maxUp + minDown;
+
+        Vector2 MapPoint(float yawDeg, float pitchDeg)
+        {
+            float nx = Mathf.Clamp((yawDeg + maxSide) / (2f * maxSide), 0f, 1f);
+            float ny = Mathf.Clamp((maxUp - pitchDeg) / pitchSpan, 0f, 1f);
+            return new Vector2(plotL + nx * plotW, plotT + ny * plotH);
+        }
+
+        Vector2 origin = MapPoint(0f, 0f);
+
+        // Subtle grid lines (+50%, +100% up; +/-50% side)
+        float midUpY = MapPoint(0f, maxUp * 0.5f).y;
+        float halfLeftX = MapPoint(-maxSide * 0.5f, 0f).x;
+        float halfRightX = MapPoint(maxSide * 0.5f, 0f).x;
+        DrawRect(new Rect(plotL, plotT, plotW, 1f), ColScopeGrid);
+        DrawRect(new Rect(plotL, midUpY, plotW, 1f), ColScopeGrid);
+        DrawRect(new Rect(halfLeftX, plotT, 1f, plotH), ColScopeGrid);
+        DrawRect(new Rect(halfRightX, plotT, 1f, plotH), ColScopeGrid);
+
+        // Origin crosshair axes + target reticle box
+        DrawRect(new Rect(plotL, origin.y, plotW, 1f), ColScopeAxis);
+        DrawRect(new Rect(origin.x, plotT, 1f, plotH), ColScopeAxis);
+        DrawBorder(new Rect(origin.x - 5f, origin.y - 5f, 10f, 10f), new Color(1f, 1f, 1f, 0.35f));
+
+        // Corner axis scale labels + LIVE/LAST badge
+        GUI.Label(new Rect(scopeRect.x + 4f, scopeRect.y + 2f, 44f, 13f), _cachedScopeTopLabel, _microStyle!);
+        GUI.Label(new Rect(scopeRect.x + 4f, scopeRect.yMax - 14f, 44f, 13f), _cachedScopeSideLabel, _microStyle!);
+
+        GUI.color = vis.IsLiveBurst ? ColGreen : ColMuted;
+        GUI.Label(new Rect(scopeRect.xMax - 62f, scopeRect.y + 2f, 58f, 13f), _cachedScopeBadgeText, _microBoldStyle!);
+        GUI.color = Color.white;
+
+        int traceCount = RecoilController.VisTraceCount;
+        if (traceCount > 0)
+        {
+            Color rawLineCol = new Color(ColOrange.r, ColOrange.g, ColOrange.b, 0.65f);
+            Color aimLineCol = new Color(ColCyan.r, ColCyan.g, ColCyan.b, 0.92f);
+
+            // 1. Raw recoil climb path (orange) & Actual compensated aim path (cyan)
+            var prevSample = RecoilController.GetVisTraceAt(0);
+            Vector2 prevRaw = MapPoint(prevSample.RawYawDeg, prevSample.RawPitchDeg);
+            Vector2 prevNet = MapPoint(prevSample.NetYawDeg, prevSample.NetPitchDeg);
+
+            for (int i = 1; i < traceCount; i++)
+            {
+                var cur = RecoilController.GetVisTraceAt(i);
+                Vector2 curRaw = MapPoint(cur.RawYawDeg, cur.RawPitchDeg);
+                Vector2 curNet = MapPoint(cur.NetYawDeg, cur.NetPitchDeg);
+                DrawLine(prevRaw, curRaw, 1.4f, rawLineCol);
+                DrawLine(prevNet, curNet, 1.8f, aimLineCol);
+                prevRaw = curRaw;
+                prevNet = curNet;
+            }
+
+            // 2. Per-shot impact markers along Raw (dim orange) and Actual Aim (bright white/cyan)
+            int shotCount = RecoilController.VisShotCount;
+            Color rawDotCol = new Color(ColOrange.r, ColOrange.g, ColOrange.b, 0.72f);
+            for (int i = 0; i < shotCount; i++)
+            {
+                var sh = RecoilController.GetVisShotAt(i);
+                Vector2 rp = MapPoint(sh.RawYawDeg, sh.RawPitchDeg);
+                Vector2 np = MapPoint(sh.NetYawDeg, sh.NetPitchDeg);
+                DrawRect(new Rect(rp.x - 1.5f, rp.y - 1.5f, 3f, 3f), rawDotCol);
+                DrawRect(new Rect(np.x - 2f, np.y - 2f, 4f, 4f), Color.white);
+            }
+
+            // 3. Vector decomposition from Raw endpoint -> Mouse compensation (green) -> Assist pull (purple)
+            Vector2 rawEndPt = MapPoint(vis.RawMuzzleYawDeg, vis.RawMuzzlePitchDeg);
+            float afterMouseYaw = vis.RawMuzzleYawDeg + vis.MouseSideNetRightDeg;
+            float afterMousePitch = vis.RawMuzzlePitchDeg - vis.MouseDownTotalDeg;
+            Vector2 afterMousePt = MapPoint(afterMouseYaw, afterMousePitch);
+
+            float mouseMagSq = vis.MouseDownTotalDeg * vis.MouseDownTotalDeg + vis.MouseSideNetRightDeg * vis.MouseSideNetRightDeg;
+            if (mouseMagSq > 0.04f)
+            {
+                DrawArrow(rawEndPt, afterMousePt, 1.8f, ColGreen);
+            }
+
+            float assistPitch = vis.AssistAutoCompPitchDeg + vis.AssistAutoRecPitchDeg;
+            float assistYaw = vis.AssistAutoCompYawDeg + vis.AssistAutoRecYawDeg;
+            if (assistPitch * assistPitch + assistYaw * assistYaw > 0.04f)
+            {
+                Vector2 assistStart = mouseMagSq > 0.04f ? afterMousePt : rawEndPt;
+                Vector2 assistEnd = MapPoint(afterMouseYaw - assistYaw, afterMousePitch - assistPitch);
+                DrawArrow(assistStart, assistEnd, 1.8f, ColPurple);
+            }
+
+            // 4. Current/End markers: Raw (orange ring), Camera (white ring), Muzzle (cyan dot) + Hand Split link (yellow)
+            Vector2 camEndPt = MapPoint(vis.NetCamYawDeg, vis.NetCamPitchDeg);
+            Vector2 muzEndPt = MapPoint(vis.NetMuzzleYawDeg, vis.NetMuzzlePitchDeg);
+
+            if ((muzEndPt - camEndPt).sqrMagnitude > 4f)
+            {
+                DrawLine(camEndPt, muzEndPt, 1.6f, ColYellow);
+            }
+
+            DrawBorder(new Rect(rawEndPt.x - 3.5f, rawEndPt.y - 3.5f, 7f, 7f), ColOrange);
+            DrawBorder(new Rect(camEndPt.x - 3.5f, camEndPt.y - 3.5f, 7f, 7f), Color.white);
+            DrawRect(new Rect(muzEndPt.x - 2.5f, muzEndPt.y - 2.5f, 5f, 5f), ColCyan);
+        }
+        else
+        {
+            // Idle prompt + live green mouse stroke vector straight from origin so mouse input responds immediately
+            GUI.Label(new Rect(scopeRect.x + 14f, scopeRect.y + 42f, scopeW - 28f, 16f),
+                "Fire to plot recoil & control", _compactMutedStyle!);
+
+            if (Math.Abs(vis.MouseDownRateDegPerS) > 1.5f || Math.Abs(vis.MouseRightRateDegPerS) > 1.5f)
+            {
+                float vx = Mathf.Clamp(vis.MouseRightRateDegPerS * 0.08f, -maxSide * 0.85f, maxSide * 0.85f);
+                float vy = Mathf.Clamp(-vis.MouseDownRateDegPerS * 0.08f, -minDown * 0.85f, maxUp * 0.85f);
+                DrawArrow(origin, MapPoint(vx, vy), 2.0f, ColGreen);
+            }
+        }
+
+        // Compact 1-line color legend directly under the scope canvas
+        float legY = cy + scopeCanvasH + 4f;
+        float legX = lx;
+        legX = DrawLegendChip(legX, legY, ColOrange, "Raw");
+        legX = DrawLegendChip(legX, legY, ColCyan, "Aim");
+        legX = DrawLegendChip(legX, legY, ColGreen, "Mouse");
+        legX = DrawLegendChip(legX, legY, ColPurple, "Assist");
+        DrawLegendChip(legX, legY, ColYellow, "Split");
+
+        // =========================================================================
+        // RIGHT: MOUSE STROKES, GAME ASSISTS, SKILLS & ACTIVE MODIFIERS
+        // =========================================================================
+        float ry = cy;
+
+        // Block A: Mouse Compensation & Strokes
+        GUI.Label(new Rect(rightX, ry, rightW - 102f, 14f), "MOUSE COMPENSATION", _sectionStyle!);
+        GUI.Label(new Rect(rightX + rightW - 100f, ry, 100f, 14f), _cachedVisCompAwareTag,
+            _cachedVisCompAwareOn ? _compactGreenStyle! : _compactWarnStyle!);
+        ry += 15f;
+
+        // Pull-Down meter: burst cancellation % when trace exists, live downward velocity flash overlaid
+        float pullFill;
+        if (vis.HasTrace && vis.RawClimbPitchDeg > 0.15f)
+            pullFill = Mathf.Clamp01(vis.MouseDownTotalDeg / vis.RawClimbPitchDeg);
+        else
+            pullFill = Mathf.Clamp01(vis.MouseDownRateDegPerS / 45f);
+        float liveDownPulse = Mathf.Clamp01(vis.MouseDownRateDegPerS / 50f);
+        DrawCompactMeterRow(rightX, ry, rightW, "Down", 34f, 88f, pullFill, liveDownPulse, ColGreen, _cachedVisDownVal);
+        ry += 17f;
+
+        // Side-Stroke center-zero bidirectional meter (L <-- | --> R)
+        float sideSigned;
+        if (Math.Abs(vis.MouseRightRateDegPerS) > 1.5f)
+            sideSigned = Mathf.Clamp(vis.MouseRightRateDegPerS / 45f, -1f, 1f);
+        else if (vis.HasTrace)
+            sideSigned = Mathf.Clamp(vis.MouseSideNetRightDeg / Math.Max(2f, maxSide), -1f, 1f);
+        else
+            sideSigned = 0f;
+        DrawBidirMeterRow(rightX, ry, rightW, "Side", 34f, 88f, sideSigned, ColCyan, ColGreen, _cachedVisSideVal);
+        ry += 17f;
+
+        GUIStyle unwindStyle = _cachedVisUnwindSeverity == 2
+            ? _compactWarnStyle!
+            : (_cachedVisUnwindSeverity == 1 ? _compactCyanStyle! : _compactMutedStyle!);
+        GUI.Label(new Rect(rightX, ry, rightW, 14f), _cachedVisUnwindLine, unwindStyle);
+        ry += 17f;
+
+        // Block B: Game Assists & Camera Split
+        DrawRect(new Rect(rightX, ry, rightW, 1f), DividerColor);
+        ry += 4f;
+
+        GUI.Label(new Rect(rightX, ry, rightW - 86f, 14f), "GAME ASSISTS & SPLIT", _sectionStyle!);
+        GUI.Label(new Rect(rightX + rightW - 84f, ry, 84f, 14f), _cachedVisDelayTag,
+            _cachedVisDelayReady ? _compactPurpleStyle! : _compactMutedStyle!);
+        ry += 15f;
+
+        float inBurstFill = (float)SafeMath.Clamp(assists.InBurstAutoComp, 0.0, 1.0);
+        float inBurstPulse = vis.HasTrace && vis.RawClimbPitchDeg > 0.15f
+            ? Mathf.Clamp01(vis.AssistAutoCompPitchDeg / vis.RawClimbPitchDeg)
+            : 0f;
+        DrawCompactMeterRow(rightX, ry, rightW, "Burst", 34f, 76f, inBurstFill, inBurstPulse, ColPurple, _cachedVisBurstAssistVal);
+        ry += 17f;
+
+        float recFill = (float)SafeMath.Clamp(assists.AutoRecovery, 0.0, 1.0);
+        float recPulse = vis.HasTrace && vis.RawClimbPitchDeg > 0.15f
+            ? Mathf.Clamp01(vis.AssistAutoRecPitchDeg / vis.RawClimbPitchDeg)
+            : 0f;
+        DrawCompactMeterRow(rightX, ry, rightW, "Recov", 34f, 76f, recFill, recPulse, ColPurple, _cachedVisRecAssistVal);
+        ry += 17f;
+
+        GUI.Label(new Rect(rightX, ry, rightW, 14f), _cachedVisSplitLine,
+            assists.CameraClimbScale < 0.999 ? _compactWarnStyle! : _compactStyle!);
+        ry += 17f;
+
+        // Block C: Active Skills, Posture & F12 Modifiers
+        DrawRect(new Rect(rightX, ry, rightW, 1f), DividerColor);
+        ry += 4f;
+
+        GUI.Label(new Rect(rightX, ry, rightW, 14f), "ACTIVE SKILLS, POSTURE & F12", _sectionStyle!);
+        ry += 15f;
+
+        GUI.Label(new Rect(rightX, ry, rightW, 14f), _cachedVisRcLine, _cachedVisRcOn ? _compactGreenStyle! : _compactMutedStyle!);
+        ry += 14f;
+        GUI.Label(new Rect(rightX, ry, rightW, 14f), _cachedVisWpnLine, _cachedVisWpnOn ? _compactGreenStyle! : _compactMutedStyle!);
+        ry += 14f;
+
+        GUIStyle stTone = _cachedVisStanceModTone switch
+        {
+            3 => _compactDangerStyle!,
+            2 => _compactWarnStyle!,
+            1 => _compactCyanStyle!,
+            _ => _compactStyle!,
+        };
+        GUI.Label(new Rect(rightX, ry, rightW, 14f), _cachedVisStanceModLine, stTone);
+        ry += 14f;
+        GUI.Label(new Rect(rightX, ry, rightW, 14f), _cachedF12SummaryLine, _cachedCustomF12 ? _compactWarnStyle! : _compactMutedStyle!);
+    }
+
+    private static float DrawLegendChip(float x, float y, Color col, string text)
+    {
+        DrawRect(new Rect(x, y + 3f, 6f, 6f), col);
+        float tw = text.Length * 5.6f + 6f;
+        GUI.Label(new Rect(x + 8f, y, tw, 13f), text, _microStyle!);
+        return x + 8f + tw;
+    }
+
+    private static void DrawCompactMeterRow(
+        float x, float y, float w, string label, float lblW, float barW,
+        float fill01, float pulseOverlay01, Color col, string valText)
+    {
+        GUI.Label(new Rect(x, y, lblW, 15f), label, _compactMutedStyle!);
+        Rect track = new Rect(x + lblW, y + 3f, barW, 8f);
+        DrawRect(track, BarTrackColor);
+        if (fill01 > 0.005f)
+        {
+            DrawRect(new Rect(track.x, track.y, track.width * Mathf.Clamp01(fill01), track.height),
+                new Color(col.r, col.g, col.b, 0.72f));
+        }
+        if (pulseOverlay01 > 0.01f)
+        {
+            DrawRect(new Rect(track.x, track.y, track.width * Mathf.Clamp01(pulseOverlay01), 3f), Color.white);
+        }
+        float vx = x + lblW + barW + 6f;
+        GUI.Label(new Rect(vx, y, w - (vx - x), 15f), valText, _compactStyle!);
+    }
+
+    private static void DrawBidirMeterRow(
+        float x, float y, float w, string label, float lblW, float barW,
+        float signedNorm, Color leftCol, Color rightCol, string valText)
+    {
+        GUI.Label(new Rect(x, y, lblW, 15f), label, _compactMutedStyle!);
+        Rect track = new Rect(x + lblW, y + 3f, barW, 8f);
+        DrawRect(track, BarTrackColor);
+
+        float midX = track.x + track.width * 0.5f;
+        float halfW = track.width * 0.5f;
+        if (signedNorm < -0.01f)
+        {
+            float seg = halfW * Mathf.Clamp01(-signedNorm);
+            DrawRect(new Rect(midX - seg, track.y, seg, track.height), leftCol);
+        }
+        else if (signedNorm > 0.01f)
+        {
+            float seg = halfW * Mathf.Clamp01(signedNorm);
+            DrawRect(new Rect(midX, track.y, seg, track.height), rightCol);
+        }
+        // Center zero tick
+        DrawRect(new Rect(midX - 0.5f, track.y - 1f, 1f, track.height + 2f), new Color(1f, 1f, 1f, 0.55f));
+
+        float vx = x + lblW + barW + 6f;
+        GUI.Label(new Rect(vx, y, w - (vx - x), 15f), valText, _compactStyle!);
+    }
+
+    /// <summary>
+    /// Draws a scale-safe vector line segment in current GUI virtual space using Matrix4x4 composition
+    /// (immune to Unity GUIUtility.RotateAroundPivot scaling bugs and zero heap allocations).
+    /// </summary>
+    private static void DrawLine(Vector2 a, Vector2 b, float thickness, Color col)
+    {
+        Vector2 d = b - a;
+        float len = d.magnitude;
+        if (len < 0.35f)
+            return;
+
+        float angleDeg = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+        Matrix4x4 saved = GUI.matrix;
+        GUI.matrix = saved * Matrix4x4.TRS(new Vector3(a.x, a.y, 0f), Quaternion.Euler(0f, 0f, angleDeg), Vector3.one);
+        GUI.color = col;
+        GUI.DrawTexture(new Rect(0f, -thickness * 0.5f, len, thickness), _whiteTex!);
+        GUI.color = Color.white;
+        GUI.matrix = saved;
+    }
+
+    private static void DrawArrow(Vector2 from, Vector2 to, float thickness, Color col)
+    {
+        Vector2 d = to - from;
+        float len = d.magnitude;
+        if (len < 1.5f)
+            return;
+
+        DrawLine(from, to, thickness, col);
+
+        float headLen = Math.Min(7f, len * 0.45f);
+        float baseAngle = Mathf.Atan2(d.y, d.x);
+        float a1 = baseAngle + 2.55f;
+        float a2 = baseAngle - 2.55f;
+        DrawLine(to, to + new Vector2(Mathf.Cos(a1) * headLen, Mathf.Sin(a1) * headLen), thickness, col);
+        DrawLine(to, to + new Vector2(Mathf.Cos(a2) * headLen, Mathf.Sin(a2) * headLen), thickness, col);
     }
 
     private static double CleanZero(double v, double eps) => Math.Abs(v) < eps ? 0.0 : v;
@@ -755,6 +1318,16 @@ internal static class PhysicsDebugHud
         _warnStyle = MakeStyle(11, FontStyle.Bold, ColYellow);
         _dangerStyle = MakeStyle(11, FontStyle.Bold, ColRed);
         _devStyle = MakeStyle(10, FontStyle.Normal, new Color(0.56f, 0.64f, 0.72f, 1f));
+        _microStyle = MakeStyle(9, FontStyle.Normal, ColMuted);
+        _microBoldStyle = MakeStyle(9, FontStyle.Bold, Color.white);
+        _microBoldStyle.alignment = TextAnchor.UpperRight;
+        _compactStyle = MakeStyle(10, FontStyle.Normal, new Color(0.90f, 0.94f, 0.98f, 1f));
+        _compactMutedStyle = MakeStyle(10, FontStyle.Normal, ColMuted);
+        _compactGreenStyle = MakeStyle(10, FontStyle.Bold, ColGreen);
+        _compactCyanStyle = MakeStyle(10, FontStyle.Bold, ColCyan);
+        _compactWarnStyle = MakeStyle(10, FontStyle.Bold, ColYellow);
+        _compactDangerStyle = MakeStyle(10, FontStyle.Bold, ColRed);
+        _compactPurpleStyle = MakeStyle(10, FontStyle.Bold, ColPurple);
     }
 
     private static GUIStyle MakeStyle(int fontSize, FontStyle style, Color color)

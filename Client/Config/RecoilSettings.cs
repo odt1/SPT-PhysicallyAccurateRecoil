@@ -14,6 +14,7 @@ internal static class RecoilSettings
     public static ConfigEntry<bool> Enabled = null!;
     public static ConfigEntry<AssistPreset> AssistMode = null!;
     public static ConfigEntry<bool> ShowDebugHud = null!;
+    public static ConfigEntry<bool> ShowRecoilVisualizer = null!;
     public static ConfigEntry<KeyboardShortcut> DebugHudHotkey = null!;
 
     // 02. Game Assists (Uncoupled)
@@ -89,6 +90,10 @@ internal static class RecoilSettings
         ShowDebugHud = config.Bind(secGen, "Show Physics Debug HUD", false, new ConfigDescription(
             "[Visual Only] Shows a live gun-physics card on screen (kick energy, muzzle flip, stock lock, attachment effects, WeaponCustomizer offsets, and A/B last-burst comparison). Handy in the Hideout.",
             null, new ConfigurationManagerAttributes { Order = 80 }));
+
+        ShowRecoilVisualizer = config.Bind(secGen, "Show Recoil Visualizer in HUD", true, new ConfigDescription(
+            "[Visual Only] Adds the live 2D recoil path plot, mouse pull-down / side-stroke meters, assist pull-back readouts, and active skill / stance modifier panel inside the F8 Debug HUD.",
+            null, new ConfigurationManagerAttributes { Order = 75 }));
 
         DebugHudHotkey = config.Bind(secGen, "Debug HUD Toggle Hotkey", new KeyboardShortcut(KeyCode.F8), new ConfigDescription(
             "Hotkey to toggle the Physics Debug HUD on/off without opening F12.",

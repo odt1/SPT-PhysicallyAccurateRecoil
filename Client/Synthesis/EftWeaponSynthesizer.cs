@@ -115,7 +115,16 @@ internal static class EftWeaponSynthesizer
         WeaponArchetype arch = WeaponArchetypeDatabase.Resolve(wt);
 
         AmmoTemplate? chamberAmmo = weapon.CurrentAmmoTemplate;
-        // Guard against cross-caliber STANAG magazines (e.g. .300 BLK mag seated in HK 416A5 or 5.56 mag in MCX):
+        // Fallback for cylinder/revolver mags where Weapon.CurrentAmmoTemplate skips FirstRealAmmo() if Cartridges == null
+        if (chamberAmmo == null)
+        {
+            try
+            {
+                chamberAmmo = weapon.GetCurrentMagazine()?.FirstRealAmmo()?.Template as AmmoTemplate;
+            }
+            catch { }
+        }
+        // Guard against cross-caliber magazines (e.g. .300 BLK mag in HK 416A5 or 6.8x51 SR-25 drum in 7.62x51 X-17):
         // if CurrentAmmoTemplate came from an incompatible mag, fall back to the weapon's own caliber.
         if (chamberAmmo != null && !string.IsNullOrEmpty(wt?.ammoCaliber) && !string.IsNullOrEmpty(chamberAmmo.Caliber)
             && !string.Equals(chamberAmmo.Caliber, wt!.ammoCaliber, StringComparison.OrdinalIgnoreCase))
@@ -204,11 +213,14 @@ internal static class EftWeaponSynthesizer
         mods.PresetBarrelLengthIn = estBarrelIn;
 
         // 2. Muzzle device tree (OUTERMOST-DEVICE RULE: QD suppressor seals inner brake/comp;
+        //    outer blast-diffuser shrouds like BMD/CRD/Warden override sibling/inner brakes;
         //    excludes Silencer-parented barrels and guards FlashHider brakes tagged muzzleModType=silencer!)
         MuzzleMod? outermostMuzzle = null;
         MuzzleMod? innerAdapterMuzzle = null;
         int bestMuzzlePriority = -1;
         int bestMuzzleDepth = -1;
+        int bestInnerPriority = -1;
+        int bestInnerDepth = -1;
         double totalMuzzleTreeWeight = 0.0;
         int muzzleModCount = 0;
 
@@ -228,15 +240,24 @@ internal static class EftWeaponSynthesizer
                     || prio > bestMuzzlePriority
                     || (prio == bestMuzzlePriority && depth > bestMuzzleDepth))
                 {
-                    if (outermostMuzzle != null)
+                    if (outermostMuzzle != null
+                        && (innerAdapterMuzzle == null || bestMuzzlePriority > bestInnerPriority
+                            || (bestMuzzlePriority == bestInnerPriority && bestMuzzleDepth > bestInnerDepth)))
+                    {
                         innerAdapterMuzzle = outermostMuzzle;
+                        bestInnerPriority = bestMuzzlePriority;
+                        bestInnerDepth = bestMuzzleDepth;
+                    }
                     outermostMuzzle = mm;
                     bestMuzzlePriority = prio;
                     bestMuzzleDepth = depth;
                 }
-                else if (innerAdapterMuzzle == null)
+                else if (innerAdapterMuzzle == null || prio > bestInnerPriority
+                    || (prio == bestInnerPriority && depth > bestInnerDepth))
                 {
                     innerAdapterMuzzle = mm;
+                    bestInnerPriority = prio;
+                    bestInnerDepth = depth;
                 }
             }
         }
@@ -246,7 +267,7 @@ internal static class EftWeaponSynthesizer
         string muzzleDetail = "None";
         mods.MuzzleWeightKg = totalMuzzleTreeWeight;
 
-        bool outerIsSilencer = outermostMuzzle != null && bestMuzzlePriority >= 3;
+        bool outerIsSilencer = outermostMuzzle != null && bestMuzzlePriority >= 4;
         bool barrelIsPortedComp = barrelMod?.Template is BarrelTemplate pbt
             && PartClassificationRules.IsPortedCompensatedBarrel(
                 barrelIsIntegralSilencer,
@@ -298,6 +319,7 @@ internal static class EftWeaponSynthesizer
                     mSearch);
                 muzzleLabel = mods.MuzzleType switch
                 {
+                    MuzzleType.BlastDiffuser => "BlastDiffuser",
                     MuzzleType.MuzzleBrake => "MuzzleBrake",
                     MuzzleType.Compensator => "Compensator",
                     _ => "FlashHider",
@@ -625,6 +647,18 @@ internal static class EftWeaponSynthesizer
                                 mods.PresetBarrelLengthIn = geomBarrelIn;
                             }
                         }
+                        else if (!arch.IsPistol && (barrelMod != null || arch.IsFallbackArchetype))
+                        {
+                            // Integral-pistol-grip rifles/LMGs/shotguns with swappable barrels or fallback archetypes
+                            // (e.g. M249 508mm, M870, SKS): refine barrel length from buttpad-to-muzzle distance.
+                            double behindChamberM = hasEffectiveStock ? (arch.IsBullpup ? 0.33 : 0.48) : 0.24;
+                            double geomBarrelIn = (measuredMuzzleDist - behindChamberM) / 0.0254;
+                            if (geomBarrelIn >= 4.0 && geomBarrelIn <= 32.0)
+                            {
+                                mods.BarrelLengthIn = geomBarrelIn;
+                                mods.PresetBarrelLengthIn = geomBarrelIn;
+                            }
+                        }
 
                         if (ccv != null)
                         {
@@ -864,15 +898,18 @@ internal static class EftWeaponSynthesizer
             bool isSilModType = mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms;
             bool falseSilBrake = PartClassificationRules.IsFalseSilencerMuzzleBrake(mm is Silencer, isSilModType, search);
             if (!falseSilBrake && (mm is Silencer || isSilModType))
-                return 3;
+                return 4;
 
             bool isBrakeOrComp = falseSilBrake || mmt.muzzleModType == EMuzzleType.brake || mmt.muzzleModType == EMuzzleType.conpensator;
             if (PartClassificationRules.IsThreadProtectorOrAdapter(search, mmt.Recoil, isBrakeOrComp))
                 return 0;
 
+            if (PartClassificationRules.IsBlastDiffuserShroud(search))
+                return 3;
+
             return isBrakeOrComp ? 2 : 1;
         }
-        return mm is Silencer ? 3 : 0;
+        return mm is Silencer ? 4 : 0;
     }
 
     private static bool IsRealShoulderButtstock(Stock st)

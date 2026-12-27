@@ -619,7 +619,18 @@ internal static class Program
         Assert(sBr.BrakeReductionPct >= 25.0, $"DTK-1/-11.5% MuzzleBrake total cut should be >=25%, got {sBr.BrakeReductionPct:F1}%");
         Assert(sSup.BrakeReductionPct > sFlow.BrakeReductionPct, $"Baffled Suppressor ({sSup.BrakeReductionPct:F1}%) must cut MORE impulse than FlowCan ({sFlow.BrakeReductionPct:F1}%)!");
         Assert(sFlow.EffectiveBackpressure < sSup.EffectiveBackpressure * 0.6, "FlowCan must have significantly lower backpressure than baffled Suppressor");
-        Console.WriteLine($"[PASS] Muzzle physics: A2 FH=-{sFh.BrakeReductionPct:F1}%, DTK-1 Brake=-{sBr.BrakeReductionPct:F1}%, BaffleCan=-{sSup.BrakeReductionPct:F1}% (bp={sSup.EffectiveBackpressure:F2}), FlowCan=-{sFlow.BrakeReductionPct:F1}% (bp={sFlow.EffectiveBackpressure:F2})");
+
+        // Blast diffuser shroud (Lantac BMD / Ferfrans CRD / SureFire Warden) over open brake:
+        // redirects side jets forward -> keeps only modest gas damping (~4-9% total cut vs >=25% open brake),
+        // zero backpressure, zero comp downforce, and less than half the side blast concussion of an open brake!
+        var (_, _, m4Bmd) = MakeM4A1(); m4Bmd.MuzzleType = MuzzleType.BlastDiffuser; m4Bmd.MuzzleRecoilPct = -6.0; m4Bmd.MuzzleWeightKg = 0.30;
+        var sBmd = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Bmd);
+        Assert(sBmd.BrakeReductionPct >= 3.0 && sBmd.BrakeReductionPct <= 11.0, $"BlastDiffuser cut should sit in [3..11]%, got {sBmd.BrakeReductionPct:F1}%");
+        Assert(sBmd.BrakeReductionPct < sBr.BrakeReductionPct * 0.45, $"BlastDiffuser (-{sBmd.BrakeReductionPct:F1}%) must attenuate open brake (-{sBr.BrakeReductionPct:F1}%)");
+        AssertNear(sBmd.CompTorqueNms, 0.0, 1e-12, "BlastDiffuser zero comp torque");
+        AssertNear(sBmd.EffectiveBackpressure, 0.0, 1e-12, "BlastDiffuser zero backpressure");
+        Assert(sBmd.BlastConcussion < sBr.BlastConcussion * 0.50, $"BlastDiffuser must cut blast concussion (<50% of brake): {sBmd.BlastConcussion:F2} vs {sBr.BlastConcussion:F2}");
+        Console.WriteLine($"[PASS] Muzzle physics: A2 FH=-{sFh.BrakeReductionPct:F1}%, DTK-1 Brake=-{sBr.BrakeReductionPct:F1}%, BMD Diffuser=-{sBmd.BrakeReductionPct:F1}% (blast {sBmd.BlastConcussion:F2} vs {sBr.BlastConcussion:F2}), BaffleCan=-{sSup.BrakeReductionPct:F1}% (bp={sSup.EffectiveBackpressure:F2}), FlowCan=-{sFlow.BrakeReductionPct:F1}% (bp={sFlow.EffectiveBackpressure:F2})");
 
         // E. Bullpup rotational inertia vs conventional rifle of identical mass + real MDR 7.62 / Stockless SR-3M / .45 Pistol regression suite
         var convSpec = new WeaponArchetype { Name = "Conv", IsBullpup = false, RefBarrelLengthIn = 16.0 };
@@ -688,7 +699,44 @@ internal static class Program
         var acp45 = new AmmoPhysicsInput { Caliber = "Caliber1143x23ACP", BulletMassGrams = 14.9, InitialSpeedMps = 270.0, CartridgeWeightKg = 0.021, BulletDiameterMm = 11.43 };
         var sUmp = PhysicsSynthesizer.Synthesize(umpSpec, acp45, new WeaponModInput { MuzzleType = MuzzleType.Bare, StockType = StockType.WireOrFolding });
         Assert(sUmp.BcgImpulseNs / sUmp.TotalImpulseNs >= 0.75, $"Straight blowback UMP .45 bolt fraction too low: {sUmp.BcgImpulseNs / sUmp.TotalImpulseNs:F2}");
-        Console.WriteLine($"[PASS] Bullpup inertia ({sConv.PitchInertia:F3} -> {sBp.PitchInertia:F3}), zero gas cliffs, UMP blowback frac={sUmp.BcgImpulseNs / sUmp.TotalImpulseNs:F2}");
+
+        // H. Visualizer & Compensation telemetry invariants (phys yield, assists, mouse unwind, skills & stance)
+        var visOp = new PhysicsOperatorState { EnableRecoilControl = true, RecoilControlLevel = 40, EnableWeaponSkill = true, WeaponSkillLevel = 30, Stance = Stance.Crouched, Ads = true };
+        var visAssists = new GameAssistConfig { AutoRecovery = 0.85, InBurstAutoComp = 0.75, CameraClimbScale = 0.75, CompensationAware = true };
+        var visSim = new RecoilSimulator(m4Spec, m4Ammo, m4Fh, op: visOp, assists: visAssists, seed: 77, strictSandboxParity: false);
+        visSim.GetStanceFactors(out double vMm, out double vKm, out _, out double vYm);
+        visSim.GetSkillFactors(out double vYawDisc, out double vDelayS, out double vBrace, out double vGrip, out double vErgo, out double vSightRec);
+        Assert(vMm > 1.2 && vKm > 1.2 && vYm < 0.80, $"Crouch stance factors wrong: m={vMm:F2} k={vKm:F2} y={vYm:F2}");
+        Assert(vYawDisc < 0.90 && vDelayS < 0.140 && vBrace > 1.10 && vGrip > 1.05 && vErgo > 5.0 && vSightRec > 1.05,
+            "Skill factors must actively scale when EnableRecoilControl/EnableWeaponSkill are ON");
+        double sumPhysP = 0.0, sumAutoCompP = 0.0, sumAutoRecP = 0.0, maxActiveGain = 0.0;
+        for (int sh = 0; sh < 12; sh++)
+        {
+            visSim.FireShot();
+            for (int k = 0; k < 4; k++)
+            {
+                visSim.Step(0.02, isTriggerHeld: true);
+                sumPhysP += visSim.LastStepPhysYieldPitchDeg;
+                sumAutoCompP += visSim.LastStepAutoCompPitchDeg;
+                maxActiveGain = Math.Max(maxActiveGain, visSim.LastActiveGain);
+            }
+        }
+        Assert(sumPhysP > 0.8 && sumAutoCompP > 0.3 && maxActiveGain > 0.5,
+            $"Visualizer burst telemetry missing: phys={sumPhysP:F2}d autoComp={sumAutoCompP:F2}d gain={maxActiveGain:F2}");
+        visSim.FilterExternalMouseInput(-0.20, -0.05, out _, out _);
+        double unwoundOn = visSim.LastMouseUnwoundPitchDeg;
+        Assert(unwoundOn > 0.10, $"CompensationAware=true must report positive unwound pitch: {unwoundOn:F3}d");
+        visSim.Assists.CompensationAware = false;
+        visSim.FilterExternalMouseInput(-0.20, 0.05, out _, out _);
+        AssertNear(visSim.LastMouseUnwoundPitchDeg, 0.0, 1e-12, "CompensationAware=false must report zero unwound pitch");
+        visSim.Assists.CompensationAware = true;
+        for (int k = 0; k < 40; k++)
+        {
+            visSim.Step(0.02, isTriggerHeld: false);
+            sumAutoRecP += visSim.LastStepAutoRecPitchDeg;
+        }
+        Assert(sumAutoRecP > 0.05, $"Post-burst AutoRecovery telemetry must accumulate pull-down: {sumAutoRecP:F3}d");
+        Console.WriteLine($"[PASS] Bullpup inertia ({sConv.PitchInertia:F3} -> {sBp.PitchInertia:F3}), zero gas cliffs, UMP blowback frac={sUmp.BcgImpulseNs / sUmp.TotalImpulseNs:F2}, visualizer telemetry (phys={sumPhysP:F1}d comp={sumAutoCompP:F1}d rec={sumAutoRecP:F2}d unwind={unwoundOn:F2}d)");
     }
 
     private static void RunCatalogAndClassifierTests()
@@ -744,13 +792,24 @@ internal static class Program
         Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -5.0, "muzzle_ar15_colt_usgi_a2_556x45 USGI A2 5.56x45 flash hider") == MuzzleType.FlashHider, "USGI A2 must classify as FlashHider");
         Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("muzzleCombo", -10.0, "muzzle_12g_red_heat_gk02 GK-02 12ga muzzle brake") == MuzzleType.MuzzleBrake, "GK-02 must classify as MuzzleBrake");
         Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -11.0, "muzzle_ar15_jp_enterprises_tactical_compensator JP Tactical") == MuzzleType.MuzzleBrake, "JP Tactical must classify as MuzzleBrake");
+        Assert(PartClassificationRules.IsBlastDiffuserShroud("muzzle_base_lantac_blast_mitigation_device_762x51 Lantac BMD 7.62x51 Blast Mitigation Device"), "Lantac BMD must be BlastDiffuser");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -6.0, "muzzle_base_lantac_blast_mitigation_device_762x51 Lantac BMD 7.62x51 Blast Mitigation Device") == MuzzleType.BlastDiffuser, "Lantac BMD must classify as BlastDiffuser (not MuzzleBrake!)");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -11.0, "muzzle_ar10_lantac_dgn762b_muzzle_brake_762x51 Lantac Dragon DGN762B") == MuzzleType.MuzzleBrake, "Lantac DGN762B open brake must stay MuzzleBrake");
+        Assert(!PartClassificationRules.IsBlastDiffuserShroud("muzzle_ar10_lantac_bmd_adapter_a3_762x51 Lantac BMD Blast Mitigation Device A3 direct thread adapter"), "Lantac BMD A3 adapter must NOT be BlastDiffuser");
+        Assert(PartClassificationRules.IsThreadProtectorOrAdapter("muzzle_ar10_lantac_bmd_adapter_a3_762x51 Lantac BMD Blast Mitigation Device A3 direct thread adapter", -1.0, isBrakeOrComp: false), "Lantac BMD A3 must be Adapter");
+        Assert(PartClassificationRules.IsBlastDiffuserShroud("muzzle_ferfrans_ferfrans_crd_556x45 Ferfrans CRD 5.56x45 Concussion Reduction Device"), "Ferfrans CRD must be BlastDiffuser");
+        Assert(PartClassificationRules.IsBlastDiffuserShroud("muzzle_ar10_surefire_warden_direct_thread_blast_regulator_762x51 AR-10 SureFire Warden 7.62x51 blast regulator"), "SureFire Warden Direct-Thread must be BlastDiffuser");
+        Assert(!PartClassificationRules.IsBlastDiffuserShroud("UZI vented barrel shroud"), "UZI vented barrel shroud must NOT be BlastDiffuser");
         Assert(!PartClassificationRules.IsThreadProtectorOrAdapter("muzzle_ar15_sai_jail_brake SAI JailBrake", -0.5, isBrakeOrComp: false), "SAI JailBrake (-0.5% under IPB) must stay active");
         Assert(PartClassificationRules.IsFalseSilencerMuzzleBrake(isSilencerClass: false, isSilencerModType: true, "as val nb mod.4 jailbrake muzzle brake"), "AS VAL MOD.4 brake tagged silencer must not be Silencer");
         Assert(PartClassificationRules.IsSilencerParentedBarrel("colt ro991 9x19 13.8 inch barrel"), "Colt RO991 13.8\" barrel parented as Silencer must be caught");
         Assert(PartClassificationRules.IsFlowThroughSuppressor("silencer_sig_slx68-mg-qd SLX68"), "SLX68 must be FlowThrough");
         Assert(!PartClassificationRules.IsFlowThroughSuppressor("silencer_sig_srd762ti SRD762Ti"), "SRD762Ti must NOT be FlowThrough");
         Assert(!PartClassificationRules.IsFlowThroughSuppressor("silencer_bt_rotex2 Rotex 2"), "Rotex 2 must NOT be FlowThrough");
-        Assert(PartClassificationRules.IsPortedCompensatedBarrel(false, false, -6.0, "barrel_glock_18c_std G18C comp Glock 18C compensated barrel"), "Glock 18C comp barrel must be detected");
+        Assert(PartClassificationRules.IsPortedCompensatedBarrel(false, false, -6.0, "barrel_glock_18c_std G18C comp Glock 18C compensated barrel"), "Glock 18C comp barrel (vanilla -6%) must be detected");
+        Assert(PartClassificationRules.IsPortedCompensatedBarrel(false, false, -2.9, "barrel_glock_glock_18c_114mm_9x19_std G18C comp Glock 18C 9x19 114mm compensated barrel"), "Glock 18C comp barrel (IPB -2.9%) must be detected");
+        Assert(!PartClassificationRules.IsPortedCompensatedBarrel(false, true, -2.0, "MPX-SD 9x19 6.5 inch ported barrel"), "Ported barrel with child muzzle slot must NOT be treated as standalone comp");
+        Assert(!PartClassificationRules.IsPortedCompensatedBarrel(false, false, 0.0, "Glock 17 plain barrel"), "Plain 0% barrel must NOT be treated as comp");
         Assert(PartClassificationRules.RequiresPopulatedChildButtstockSlot("M14 TROY S.A.S.S. Chassis stock", -13.0), "IPB-buffed M14 SASS chassis (-13%) must require child buttstock");
         Assert(!PartClassificationRules.RequiresPopulatedChildButtstockSlot("AK-74 polymer stock", -22.0), "AK-74 polymer stock must NOT require optional buttpad");
         Assert(PartClassificationRules.IsNonButtstockAccessoryOrGrip("Browning Auto-5 wooden pistol grip"), "Auto-5 pistol grip must be rejected as buttstock");
@@ -817,7 +876,10 @@ internal static class Program
         const string FlashHiderParent = "550aa4bf4bdc2dd6348b456b";
         const string MuzzleComboParent = "550aa4dd4bdc2dc9348b4569";
         const string GasblockParent = "56ea9461d2720b67698b456f";
+        const string BarrelParent = "555ef6e44bdc2de9068b457e";
         const string ShotgunParent = "5447b6094bdc2dc3278b4567";
+        var portedBarrels = new List<string>();
+        var blastDiffusers = new List<string>();
 
         string GetName(string tid, JsonElement item)
         {
@@ -920,9 +982,22 @@ internal static class Program
                 else if (PartClassificationRules.IsThreadProtectorOrAdapter(search, rec, mmt.Equals("brake", StringComparison.OrdinalIgnoreCase) || mmt.Equals("conpensator", StringComparison.OrdinalIgnoreCase)))
                     cls = "ThreadCap/Adapter";
                 else
-                    cls = PartClassificationRules.ClassifyNonSilencerMuzzle(mmt, rec, search).ToString();
+                {
+                    var mt = PartClassificationRules.ClassifyNonSilencerMuzzle(mmt, rec, search);
+                    cls = mt.ToString();
+                    if (mt == MuzzleType.BlastDiffuser)
+                        blastDiffusers.Add($"{tid} {GetName(tid, item)} (rec={rec})");
+                }
 
                 muzzleCounts[cls] = muzzleCounts.TryGetValue(cls, out int c) ? c + 1 : 1;
+            }
+            else if (parent == BarrelParent)
+            {
+                bool isSil = props.TryGetProperty("IsSilencer", out var isSilProp) && isSilProp.ValueKind == JsonValueKind.True;
+                bool hasSlots = props.TryGetProperty("Slots", out var bSlots) && bSlots.ValueKind == JsonValueKind.Array && bSlots.GetArrayLength() > 0;
+                double rec = GetDouble(props, "Recoil");
+                if (PartClassificationRules.IsPortedCompensatedBarrel(isSil, hasSlots, rec, GetFullSearch(tid, item)))
+                    portedBarrels.Add($"{tid} {GetName(tid, item)} (rec={rec})");
             }
             else if (parent == GasblockParent)
             {
@@ -966,6 +1041,14 @@ internal static class Program
         Console.WriteLine("\nMuzzle classifications:");
         foreach (var kv in muzzleCounts)
             Console.WriteLine($"  {kv.Key,-26}: {kv.Value}");
+
+        Console.WriteLine($"\nBlast diffusers detected ({blastDiffusers.Count}):");
+        foreach (string bd in blastDiffusers)
+            Console.WriteLine("  " + bd);
+
+        Console.WriteLine($"\nPorted/compensated barrels detected ({portedBarrels.Count}):");
+        foreach (string pb in portedBarrels)
+            Console.WriteLine("  " + pb);
 
         Console.WriteLine($"\nGas blocks: {adjGb} Adjustable, {fixedGb} Fixed/Handguard-Combo");
         Console.WriteLine($"Shotguns with ShotgunDispersion != shotgunDispersion: {sgDispMismatch}");

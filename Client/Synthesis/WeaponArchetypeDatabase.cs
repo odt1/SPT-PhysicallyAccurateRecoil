@@ -92,6 +92,7 @@ internal static class WeaponArchetypeDatabase
     private static readonly ArchetypeEntry BalancedRifle = new(ActionType.BalancedAction, 0.019, 0.44, 0.004, 0.105, false, 0.200, StockType.Inline, 16.5);
     private static readonly ArchetypeEntry Val9x39 = new(ActionType.LongStrokePiston, 0.017, 0.34, 0.005, 0.085, false, 0.210, StockType.WireOrFolding, 7.9);
     private static readonly ArchetypeEntry LmgLongPiston = new(ActionType.LongStrokePiston, 0.022, 0.72, 0.007, 0.130, false, 0.240, StockType.DropComb, 22.0);
+    private static readonly ArchetypeEntry LmgIntermediatePiston = new(ActionType.LongStrokePiston, 0.020, 0.48, 0.006, 0.108, false, 0.178, StockType.DropComb, 18.5);
     private static readonly ArchetypeEntry Ash12ShortRecoil = new(ActionType.ShortStrokePiston, 0.020, 0.62, 0.004, 0.100, false, 0.250, StockType.Inline, 13.0, isBullpup: true);
     private static readonly ArchetypeEntry Ak50LongPiston = new(ActionType.LongStrokePiston, 0.022, 1.35, 0.008, 0.165, false, 0.381, StockType.Inline, 24.0);
     private static readonly ArchetypeEntry AmrShortRecoil = new(ActionType.ShortStrokePiston, 0.022, 1.65, 0.005, 0.150, false, 0.381, StockType.Inline, 29.0, hasIntegralStock: true);
@@ -606,7 +607,12 @@ internal static class WeaponArchetypeDatabase
         }
         else if (wc.Equals("machinegun", StringComparison.OrdinalIgnoreCase))
         {
-            e = LmgLongPiston;
+            bool intermediateCal = cal.IndexOf("556", StringComparison.OrdinalIgnoreCase) >= 0
+                || cal.IndexOf("545", StringComparison.OrdinalIgnoreCase) >= 0
+                || cal.IndexOf("762x39", StringComparison.OrdinalIgnoreCase) >= 0
+                || cal.IndexOf("762x35", StringComparison.OrdinalIgnoreCase) >= 0
+                || cal.IndexOf("58x42", StringComparison.OrdinalIgnoreCase) >= 0;
+            e = intermediateCal ? LmgIntermediatePiston : LmgLongPiston;
         }
         else if (wc.Equals("marksmanRifle", StringComparison.OrdinalIgnoreCase))
         {
