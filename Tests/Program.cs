@@ -834,6 +834,7 @@ internal static class Program
         Assert(!PartClassificationRules.IsGenuineAdjustableGasBlock(0.120, false, "AK-12 gas tube"), "AK-12 gas tube must NOT be Adjustable");
         Assert(PartClassificationRules.IsGenuineAdjustableGasBlock(0.050, false, "AR-15 JP Enterprises Gas System-6"), "JP GS-6 must be Adjustable");
         Assert(PartClassificationRules.IsGenuineAdjustableGasBlock(0.050, false, "MCX-SPEAR Adjustable Gas Block"), "SPEAR gas block must be Adjustable");
+        Assert(PartClassificationRules.IsGenuineAdjustableGasBlock(0.120, false, "gas_block_svd_izhmash_svd_s_std СВДС газ"), "SVDS gas block (template svd_s / Russian locale) must be Adjustable");
         PartClassificationRules.ClassifyStockStyle("stock_t5000_orsis_t5000_se_folding_stock_std", out bool t5000Inline, out bool t5000Wire);
         Assert(t5000Inline && !t5000Wire, "T-5000M precision folding stock must be Inline, NOT Wire");
 
@@ -1290,8 +1291,10 @@ internal static class Program
             Array.Empty<string>(), Array.Empty<string>());
         CheckMethod("EFT.UI.StaticIcons", "GetAttributeIcon",
             new[] { "Enum" }, new[] { "id" });
+        CheckMethod("EFT.UI.WeaponModding.WeaponPreview", "PositionGameObject",
+            new[] { "GameObject", "Nullable`1" }, new[] { "itemGameObject" });
 
-        Console.WriteLine("[PASS] All 19 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
+        Console.WriteLine("[PASS] All 20 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
 #endif
     }
 }

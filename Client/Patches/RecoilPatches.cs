@@ -5,6 +5,7 @@ using EFT.Animations;
 using EFT.Animations.NewRecoil;
 using EFT.InventoryLogic;
 using EFT.UI;
+using EFT.UI.WeaponModding;
 using HarmonyLib;
 using PhysicallyAccurateRecoil.Client.Runtime;
 using PhysicallyAccurateRecoil.Client.UI;
@@ -329,5 +330,22 @@ internal sealed class StaticIconsAttributeIconPatch : ModulePatch
         {
             id = mapped;
         }
+    }
+}
+
+internal sealed class WeaponPreviewPositionPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(WeaponPreview),
+            nameof(WeaponPreview.PositionGameObject),
+            new[] { typeof(GameObject), typeof(Vector3?) });
+    }
+
+    [PatchPostfix]
+    private static void Postfix(WeaponPreview __instance, GameObject itemGameObject)
+    {
+        WeaponInspectorUi.OnWeaponPreviewPositioned(__instance, itemGameObject);
     }
 }

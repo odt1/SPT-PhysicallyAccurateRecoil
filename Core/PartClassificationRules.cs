@@ -75,7 +75,7 @@ public static class PartClassificationRules
     {
         "adj", "adjustable", "jpgs", "jp gs", "jp_gs", "jp enterprises", "gas system-5", "gas system-6",
         "gs-5", "gs-6", "gs5", "gs6",
-        "mcx", "spear", "svds", "hk417", "417", "g28", "scar", "sa58", "sa-58", "fal",
+        "mcx", "spear", "svds", "svd_s", "свдс", "hk417", "417", "g28", "scar", "sa58", "sa-58", "fal",
         "superlative", "riflespeed", "switchblock", "regulator", "регулят"
     };
 

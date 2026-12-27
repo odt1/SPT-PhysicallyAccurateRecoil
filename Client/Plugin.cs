@@ -46,6 +46,7 @@ public class Plugin : BaseUnityPlugin
         // Runs after BepInEx Chainloader has loaded ALL plugins so coexisting mod checks
         // and WeaponCustomizer reflection never miss later-loaded assemblies.
         WeaponCustomizerBridge.Reprobe();
+        WeaponCustomizerBridge.InstallLiveEditHooks(WeaponInspectorUi.OnWeaponCustomizerMoved);
         CheckCoexistingMods();
 
         Log.LogInfo($"Physically Accurate Recoil {ModInfo.DisplayVersion} loaded (Preset={RecoilSettings.AssistMode.Value}, WeaponCustomizer={(WeaponCustomizerBridge.IsAvailable ? "detected" : "not found")})");

@@ -1,5 +1,7 @@
 using System;
 using System.Reflection;
+using EFT.InventoryLogic;
+using HarmonyLib;
 using UnityEngine;
 
 namespace PhysicallyAccurateRecoil.Client.Synthesis;
@@ -7,15 +9,21 @@ namespace PhysicallyAccurateRecoil.Client.Synthesis;
 /// <summary>
 /// Soft-reflection integration with com.tyfon.weaponcustomizer (zero hard DLL dependency).
 /// Reads exact saved bone position deltas (Position - OriginalPosition) from any CustomizedMod
-/// component attached to a weapon slot bone, returning safe zeros if the mod is absent or changes.
+/// component attached to a weapon slot bone, and optionally hooks DraggableBone.OnDrag/OnEndDrag/Reset
+/// so Weapon Modding & Edit Preset stats and 2D spray preview update live while sliding parts.
 /// </summary>
 internal static class WeaponCustomizerBridge
 {
     private static bool _probed;
+    private static bool _liveHooksInstalled;
     private static Type? _customizedModType;
     private static PropertyInfo? _customizationProp;
     private static FieldInfo? _origPosField;
     private static FieldInfo? _posField;
+    private static Type? _draggableBoneType;
+    private static FieldInfo? _draggableWeaponField;
+    private static Action<Weapon, bool>? _onLiveMoveCallback;
+    private static float _lastDragNotifyTime = -1f;
 
     public static bool IsAvailable
     {
@@ -70,11 +78,93 @@ internal static class WeaponCustomizerBridge
             Type custType = _customizationProp.PropertyType;
             _origPosField = custType.GetField("OriginalPosition", BindingFlags.Public | BindingFlags.Instance);
             _posField = custType.GetField("Position", BindingFlags.Public | BindingFlags.Instance);
+
+            _draggableBoneType = _customizedModType.Assembly.GetType("WeaponCustomizer.DraggableBone", throwOnError: false);
+            _draggableWeaponField = _draggableBoneType?.GetField("_weapon", BindingFlags.NonPublic | BindingFlags.Instance);
         }
         catch
         {
             _customizedModType = null;
         }
+    }
+
+    /// <summary>
+    /// Installs optional runtime Harmony postfixes on WeaponCustomizer.DraggableBone so sliding
+    /// or resetting a grip/stock in Weapon Modding or Edit Preset updates PAR UI stats & 2D preview live.
+    /// </summary>
+    public static void InstallLiveEditHooks(Action<Weapon, bool> onWeaponMoved)
+    {
+        _onLiveMoveCallback = onWeaponMoved;
+        if (_liveHooksInstalled)
+            return;
+
+        Reprobe();
+        if (_draggableBoneType == null || _draggableWeaponField == null)
+            return;
+
+        try
+        {
+            var harmony = new Harmony(ModInfo.Guid + ".weaponcustomizer");
+            MethodInfo? onDrag = AccessTools.Method(_draggableBoneType, "OnDrag");
+            MethodInfo? onEndDrag = AccessTools.Method(_draggableBoneType, "OnEndDrag");
+            MethodInfo? reset = AccessTools.Method(_draggableBoneType, "Reset");
+
+            int patched = 0;
+            if (onDrag != null)
+            {
+                harmony.Patch(onDrag, postfix: new HarmonyMethod(typeof(WeaponCustomizerBridge), nameof(OnDraggableDragPostfix)));
+                patched++;
+            }
+            if (onEndDrag != null)
+            {
+                harmony.Patch(onEndDrag, postfix: new HarmonyMethod(typeof(WeaponCustomizerBridge), nameof(OnDraggableCommitPostfix)));
+                patched++;
+            }
+            if (reset != null)
+            {
+                harmony.Patch(reset, postfix: new HarmonyMethod(typeof(WeaponCustomizerBridge), nameof(OnDraggableCommitPostfix)));
+                patched++;
+            }
+
+            _liveHooksInstalled = patched > 0;
+            if (_liveHooksInstalled)
+            {
+                Plugin.Log.LogInfo($"WeaponCustomizer live UI hooks active ({patched} hooks)");
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogDebug($"WeaponCustomizer live UI hook skipped: {ex.Message}");
+        }
+    }
+
+    private static void OnDraggableDragPostfix(object __instance)
+    {
+        float now = Time.unscaledTime;
+        if (now - _lastDragNotifyTime < 0.075f)
+            return;
+        _lastDragNotifyTime = now;
+        DispatchMove(__instance, isFinalCommit: false);
+    }
+
+    private static void OnDraggableCommitPostfix(object __instance)
+    {
+        _lastDragNotifyTime = Time.unscaledTime;
+        DispatchMove(__instance, isFinalCommit: true);
+    }
+
+    private static void DispatchMove(object draggableBone, bool isFinalCommit)
+    {
+        if (_onLiveMoveCallback == null || _draggableWeaponField == null || draggableBone == null)
+            return;
+        try
+        {
+            if (_draggableWeaponField.GetValue(draggableBone) is Weapon weapon)
+            {
+                _onLiveMoveCallback(weapon, isFinalCommit);
+            }
+        }
+        catch { }
     }
 
     /// <summary>

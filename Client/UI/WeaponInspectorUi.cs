@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
+using EFT.AssetsManager;
 using EFT.InventoryLogic;
 using EFT.UI;
+using EFT.UI.WeaponModding;
 using HarmonyLib;
 using PhysicallyAccurateRecoil.Client.Config;
 using PhysicallyAccurateRecoil.Client.Runtime;
@@ -56,6 +58,7 @@ internal static class WeaponInspectorUi
     private static readonly FieldInfo? CompactCompareAttrField = AccessTools.Field(typeof(CompactCharacteristicPanel), "CompareItemAttribute");
     private static readonly FieldInfo? CompactExaminedField = AccessTools.Field(typeof(CompactCharacteristicPanel), "Examined");
     private static readonly FieldInfo? CompactTooltipDataField = AccessTools.Field(typeof(CompactCharacteristicPanel), "_dataForTooltip");
+    private static readonly FieldInfo? PreviewCurrentItemField = AccessTools.Field(typeof(WeaponPreview), "_currentItem");
 
     private sealed class SavedWeaponVanillaState
     {
@@ -89,6 +92,9 @@ internal static class WeaponInspectorUi
     private static readonly ConditionalWeakTable<Weapon, SavedWeaponVanillaState> WeaponStates = new();
     private static readonly ConditionalWeakTable<Mod, SavedModVanillaState> ModStates = new();
     private static readonly ConditionalWeakTable<Weapon, CachedWeaponPreview> PreviewCache = new();
+    private static readonly ConditionalWeakTable<Weapon, EftWeaponSynthesizer.PreviewRigContext> PreviewRigs = new();
+    private static readonly ConditionalWeakTable<Weapon, Weapon> CompareToBaseWeapon = new();
+    private static readonly ConditionalWeakTable<Weapon, Weapon> BaseToCompareWeapon = new();
 
     private static int _settingsEpoch = 1;
     private static bool _initialized;
@@ -228,6 +234,13 @@ internal static class WeaponInspectorUi
     {
         try
         {
+            if (item is Weapon baseW && compareItem is Weapon cmpW && !ReferenceEquals(baseW, cmpW))
+            {
+                CompareToBaseWeapon.Remove(cmpW);
+                CompareToBaseWeapon.Add(cmpW, baseW);
+                BaseToCompareWeapon.Remove(baseW);
+                BaseToCompareWeapon.Add(baseW, cmpW);
+            }
             if (item != null)
             {
                 InvalidateItemCache(item);
@@ -242,6 +255,112 @@ internal static class WeaponInspectorUi
         catch (Exception ex)
         {
             Plugin.Log.LogDebug($"[UI] CharacteristicsPanel sync skipped: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Called after WeaponPreview.PositionGameObject finishes spawning a 3D preview prefab
+    /// (Inspect, Weapon Modding, and Edit Preset). Captures its ContainerCollectionView + Fireport
+    /// so PAR stats & 2D Spray Preview reflect exact 3D geometry and WeaponCustomizer bone offsets!
+    /// </summary>
+    public static void OnWeaponPreviewPositioned(WeaponPreview? preview, GameObject? itemGameObject)
+    {
+        if (preview == null || itemGameObject == null || PreviewCurrentItemField == null)
+            return;
+
+        try
+        {
+            if (PreviewCurrentItemField.GetValue(preview) is not Weapon weapon)
+                return;
+
+            AssetPoolObject? apo = itemGameObject.GetComponent<AssetPoolObject>()
+                ?? itemGameObject.GetComponentInChildren<AssetPoolObject>(true);
+            ContainerCollectionView? ccv = apo != null ? apo.ContainerCollectionView : null;
+            Transform? fireport = FindFireportTransform(itemGameObject.transform);
+            if (ccv == null || fireport == null)
+                return;
+
+            var ctx = new EftWeaponSynthesizer.PreviewRigContext(weapon, itemGameObject.transform, fireport, ccv);
+            PreviewRigs.Remove(weapon);
+            PreviewRigs.Add(weapon, ctx);
+
+            if (IsWeaponUiActive || ModdingSprayPreviewOverlay.IsOverlayWanted)
+            {
+                RefreshWeaponAndPairedCompare(weapon);
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogDebug($"[UI] WeaponPreview rig bind skipped: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Invoked live by WeaponCustomizerBridge whenever the user slides, releases, or resets a part
+    /// with Tyfon's WeaponCustomizer in Weapon Modding or Edit Preset.
+    /// </summary>
+    public static void OnWeaponCustomizerMoved(Weapon? weapon, bool isFinalCommit)
+    {
+        if (weapon == null)
+            return;
+        if (!IsWeaponUiActive && !ModdingSprayPreviewOverlay.IsOverlayWanted)
+            return;
+
+        try
+        {
+            RefreshWeaponAndPairedCompare(weapon);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogDebug($"[UI] WeaponCustomizer live refresh skipped: {ex.Message}");
+        }
+    }
+
+    private static void RefreshWeaponAndPairedCompare(Weapon weapon)
+    {
+        InvalidateItemCache(weapon);
+        Weapon? pairedCmp = null;
+        if (BaseToCompareWeapon.TryGetValue(weapon, out Weapon? cmp) && cmp != null)
+        {
+            pairedCmp = cmp;
+            InvalidateItemCache(cmp);
+        }
+
+        weapon.UpdateAttributes();
+        pairedCmp?.UpdateAttributes();
+        ModdingSprayPreviewOverlay.RefreshFromLivePreview(weapon);
+    }
+
+    private static Transform? FindFireportTransform(Transform root)
+    {
+        // Prefer deepest exact "fireport" (e.g. on installed barrel/muzzle) over root fallbacks; also supports fireport_l
+        Transform? best = null;
+        int bestDepth = -1;
+        SearchFireportRecursive(root, 0, ref best, ref bestDepth);
+        return best;
+    }
+
+    private static void SearchFireportRecursive(Transform cur, int depth, ref Transform? best, ref int bestDepth)
+    {
+        string name = cur.name;
+        if (string.Equals(name, "fireport", StringComparison.OrdinalIgnoreCase))
+        {
+            if (depth >= bestDepth)
+            {
+                best = cur;
+                bestDepth = depth;
+            }
+        }
+        else if (best == null && string.Equals(name, "fireport_l", StringComparison.OrdinalIgnoreCase))
+        {
+            best = cur;
+            bestDepth = depth;
+        }
+
+        int count = cur.childCount;
+        for (int i = 0; i < count; i++)
+        {
+            SearchFireportRecursive(cur.GetChild(i), depth + 1, ref best, ref bestDepth);
         }
     }
 
@@ -710,7 +829,19 @@ internal static class WeaponInspectorUi
             return cached.Result;
         }
 
-        var (arch, ammo, mods, synthDiag) = EftWeaponSynthesizer.SynthesizeWeapon(weapon, firearmController: null, pwa: null);
+        EftWeaponSynthesizer.PreviewRigContext? rig = null;
+        if (PreviewRigs.TryGetValue(weapon, out var ownRig) && ownRig != null && ownRig.IsValid)
+        {
+            rig = ownRig;
+        }
+        else if (CompareToBaseWeapon.TryGetValue(weapon, out Weapon? baseW) && baseW != null
+            && PreviewRigs.TryGetValue(baseW, out var baseRig) && baseRig != null && baseRig.IsValid)
+        {
+            rig = baseRig;
+        }
+
+        var (arch, ammo, mods, synthDiag) = EftWeaponSynthesizer.SynthesizeWeapon(
+            weapon, firearmController: null, pwa: null, previewRig: rig);
         bool hasLoaded = EftWeaponSynthesizer.HasCompatibleLoadedAmmo(weapon);
 
         // Read active skill levels from RecoilController if available; otherwise neutral Lv10
@@ -853,8 +984,19 @@ internal static class WeaponInspectorUi
         sb.Append("How firmly the weapon is braced between your shoulder pocket and support hand.\n\n");
         sb.Append($"- Stock: <b>{d.StockItemName}</b> ({WeaponUiPreviewEvaluator.FormatStockShort(s.ActiveStockType)}, <b>{s.StockCoupling * 100.0:0}%</b> lock, <b>{s.BoreOffsetM * 1000.0:0} mm</b> bore height)\n");
         sb.Append($"- Foregrip: <b>{d.ForegripItemName}</b> (<b>{s.HandLeverage:0.00}x</b> leverage at <b>{s.EffectiveHandguardReachM * 100.0:0} cm</b> reach)\n");
-        sb.Append($"- Ergonomics stability bonus: <b>{ergoPct:+0.0;-0.0;0}%</b> (from {p.Mods.TotalErgonomics:0} Ergo)\n\n");
-        sb.Append($"<color={HexGood}>Tip:</color> Folding or removing a stock drops shoulder lock sharply, letting the gun whip up and sideways. Inline stocks and forward foregrips maximize control.");
+        sb.Append($"- Ergonomics stability bonus: <b>{ergoPct:+0.0;-0.0;0}%</b> (from {p.Mods.TotalErgonomics:0} Ergo)\n");
+        if (d.UsedWeaponCustomizerGrip || d.UsedWeaponCustomizerStock)
+        {
+            sb.Append($"- <color={HexCyan}>WeaponCustomizer active:</color> ");
+            if (d.UsedWeaponCustomizerGrip)
+                sb.Append($"grip slid to <b>{s.EffectiveHandguardReachM * 100.0:0} cm</b> reach");
+            if (d.UsedWeaponCustomizerGrip && d.UsedWeaponCustomizerStock)
+                sb.Append(" | ");
+            if (d.UsedWeaponCustomizerStock)
+                sb.Append($"stock <b>{s.AppliedStockAxialDeltaM * 100.0:+0.0;-0.0;0.0} cm</b>, comb <b>{s.AppliedStockVerticalDeltaM * 1000.0:+0.0;-0.0;0.0} mm</b>");
+            sb.Append('\n');
+        }
+        sb.Append($"\n<color={HexGood}>Tip:</color> Folding or removing a stock drops shoulder lock sharply, letting the gun whip up and sideways. Inline stocks and forward foregrips maximize control.");
         return sb.ToString();
     }
 

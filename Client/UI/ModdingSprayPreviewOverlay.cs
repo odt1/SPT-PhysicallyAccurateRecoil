@@ -138,6 +138,17 @@ internal static class ModdingSprayPreviewOverlay
         }
     }
 
+    public static void RefreshFromLivePreview(Weapon? weapon)
+    {
+        if (_activePanel == null || _currentWeapon == null)
+            return;
+        if (weapon != null && !ReferenceEquals(_currentWeapon, weapon) && !ReferenceEquals(_compareWeapon, weapon))
+            return;
+
+        RefreshData();
+        UpdateBehaviourEnabled();
+    }
+
     public static void OnSettingsChanged()
     {
         // Live-refresh currently open Modding/Edit Preset CharacteristicsPanel when user flips F12 UI toggles!
@@ -187,9 +198,10 @@ internal static class ModdingSprayPreviewOverlay
             return;
         }
 
+        EftWeaponSynthesizer.SynthesisDiagnostics curDiag;
         try
         {
-            _currentPreview = WeaponInspectorUi.GetOrEvaluateWeapon(_currentWeapon, out _, out _currentUsedDefaultAmmo);
+            _currentPreview = WeaponInspectorUi.GetOrEvaluateWeapon(_currentWeapon, out curDiag, out _currentUsedDefaultAmmo);
             _comparePreview = _compareWeapon != null
                 ? WeaponInspectorUi.GetOrEvaluateWeapon(_compareWeapon, out _, out _)
                 : null;
@@ -219,6 +231,16 @@ internal static class ModdingSprayPreviewOverlay
         {
             _subLineIsCompare = true;
             _subLine = $"Hover: {Trunc(_hoveredPartName, 26)}";
+        }
+        else if (curDiag.UsedWeaponCustomizerGrip || curDiag.UsedWeaponCustomizerStock)
+        {
+            _subLineIsCompare = true;
+            string wcNote = curDiag.UsedWeaponCustomizerGrip && curDiag.UsedWeaponCustomizerStock
+                ? $"WC: Grip {cur.Snapshot.EffectiveHandguardReachM * 100.0:0}cm, Stk {cur.Snapshot.AppliedStockVerticalDeltaM * 1000.0:+0;-0;0}mm"
+                : (curDiag.UsedWeaponCustomizerGrip
+                    ? $"WC: Grip reach {cur.Snapshot.EffectiveHandguardReachM * 100.0:0}cm ({cur.Snapshot.HandLeverage:0.00}x)"
+                    : $"WC: Stk {cur.Snapshot.AppliedStockAxialDeltaM * 100.0:+0.0;-0.0;0.0}cm, {cur.Snapshot.AppliedStockVerticalDeltaM * 1000.0:+0;-0;0}mm");
+            _subLine = Trunc(wcNote, 32);
         }
         else
         {

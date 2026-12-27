@@ -15,6 +15,25 @@ namespace PhysicallyAccurateRecoil.Client.Synthesis;
 /// </summary>
 internal static class EftWeaponSynthesizer
 {
+    public sealed class PreviewRigContext
+    {
+        public readonly Weapon OwnerWeapon;
+        public readonly Transform WeaponRoot;
+        public readonly Transform Fireport;
+        public readonly ContainerCollectionView Ccv;
+        public double BaseBarrelLengthIn;
+
+        public PreviewRigContext(Weapon ownerWeapon, Transform weaponRoot, Transform fireport, ContainerCollectionView ccv)
+        {
+            OwnerWeapon = ownerWeapon;
+            WeaponRoot = weaponRoot;
+            Fireport = fireport;
+            Ccv = ccv;
+        }
+
+        public bool IsValid => WeaponRoot != null && Fireport != null && Ccv != null;
+    }
+
     public readonly struct SynthesisDiagnostics
     {
         public readonly string WeaponTemplateId;
@@ -135,7 +154,8 @@ internal static class EftWeaponSynthesizer
     public static (WeaponArchetype archetype, AmmoPhysicsInput ammo, WeaponModInput mods, SynthesisDiagnostics diag) SynthesizeWeapon(
         Weapon weapon,
         Player.FirearmController? firearmController,
-        ProceduralWeaponAnimation? pwa)
+        ProceduralWeaponAnimation? pwa,
+        PreviewRigContext? previewRig = null)
     {
         WeaponTemplate? wt = weapon.Template;
         WeaponArchetype arch = WeaponArchetypeDatabase.Resolve(wt);
@@ -582,40 +602,56 @@ internal static class EftWeaponSynthesizer
 
         try
         {
-            PlayerSpring? hc = pwa != null ? pwa.HandsContainer : null;
-            Transform? weaponTf = hc != null ? hc.Weapon : null;
+            bool usingPreviewRig = firearmController == null && pwa == null && previewRig != null && previewRig.IsValid;
+            bool isCompareClone = usingPreviewRig && !ReferenceEquals(weapon, previewRig!.OwnerWeapon);
 
-            // Explicit Unity != null checks (never use C# ?. or ?? on UnityEngine.Object subclasses!)
-            Transform? activeFireport = null;
-            if (firearmController != null && firearmController.CurrentFireport != null && firearmController.CurrentFireport.Original != null)
-                activeFireport = firearmController.CurrentFireport.Original;
-            else if (hc != null && hc.Fireport != null)
-                activeFireport = hc.Fireport;
+            Transform? weaponTf;
+            Transform? activeFireport;
+            ContainerCollectionView? ccv;
 
-            ContainerCollectionView? ccv = firearmController != null ? firearmController.CCV : null;
+            if (usingPreviewRig)
+            {
+                weaponTf = previewRig!.WeaponRoot;
+                activeFireport = previewRig.Fireport;
+                ccv = previewRig.Ccv;
+            }
+            else
+            {
+                PlayerSpring? hc = pwa != null ? pwa.HandsContainer : null;
+                weaponTf = hc != null ? hc.Weapon : null;
+
+                // Explicit Unity != null checks (never use C# ?. or ?? on UnityEngine.Object subclasses!)
+                activeFireport = null;
+                if (firearmController != null && firearmController.CurrentFireport != null && firearmController.CurrentFireport.Original != null)
+                    activeFireport = firearmController.CurrentFireport.Original;
+                else if (hc != null && hc.Fireport != null)
+                    activeFireport = hc.Fireport;
+
+                ccv = firearmController != null ? firearmController.CCV : null;
+            }
 
             if (weaponTf != null && activeFireport != null
                 && TryGetRigidTransformRelativeTo(activeFireport, weaponTf, out Vector3 fireportRigidPos, out Quaternion fireportRigidRot))
             {
                 // Verify this is the live weapon prefab (not the empty-hands 34.9cm dummy Fireport!)
                 // by confirming at least one real mod bone from this weapon's CCV is a child of weaponTf.
-                bool hasLiveModBone = false;
+                bool hasLiveModBone = usingPreviewRig;
                 Vector3 pistolGripRigidPos = Vector3.zero;
                 bool hasPistolGripBone = false;
 
                 if (ccv != null)
                 {
-                    if (pistolGripMod != null && TryFindModBone(ccv, pistolGripMod, out Transform? pgBone)
+                    if (pistolGripMod != null && TryFindModBone(ccv, pistolGripMod, weapon, isCompareClone, out Transform? pgBone)
                         && pgBone != null && TryGetRigidTransformRelativeTo(pgBone, weaponTf, out pistolGripRigidPos, out _))
                     {
                         hasPistolGripBone = true;
                         hasLiveModBone = true;
                     }
-                    else
+                    else if (!hasLiveModBone)
                     {
                         for (int i = 0; i < allMods.Count; i++)
                         {
-                            if (TryFindModBone(ccv, allMods[i], out Transform? anyBone)
+                            if (TryFindModBone(ccv, allMods[i], weapon, isCompareClone, out Transform? anyBone)
                                 && anyBone != null && anyBone.IsChildOf(weaponTf))
                             {
                                 hasLiveModBone = true;
@@ -666,13 +702,20 @@ internal static class EftWeaponSynthesizer
                         originTag = $"fpDot={fpDot * 100:F1}cm{rearMargin * 100:+0;-0;+0}cm";
                     }
 
+                    // When comparing a hovered barrel of different length against the live 3D preview rig,
+                    // shift the measured muzzle distance by the exact barrel length difference so hover compare stays faithful.
+                    if (isCompareClone && previewRig!.BaseBarrelLengthIn > 0.5 && Math.Abs(estBarrelIn - previewRig.BaseBarrelLengthIn) > 0.2)
+                    {
+                        measuredMuzzleDist += (estBarrelIn - previewRig.BaseBarrelLengthIn) * 0.0254;
+                    }
+
                     double minValidMuzzle = unstockedPistol ? 0.12 : 0.30;
                     double maxValidMuzzle = unstockedPistol ? 0.55 : 1.50;
 
                     if (measuredMuzzleDist >= minValidMuzzle && measuredMuzzleDist <= maxValidMuzzle)
                     {
                         mods.MeasuredMuzzleDistM = measuredMuzzleDist;
-                        geoSource = "3D-Rigid";
+                        geoSource = usingPreviewRig ? "3D-Preview" : "3D-Rigid";
                         string gripGeoInfo = "no-fg";
                         string stockGeoInfo = "std";
 
@@ -680,7 +723,7 @@ internal static class EftWeaponSynthesizer
                         // physical length spec ("508mm", "14.5 inch", "750мм"), e.g. integral SBRs or unnamed mod barrels.
                         // Note: EFT's CurrentFireport stays on the barrel muzzle crown even with brakes/suppressors
                         // attached on most weapons, so zero muzzleOverhang subtraction is applied.
-                        if (!hasParsedBarrelLen)
+                        if (!hasParsedBarrelLen && !isCompareClone)
                         {
                             if (hasPistolGripBone)
                             {
@@ -709,10 +752,15 @@ internal static class EftWeaponSynthesizer
                             }
                         }
 
+                        if (usingPreviewRig && !isCompareClone)
+                        {
+                            previewRig!.BaseBarrelLengthIn = mods.BarrelLengthIn;
+                        }
+
                         if (ccv != null)
                         {
                             // A. Live Foregrip rigid reach measured directly from PistolGrip (or weapon_root fallback)
-                            if (foregripMod != null && TryFindModBone(ccv, foregripMod, out Transform? gripBone)
+                            if (foregripMod != null && TryFindModBone(ccv, foregripMod, weapon, isCompareClone, out Transform? gripBone)
                                 && gripBone != null
                                 && TryGetRigidTransformRelativeTo(gripBone, weaponTf, out Vector3 gripRigidPos, out _))
                             {
@@ -750,7 +798,7 @@ internal static class EftWeaponSynthesizer
                                 Vector3 totalStockRigidDelta = Vector3.zero;
                                 for (int i = 0; i < stockSubtreeMods.Count; i++)
                                 {
-                                    if (TryFindModBone(ccv, stockSubtreeMods[i], out Transform? stockBone)
+                                    if (TryFindModBone(ccv, stockSubtreeMods[i], weapon, isCompareClone, out Transform? stockBone)
                                         && stockBone != null && stockBone.parent != null
                                         && WeaponCustomizerBridge.TryGetLocalDelta(stockBone, out Vector3 localDeltaInParent)
                                         && TryGetRigidTransformRelativeTo(stockBone.parent, weaponTf, out _, out Quaternion parentRigidRot))
@@ -788,7 +836,7 @@ internal static class EftWeaponSynthesizer
             geoSource = "Template(Fallback)";
         }
 
-        // 6. Live magazine ammo weight (sums exact mixed-mag cartridge weights with zero LINQ; TotalWeaponWeightKg includes it!)
+        // 6. Live magazine / chamber ammo weight (sums exact mixed-mag cartridge weights with zero LINQ; TotalWeaponWeightKg includes it!)
         try
         {
             Magazine? mag = weapon.GetCurrentMagazine();
@@ -796,6 +844,22 @@ internal static class EftWeaponSynthesizer
             {
                 double liveAmmoKg = ComputeLoadedMagAmmoWeightKg(mag, ammo.CartridgeWeightKg);
                 mods.AmmoMassKg = SafeMath.Clamp(liveAmmoKg, 0.0, 5.0);
+            }
+            else
+            {
+                // Break-action shotguns (MP-43 / Obrez) & magless/unloaded weapons: sum loaded chambers (0 when empty!)
+                double chamberKg = 0.0;
+                Slot[]? chambers = weapon.Chambers;
+                if (chambers != null)
+                {
+                    for (int i = 0; i < chambers.Length; i++)
+                    {
+                        Item? round = chambers[i]?.ContainedItem;
+                        if (round != null)
+                            chamberKg += SafeMath.FiniteClamp(round.TotalWeight, 0.0, 0.5, ammo.CartridgeWeightKg);
+                    }
+                }
+                mods.AmmoMassKg = SafeMath.Clamp(chamberKg, 0.0, 5.0);
             }
         }
         catch
@@ -1101,22 +1165,68 @@ internal static class EftWeaponSynthesizer
         return false;
     }
 
-    private static bool TryFindModBone(ContainerCollectionView ccv, Mod mod, out Transform? bone)
+    private static bool TryFindModBone(
+        ContainerCollectionView ccv,
+        Mod mod,
+        Weapon rootWeapon,
+        bool allowSlotPathMatch,
+        out Transform? bone)
     {
         bone = null;
         try
         {
             // Direct dictionary lookup avoids ContainerCollectionView.GetViewForSlot() Debug.Log spam & LINQ allocs!
-            if (mod.CurrentAddress?.Container is Slot parentSlot
-                && ccv.ContainerBones != null
-                && ccv.ContainerBones.TryGetValue(parentSlot, out ContainerCollectionView.SlotView? sv)
-                && sv != null && sv.Bone != null)
+            if (mod.CurrentAddress?.Container is Slot parentSlot && ccv.ContainerBones != null)
             {
-                bone = sv.Bone;
-                return true;
+                if (ccv.ContainerBones.TryGetValue(parentSlot, out ContainerCollectionView.SlotView? sv)
+                    && sv != null && sv.Bone != null)
+                {
+                    bone = sv.Bone;
+                    return true;
+                }
+
+                // Compare-clone path match: match identical TemplateId at identical slot path on the live 3D preview CCV
+                if (allowSlotPathMatch && !string.IsNullOrEmpty(parentSlot.ID))
+                {
+                    string targetPath = BuildSlotPath(parentSlot, rootWeapon);
+                    foreach (var kv in ccv.ContainerBones)
+                    {
+                        if (kv.Key is Slot ccvSlot
+                            && string.Equals(ccvSlot.ID, parentSlot.ID, StringComparison.Ordinal)
+                            && ccvSlot.ContainedItem != null
+                            && ccvSlot.ContainedItem.TemplateId == mod.TemplateId
+                            && kv.Value != null && kv.Value.Bone != null
+                            && string.Equals(BuildSlotPath(ccvSlot, null), targetPath, StringComparison.Ordinal))
+                        {
+                            bone = kv.Value.Bone;
+                            return true;
+                        }
+                    }
+                }
             }
         }
         catch { }
         return false;
+    }
+
+    private static string BuildSlotPath(Slot slot, Weapon? stopWeapon)
+    {
+        string path = slot.ID ?? string.Empty;
+        Item? cur = slot.ParentItem;
+        int guard = 0;
+        while (guard < 12 && cur != null && !(cur is Weapon) && !ReferenceEquals(cur, stopWeapon))
+        {
+            if (cur.CurrentAddress?.Container is Slot parentSlot)
+            {
+                path = (parentSlot.ID ?? string.Empty) + "/" + path;
+                cur = parentSlot.ParentItem;
+            }
+            else
+            {
+                break;
+            }
+            guard++;
+        }
+        return path;
     }
 }

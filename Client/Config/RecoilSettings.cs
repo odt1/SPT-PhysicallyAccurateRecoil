@@ -277,8 +277,8 @@ internal static class RecoilSettings
             "[UI] Choose how Vertical Climb and Horizontal Bounce are displayed on the main weapon bars: Familiar Score (Tarkov-like lower-is-better numbers) or Real Degrees (deg/rd & side bounce). Hover tooltips always show exact degrees, Joules, and plain-English breakdowns either way.",
             null, new ConfigurationManagerAttributes { Order = 90 }));
 
-        ShowExpandedPhysicsBars = config.Bind(secUi, "Show Expanded Physics Bars", false, new ConfigDescription(
-            "[UI] Adds two extra full progress bars below Horizontal Bounce: Kick Energy (Joules, lower is gentler) and Control / Shoulder Lock (%, higher is better). Leave OFF for a compact vanilla-height panel.",
+        ShowExpandedPhysicsBars = config.Bind(secUi, "Show Expanded Physics Bars", true, new ConfigDescription(
+            "[UI] Adds two extra full progress bars below Horizontal Bounce: Kick Energy (Joules, lower is gentler) and Control / Shoulder Lock (%, higher is better). Turn OFF for a compact vanilla-height panel.",
             null, new ConfigurationManagerAttributes { Order = 80 }));
 
         ShowModdingSprayPreview = config.Bind(secUi, "Show Modding 2D Spray Preview", true, new ConfigDescription(
