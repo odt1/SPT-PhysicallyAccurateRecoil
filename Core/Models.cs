@@ -281,7 +281,7 @@ public sealed class AdvancedMultipliers
     public double WeaponCustomizerInfluence { get; set; } = 1.0;
 
     // Tunable Model Parameters ("Judgment Calls" - all exposed in F12 Advanced Settings)
-    public double VisualKickBackGain { get; set; } = 2.2;
+    public double VisualKickBackGain { get; set; } = 1.5;
     public double ErgoInfluenceHalfSpan { get; set; } = 0.12;
     public double MuzzleBrakeMaxGasCut { get; set; } = 0.62;
     public double CompensatorMaxPortFrac { get; set; } = 0.018;

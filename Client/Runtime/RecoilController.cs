@@ -457,7 +457,8 @@ internal static class RecoilController
                 else
                     _burstIdleTimer = 0.0;
 
-                if (_burstIdleTimer >= 0.35)
+                // Wait for heavy low-ergo rifles to finish settling (up to 1.2s) before printing EndSplit
+                if (_burstIdleTimer >= 0.35 && (Math.Abs(output.HandPitchDeg) < 0.05 || _burstIdleTimer >= 1.2))
                 {
                     if (RecoilSettings.VerboseLogging.Value)
                     {
@@ -472,7 +473,13 @@ internal static class RecoilController
 
             // Write straight into NewRecoilShotEffect's Current vectors so ODT-EngineFixes ViewmodelInterpolation
             // seamlessly blends between 50 Hz ticks at 144+ FPS!
-            WriteRecoilVectors(effect, in output);
+            // Normalize rearward HandPositionRecoil by live RibcageScaleCurrent so visual Z kickback is identical
+            // across ANY FOV setting (50..75) and third-party FOV mods (like FOVFix).
+            float ribcageScale = player.RibcageScaleCurrent;
+            float zScaleComp = (!float.IsNaN(ribcageScale) && ribcageScale > 0.1f)
+                ? (1.0f / Mathf.Clamp(ribcageScale, 0.35f, 2.0f))
+                : 1.0f;
+            WriteRecoilVectors(effect, in output, zScaleComp);
 
             // Apply incremental plastic torso yield to MovementContext.Rotation (Pitch < 0 is UP, Yaw > 0 is RIGHT)
             if ((Math.Abs(output.DeltaCamPitchDeg) > 1e-6 || Math.Abs(output.DeltaCamYawDeg) > 1e-6)
@@ -509,9 +516,11 @@ internal static class RecoilController
 
     /// <summary>
     /// Compensation-Aware mouse filter hooked on Player.Rotate(Vector2 deltaRotation, bool ignoreClamp).
-    /// When CameraClimbScale == 1.0 (default Pure Physics / CS), deltaRotation passes through 100% raw.
+    /// Measures effective post-sensitivity/armor/scope-zoom rotation degrees so unwinding matches the exact
+    /// angle EFT applies at any sensitivity, armor penalty, or optic zoom.
+    /// When CameraClimbScale == 1.0 (default Pure Physics / CS), deltaRotation passes through 100% untouched.
     /// </summary>
-    public static void FilterLocalPlayerRotate(Player player, ref Vector2 deltaRotation)
+    public static void FilterLocalPlayerRotate(Player player, ref Vector2 deltaRotation, bool ignoreClamp)
     {
         if (!ReferenceEquals(player, _localPlayer) || !IsActive)
             return;
@@ -524,12 +533,35 @@ internal static class RecoilController
             if (deltaRotation.sqrMagnitude < 1e-10f)
                 return;
 
-            // EFT deltaRotation.x = yaw RIGHT (+), deltaRotation.y = pitch DOWN (+ -> pitch UP = -y)
-            Simulator.FilterExternalMouseInput(-deltaRotation.y, deltaRotation.x, out double camUpDeg, out double camRightDeg);
-            if (SafeMath.IsFinite(camRightDeg) && SafeMath.IsFinite(camUpDeg))
+            // Compute exact post-armor/post-scope-zoom degrees that MovementState.Rotate will apply
+            Vector2 effDelta = deltaRotation;
+            if (!ignoreClamp && player.CurrentManagedState != null)
             {
-                deltaRotation.x = (float)camRightDeg;
-                deltaRotation.y = (float)(-camUpDeg);
+                Vector3 clamped = player.CurrentManagedState.ClampRotation(deltaRotation);
+                if (!float.IsNaN(clamped.x) && !float.IsNaN(clamped.y))
+                    effDelta = new Vector2(clamped.x, clamped.y);
+            }
+
+            if (effDelta.sqrMagnitude < 1e-10f)
+                return;
+
+            // EFT effDelta.x = yaw RIGHT (+), effDelta.y = pitch DOWN (+ -> pitch UP = -y)
+            Simulator.FilterExternalMouseInput(-effDelta.y, effDelta.x, out double camUpDeg, out double camRightDeg);
+
+            // Only scale deltaRotation when CameraClimbScale < 1.0 changed the camera share;
+            // at CameraClimbScale == 1.0, ratio == 1.0 so deltaRotation stays 100% raw native EFT!
+            if (SafeMath.IsFinite(camUpDeg) && Math.Abs(effDelta.y) > 1e-7f)
+            {
+                double desiredY = -camUpDeg;
+                double ratioY = desiredY / effDelta.y;
+                if (SafeMath.IsFinite(ratioY) && Math.Abs(ratioY - 1.0) > 1e-5)
+                    deltaRotation.y = (float)(deltaRotation.y * SafeMath.Clamp(ratioY, 0.0, 1.0));
+            }
+            if (SafeMath.IsFinite(camRightDeg) && Math.Abs(effDelta.x) > 1e-7f)
+            {
+                double ratioX = camRightDeg / effDelta.x;
+                if (SafeMath.IsFinite(ratioX) && Math.Abs(ratioX - 1.0) > 1e-5)
+                    deltaRotation.x = (float)(deltaRotation.x * SafeMath.Clamp(ratioX, 0.0, 1.0));
             }
         }
         catch (Exception ex)
@@ -630,13 +662,14 @@ internal static class RecoilController
         return 10;
     }
 
-    private static void WriteRecoilVectors(NewRecoilShotEffect effect, in SimOutput o)
+    private static void WriteRecoilVectors(NewRecoilShotEffect effect, in SimOutput o, float zScaleComp)
     {
-        // 1. Hand Position (rearward kick into shoulder)
+        // 1. Hand Position (rearward kick into shoulder, FOV-normalized via live RibcageScaleCurrent)
         if (effect.HandPositionRecoil != null)
         {
             Vector3 pos = Vector3.zero;
-            pos[_axes.PosKickAxis] = (float)o.HandPosZMeters * _axes.PosKickSign;
+            float scaledZ = Mathf.Clamp((float)o.HandPosZMeters * zScaleComp, -0.06f, 0.22f);
+            pos[_axes.PosKickAxis] = scaledZ * _axes.PosKickSign;
             effect.HandPositionRecoil.Current = pos;
             effect.HandPositionRecoil.Offset = Vector3.zero;
             effect.HandPositionRecoil.Velocity = Vector3.zero;

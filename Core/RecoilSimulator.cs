@@ -601,7 +601,7 @@ public sealed class RecoilSimulator
 
         double shockScale = SafeMath.FiniteClamp(Multipliers.CheekShockScale, 0.0, 2.5, 1.0);
         double kickZScale = SafeMath.FiniteClamp(Multipliers.KickBackZScale, 0.0, 3.0, 1.0);
-        double visZGain = SafeMath.FiniteClamp(Multipliers.VisualKickBackGain, 0.5, 4.0, 2.2);
+        double visZGain = SafeMath.FiniteClamp(Multipliers.VisualKickBackGain, 0.5, 4.0, 1.5);
 
         return new SimOutput(
             handPosZMeters: SafeMath.Clamp(_z * visZGain * kickZScale, -0.05, 0.16),

@@ -25,16 +25,40 @@ internal static class PhysicsDebugHud
 
         EnsureStyles();
 
-        float x = Mathf.Clamp(RecoilSettings.DebugHudX.Value, 4f, Math.Max(4f, Screen.width - 430f));
-        float y = Mathf.Clamp(RecoilSettings.DebugHudY.Value, 4f, Math.Max(4f, Screen.height - 340f));
-        var rect = new Rect(x, y, 420f, 330f);
+        float uiScale = Mathf.Clamp(Screen.height / 1080f, 0.85f, 2.0f);
+        float virtW = Screen.width / uiScale;
+        float virtH = Screen.height / uiScale;
 
+        bool active = RecoilController.IsActive;
+        bool hasWc = active && (RecoilController.LastDiag.UsedWeaponCustomizerStock || RecoilController.LastDiag.UsedWeaponCustomizerGrip);
+        int lineCount = active ? (hasWc ? 18 : 17) : 2;
+        const float lh = 17f;
+        const float boxW = 430f;
+        float boxH = 18f + lineCount * lh;
+
+        float x = Mathf.Clamp(RecoilSettings.DebugHudX.Value / uiScale, 4f, Math.Max(4f, virtW - boxW - 4f));
+        float y = Mathf.Clamp(RecoilSettings.DebugHudY.Value / uiScale, 4f, Math.Max(4f, virtH - boxH - 4f));
+        var rect = new Rect(x, y, boxW, boxH);
+
+        Matrix4x4 prevMatrix = GUI.matrix;
+        GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
+        try
+        {
+            DrawContents(rect, active, x, y, boxW, lh);
+        }
+        finally
+        {
+            GUI.matrix = prevMatrix;
+        }
+    }
+
+    private static void DrawContents(Rect rect, bool active, float x, float y, float boxW, float lh)
+    {
         GUI.Box(rect, GUIContent.none, _boxStyle!);
 
         float cy = y + 8f;
         float lx = x + 10f;
-        float w = 400f;
-        const float lh = 17f;
+        float w = boxW - 20f;
 
         string status = !RecoilSettings.Enabled.Value
             ? "DISABLED (Vanilla Recoil)"

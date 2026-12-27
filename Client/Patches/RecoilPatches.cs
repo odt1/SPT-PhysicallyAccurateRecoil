@@ -138,9 +138,9 @@ internal sealed class PlayerRotatePatch : ModulePatch
     }
 
     [PatchPrefix]
-    private static void Prefix(Player __instance, ref Vector2 deltaRotation)
+    private static void Prefix(Player __instance, ref Vector2 deltaRotation, bool ignoreClamp)
     {
-        RecoilController.FilterLocalPlayerRotate(__instance, ref deltaRotation);
+        RecoilController.FilterLocalPlayerRotate(__instance, ref deltaRotation, ignoreClamp);
     }
 }
 

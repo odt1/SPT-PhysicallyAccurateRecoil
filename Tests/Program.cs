@@ -383,7 +383,7 @@ internal static class Program
             pkZ1 = Math.Max(pkZ1, smp.HandPosZMeters * 1000.0);
         }
         Assert(pkShock1 >= 0.35 && pkShock1 <= 1.20, $"M4A1 1.0x CheekShock out of crisp visible range [0.35..1.20]: {pkShock1:F3} deg");
-        Assert(pkZ1 >= 30.0 && pkZ1 <= 65.0, $"M4A1 1.0x Visual KickBackZ out of visible range [30..65] mm: {pkZ1:F1} mm");
+        Assert(pkZ1 >= 22.0 && pkZ1 <= 50.0, $"M4A1 1.0x Visual KickBackZ (1.5x FOV-normalized) out of range [22..50] mm: {pkZ1:F1} mm");
 
         var simNoZ = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, multipliers: new AdvancedMultipliers { KickBackZScale = 0.0, CheekShockScale = 1.0 }, seed: 42);
         var simNoPunch = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, multipliers: new AdvancedMultipliers { KickBackZScale = 1.0, CheekShockScale = 0.0 }, seed: 42);
@@ -401,7 +401,7 @@ internal static class Program
         AssertNear(noZPeakZ, 0.0, 1e-12, "KickBackZScale=0 zeroes Z");
         Assert(noZPeakShock >= 0.35, $"KickBackZScale=0 must NOT break CheekShock: {noZPeakShock:F3} deg");
         AssertNear(noPunchPeakShock, 0.0, 1e-12, "CheekShockScale=0 zeroes punch");
-        Assert(noPunchPeakZ >= 30.0, $"CheekShockScale=0 must NOT break KickBackZ: {noPunchPeakZ:F1} mm");
+        Assert(noPunchPeakZ >= 22.0, $"CheekShockScale=0 must NOT break KickBackZ: {noPunchPeakZ:F1} mm");
         Console.WriteLine($"[PASS] CameraPunch & KickBackZ calibrated & uncoupled: M4A1 shock={pkShock1:F2} deg, Z={pkZ1:F1} mm");
 
         // 11. Safety > Correctness: NaN / Infinity / Zero / Extreme modded items fuzz test
@@ -430,7 +430,8 @@ internal static class Program
 
     private static void VerifyHarmonyTargets()
     {
-        const string asmPath = @"C:\Games\SPT\EscapeFromTarkov_Data\Managed\Assembly-CSharp.dll";
+        string sptRoot = Environment.GetEnvironmentVariable("SPT_PATH") ?? @"C:\Games\SPT";
+        string asmPath = System.IO.Path.Combine(sptRoot, @"EscapeFromTarkov_Data\Managed\Assembly-CSharp.dll");
         if (!System.IO.File.Exists(asmPath))
         {
             Console.WriteLine("[SKIP] Assembly-CSharp.dll not present on this machine.");
@@ -505,7 +506,7 @@ internal static class Program
         CheckMethod("EFT.Animations.ProceduralWeaponAnimation", "AddHandRecoilRotateToCamera",
             new[] { "Single" }, Array.Empty<string>());
         CheckMethod("EFT.Player", "Rotate",
-            new[] { "Vector2", "Boolean" }, new[] { "deltaRotation" });
+            new[] { "Vector2", "Boolean" }, new[] { "deltaRotation", "ignoreClamp" });
         CheckMethod("EFT.GameWorld", "Dispose",
             Array.Empty<string>(), Array.Empty<string>());
 

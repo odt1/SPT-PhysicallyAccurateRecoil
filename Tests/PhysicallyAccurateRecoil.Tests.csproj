@@ -6,10 +6,11 @@
     <Nullable>enable</Nullable>
     <RootNamespace>PhysicallyAccurateRecoil.Tests</RootNamespace>
     <IsPackable>false</IsPackable>
+    <SptRoot Condition="'$(SptRoot)' == ''">C:\Games\SPT</SptRoot>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Core\PhysicallyAccurateRecoil.Core.csproj" />
-    <Reference Include="C:\Games\SPT\BepInEx\core\Mono.Cecil.dll" Condition="Exists('C:\Games\SPT\BepInEx\core\Mono.Cecil.dll')" />
+    <Reference Include="$(SptRoot)\BepInEx\core\Mono.Cecil.dll" Condition="Exists('$(SptRoot)\BepInEx\core\Mono.Cecil.dll')" />
   </ItemGroup>
 </Project>

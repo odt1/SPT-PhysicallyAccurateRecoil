@@ -459,8 +459,8 @@ internal static class EftWeaponSynthesizer
         // 5. Live Unscaled Rigid-Body 3D Geometry + com.tyfon.weaponcustomizer Grip & Stock Bone Integration!
         // Measure strictly between REAL weapon child bones (PistolGrip -> Fireport / Foregrip) in unscaled
         // rigid weaponTf space so we are 100% immune to:
-        //   - EFT's RibcageScaleCurrent (0.65x) FOV compression
-        //   - Draw/holster animations and stale 34.9 cm dummy Fireport transforms during weapon swap
+        //   - EFT's dynamic RibcageScaleCurrent FOV scaling (any FOV 50..75 or FOVFix)
+        //   - Draw/holster animations and stale empty-hands dummy Fireport transforms during weapon swap
         //   - Differing weapon_root origins across EFT/modded prefabs (buttpad vs receiver vs grip)
         string geoSource = "Template";
         bool usedWcStock = false;
@@ -741,7 +741,8 @@ internal static class EftWeaponSynthesizer
         string name = ((m.Template.Name ?? "") + " " + (m.Template.ShortName ?? "")).ToLowerInvariant();
         return slotId.IndexOf("stock", StringComparison.OrdinalIgnoreCase) >= 0
             || slotId.IndexOf("pad", StringComparison.OrdinalIgnoreCase) >= 0
-            || name.Contains("buttpad") || name.Contains("pad") || name.Contains("recoil_pad") || name.Contains("тыл");
+            || name.Contains("butt") || name.Contains("pad") || name.Contains("rubber")
+            || name.Contains("тыл") || name.Contains("затыл");
     }
 
     private static bool IsChassisStock(Stock st)

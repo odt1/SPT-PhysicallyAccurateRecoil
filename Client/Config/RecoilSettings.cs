@@ -75,181 +75,182 @@ internal static class RecoilSettings
         const string secTune = "05. Advanced Tuning (Curves & Clamps)";
         const string secDiag = "06. Diagnostics";
 
+        // 01. General
         Enabled = config.Bind(secGen, "Enable Mod", true, new ConfigDescription(
-            "Enable Physically Accurate Recoil for the local player (AI bots always use vanilla). Toggle off live in Hideout for instant A/B comparison.",
+            "Turns the physics recoil system on/off for you only (AI bots stay vanilla). Toggle live in the Hideout to compare against BSG recoil immediately.",
             null, new ConfigurationManagerAttributes { Order = 100 }));
 
         AssistMode = config.Bind(secGen, "Control Preset", AssistPreset.PurePhysicsCS, new ConfigDescription(
-            "PurePhysicsCS: 0% auto-recovery, 0% in-burst auto-comp, 100% physical climb (manual CS-style control). Hybrid: mild recovery + auto-comp. TarkovAssist: stronger camera stabilization.",
+            "[Gameplay Assist] Quick presets for the camera/input helpers below. PurePhysicsCS = 100% manual mouse pull-down like CS (no game-driven recovery). Hybrid = mild help. TarkovAssist = closer to BSG's automatic stabilization.",
             null, new ConfigurationManagerAttributes { Order = 90 }));
 
         ShowDebugHud = config.Bind(secGen, "Show Physics Debug HUD", false, new ConfigDescription(
-            "Display live synthesized SI weapon telemetry (mass, inertia, bullet/gas impulse, muzzle brake/comp, stock coupling, WeaponCustomizer offsets, live angles).",
+            "[Visual Only] Shows live gun physics on screen (mass, inertia, bullet/gas impulse, muzzle/stock breakdown, WeaponCustomizer offsets). Handy while testing builds in the Hideout.",
             null, new ConfigurationManagerAttributes { Order = 80 }));
 
         DebugHudHotkey = config.Bind(secGen, "Debug HUD Toggle Hotkey", new KeyboardShortcut(KeyCode.F8), new ConfigDescription(
-            "Keybind to toggle the live SI physics Debug HUD on/off in-game.",
+            "Hotkey to toggle the Physics Debug HUD on/off without opening F12.",
             null, new ConfigurationManagerAttributes { Order = 70 }));
 
         // 02. Game Assists (Uncoupled)
         AutoRecovery = config.Bind(secAssist, "Auto-Recovery", 0.0f, new ConfigDescription(
-            "Post-burst camera spring return toward pre-burst aim (0% = Pure CS, never pulls aim back down automatically).",
+            "[Gameplay Assist] Pulls your aim back down after you stop firing. BSG always does this; we default to 0% so your aim stays where the recoil actually pushed it. Raise this if you prefer Tarkov's automatic re-centering.",
             new AcceptableValueRange<float>(0.0f, 1.0f), new ConfigurationManagerAttributes { Order = 100, ShowRangeAsPercent = true }));
 
         InBurstAutoComp = config.Bind(secAssist, "In-Burst Auto-Compensation", 0.0f, new ConfigDescription(
-            "Delayed sustained-fire stabilization assist after human reaction delay (0% = pure manual spray; 0% effect on first shot).",
+            "[Gameplay Assist] Simulates your PMC automatically pulling down during sustained full-auto (after human reaction delay; never touches Shot 1). BSG heavily auto-compensates sprays; we default to 0% for pure manual control.",
             new AcceptableValueRange<float>(0.0f, 1.0f), new ConfigurationManagerAttributes { Order = 90, ShowRangeAsPercent = true }));
 
         CameraClimbScale = config.Bind(secAssist, "Camera Climb Transfer", 1.0f, new ConfigDescription(
-            "Fraction of physical torso climb that moves the camera vs staying on the weapon model (100% = full physical transfer, 100% raw mouse input).",
+            "[Visual / Input Split] Splits climb between moving your camera vs tilting the gun model in your hands (bullets always go where the muzzle points either way). 100% = full camera climb and 100% raw mouse input. Lower it if camera movement feels too bumpy.",
             new AcceptableValueRange<float>(0.0f, 1.0f), new ConfigurationManagerAttributes { Order = 80, ShowRangeAsPercent = true }));
 
         CompensationAware = config.Bind(secAssist, "Compensation-Aware Mouse Control", true, new ConfigDescription(
-            "Manual mouse pull-down unwinds torso climb and recovery queue directly, preventing floor-snap and gun-vs-camera split.",
+            "[Gameplay Assist] When you manually pull down, this cancels the auto-recovery buffer so letting go of the trigger never yanks your aim into the floor (and keeps gun & camera aligned when Camera Climb Transfer < 100%). Leave ON.",
             null, new ConfigurationManagerAttributes { Order = 70 }));
 
         // 03. Operator & Skills
         EnableRecoilControlSkill = config.Bind(secOp, "Enable RecoilControl Skill", false, new ConfigDescription(
-            "OFF (default): locks RecoilControl factors to neutral 1.0x / 150ms baseline. ON: scales horizontal discipline, reaction delay, and torso bracing with your EFT RecoilControl skill level.",
+            "[Gameplay / RPG] OFF (default) locks everyone to a trained neutral baseline so guns behave consistently from Lv 1 to Lv 51. Turn ON if you want your EFT RecoilControl skill to tighten horizontal spread, reaction time, and torso bracing.",
             null, new ConfigurationManagerAttributes { Order = 100 }));
 
         EnableWeaponSkill = config.Bind(secOp, "Enable Weapon Skill", false, new ConfigDescription(
-            "OFF (default): locks Weapon Skill factors to neutral 1.0x / +0 Ergo baseline. ON: scales grip stiffness, bonus ergonomics, and recovery with your EFT weapon class skill level.",
+            "[Gameplay / RPG] OFF (default) keeps weapon-class skill neutral. Turn ON if you want EFT's weapon-class level (Assault/SMG/etc.) to boost grip stiffness, bonus ergonomics, and recovery.",
             null, new ConfigurationManagerAttributes { Order = 90 }));
 
         TorsoCompliance = config.Bind(secOp, "Torso Compliance", 1.0f, new ConfigDescription(
-            "Physical upper-body compliance (0.5x = stiff aggressive lean-in, 1.0x = realistic trained baseline, 1.5x = loose upright stance).",
+            "[Approximation] How much your upper body gives backward under recoil. 0.5x = aggressive stiff lean-in (less climb), 1.0x = realistic trained shooter, 1.5x = relaxed upright stance (more climb).",
             new AcceptableValueRange<float>(0.5f, 1.5f), new ConfigurationManagerAttributes { Order = 80 }));
 
         // 04. Advanced Multipliers
         GlobalRecoilScale = config.Bind(secAdv, "Global Recoil Multiplier", 1.0f, new ConfigDescription(
-            "Master multiplier on total physical recoil impulse (affects pitch, yaw, kickback, and BCG proportionally).",
+            "[Magic Number] Master dial scaling all physical recoil impulse up or down proportionally. Tweak this first if the whole mod feels too strong or too mild for your taste.",
             new AcceptableValueRange<float>(0.1f, 3.0f), new ConfigurationManagerAttributes { Order = 120, IsAdvanced = true }));
 
         VerticalClimbScale = config.Bind(secAdv, "Vertical Climb Multiplier", 1.0f, new ConfigDescription(
-            "Multiplier on vertical muzzle rise / pitch torque.",
+            "[Magic Number] Scales vertical muzzle flip and upward climb without changing rearward kick or horizontal drift. Adjust if you want flatter or punchier vertical recoil.",
             new AcceptableValueRange<float>(0.1f, 3.0f), new ConfigurationManagerAttributes { Order = 110, IsAdvanced = true }));
 
         HorizontalYawScale = config.Bind(secAdv, "Horizontal Yaw Multiplier", 1.0f, new ConfigDescription(
-            "Multiplier on horizontal recoil / yaw torque and shoulder lateral bias.",
+            "[Magic Number] Scales side-to-side recoil bounce and shoulder-pocket push. Lower it for cleaner sprays; raise it for wilder horizontal jump.",
             new AcceptableValueRange<float>(0.0f, 3.0f), new ConfigurationManagerAttributes { Order = 100, IsAdvanced = true }));
 
         KickBackZScale = config.Bind(secAdv, "Rearward Kickback (Z) Multiplier", 1.0f, new ConfigDescription(
-            "Multiplier on rearward gun push into shoulder and optic eye-relief shift.",
+            "[Visual Only] Scales how far the gun visibly punches straight back into your shoulder/optic. Does not change bullet aim or camera punch; set to 0 to disable rearward gun travel.",
             new AcceptableValueRange<float>(0.0f, 3.0f), new ConfigurationManagerAttributes { Order = 90, IsAdvanced = true }));
 
         CameraPunchScale = config.Bind(secAdv, "Camera Punch (Cheek Shock) Multiplier", 1.0f, new ConfigDescription(
-            "Multiplier on transient cheek-weld / muzzle-blast camera jolt (0.0 = completely disable transient camera punch).",
+            "[Visual Only] Scales the brief head/view jolt from stock cheek-weld shock and muzzle blast. Unlike BSG's camera recoil, this never drifts your aim; set to 0 for a rock-steady camera.",
             new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 80, IsAdvanced = true }));
 
         BcgImpulseScale = config.Bind(secAdv, "Bolt Carrier (Stage 2/3) Multiplier", 1.0f, new ConfigDescription(
-            "Multiplier on reciprocating bolt carrier bottom-out and battery-slam impulse.",
+            "[Physics Scale] Scales the heavy bolt carrier slamming back and returning forward (BSG doesn't model this). Makes blowback SMGs and piston AKs feel choppier vs smooth DI/roller guns.",
             new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 70, IsAdvanced = true }));
 
         MuzzleBrakeScale = config.Bind(secAdv, "Muzzle Brake Efficiency Multiplier", 1.0f, new ConfigDescription(
-            "Multiplier on propellant-gas redirection by muzzle brakes, compensators, and suppressors.",
+            "[Approximation] Scales how well brakes, comps, and cans redirect propellant gas. Unlike BSG's flat -Recoil%, brakes here only cut gas impulse (huge on 5.56/7.62, tiny on subsonic 9x39/.45).",
             new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 60, IsAdvanced = true }));
 
         CompensatorScale = config.Bind(secAdv, "Compensator Downforce Multiplier", 1.0f, new ConfigDescription(
-            "Multiplier on upward-venting gas port downward torque for compensators and brakes.",
+            "[Approximation] Scales downward muzzle push from upward-vented compensator ports (gas * barrel lever). Raise if compensators don't flatten flip enough; lower if they feel too strong.",
             new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 50, IsAdvanced = true }));
 
         SuppressorBackpressureScale = config.Bind(secAdv, "Suppressor Backpressure Multiplier", 1.0f, new ConfigDescription(
-            "Multiplier on extra BCG cyclic drive caused by suppressor gas backpressure.",
+            "[Approximation] Scales extra bolt-carrier harshness caused by suppressor gas blowback (estimated from EFT's DurabilityBurn & HeatFactor). Set to 0 if you don't want cans to cycle harder.",
             new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 40, IsAdvanced = true }));
 
         StockCouplingScale = config.Bind(secAdv, "Stock Coupling Multiplier", 1.0f, new ConfigDescription(
-            "Multiplier on buttstock-to-shoulder coupling stiffness.",
+            "[Approximation] Scales how rigidly a buttstock locks the gun into your shoulder. Lower makes folded/no-stock vs stocked differences smaller; higher makes stocked guns stiffer.",
             new AcceptableValueRange<float>(0.2f, 2.0f), new ConfigurationManagerAttributes { Order = 30, IsAdvanced = true }));
 
         ForegripLeverageScale = config.Bind(secAdv, "Foregrip & Support-Hand Leverage Multiplier", 1.0f, new ConfigDescription(
-            "Multiplier on support-hand reach and foregrip rotational leverage.",
+            "[Approximation] Scales how much your support hand and foregrip resist muzzle rise and side bounce. Raise if you want foregrips and long handguards to matter more.",
             new AcceptableValueRange<float>(0.2f, 2.5f), new ConfigurationManagerAttributes { Order = 20, IsAdvanced = true }));
 
         WeaponCustomizerInfluence = config.Bind(secAdv, "WeaponCustomizer Position Influence", 1.0f, new ConfigDescription(
-            "How strongly custom foregrip and stock bone positions from com.tyfon.weaponcustomizer affect leverage, inertia, and bore-axis offset (0 = ignore).",
+            "[Physics Scale] How much custom grip/stock placements from Tyfon's WeaponCustomizer affect hand leverage, inertia, and stock comb height. Set to 0 to make custom placements cosmetic-only.",
             new AcceptableValueRange<float>(0.0f, 1.5f), new ConfigurationManagerAttributes { Order = 10, IsAdvanced = true }));
 
         // 05. Advanced Tuning (Curves & Clamps)
-        VisualKickBackGain = config.Bind(secTune, "Visual Rearward Kickback Gain", 2.2f, new ConfigDescription(
-            "Visual scale mapping physical shoulder compression to EFT HandPositionRecoil (compensates for EFT's 0.65x FOV Z-scale; default 2.2x gives ~35-40mm on 5.56).",
+        VisualKickBackGain = config.Bind(secTune, "Visual Rearward Kickback Gain", 1.5f, new ConfigDescription(
+            "[Visual Only] Boosts true shoulder compression (auto-compensated for your FOV / FOVFix scale) into screen kickback. 1.0 = exact 1:1 physical cm (~18mm on 5.56); 1.5 = gentle boost so you feel it visually.",
             new AcceptableValueRange<float>(0.5f, 4.0f), new ConfigurationManagerAttributes { Order = 170, IsAdvanced = true }));
 
         ErgoInfluenceHalfSpan = config.Bind(secTune, "Ergonomics Influence (+/- Half-Span)", 0.12f, new ConfigDescription(
-            "Half-span of Ergonomics stiffness swing across 0..100 Ergo (0.12 = 0.88x..1.12x; 0.0 = Ergonomics has zero recoil effect).",
+            "[Magic Number] How much EFT Ergonomics (0..100) swings weapon handling stiffness. BSG doesn't use Ergo for recoil; 0.12 gives a subtle +/-12% feel bonus for high-Ergo builds. Set to 0 to decouple Ergo completely.",
             new AcceptableValueRange<float>(0.0f, 0.40f), new ConfigurationManagerAttributes { Order = 160, IsAdvanced = true }));
 
         MuzzleBrakeMaxGasCut = config.Bind(secTune, "Muzzle Brake Max Gas Redirection", 0.62f, new ConfigDescription(
-            "Maximum fraction of propellant-gas momentum redirected by top muzzle brakes (0.62 = 62% of gas, never affects bullet momentum).",
+            "[Approximation] Ceiling on how much propellant gas the strongest muzzle brake can redirect (never reduces bullet momentum). Real top brakes cap around 55-65% of gas.",
             new AcceptableValueRange<float>(0.10f, 0.85f), new ConfigurationManagerAttributes { Order = 150, IsAdvanced = true, ShowRangeAsPercent = true }));
 
         CompensatorMaxPortFrac = config.Bind(secTune, "Compensator Max Upward Port Fraction", 0.018f, new ConfigDescription(
-            "Maximum upward-venting gas fraction creating downward muzzle torque on top compensators (tau = frac * p_gas * L_muzzle).",
+            "[Approximation] Ceiling on upward-vented gas fraction for top compensators. Higher lets meta comps push the muzzle down harder; too high can make 5.56 feel like a laser.",
             new AcceptableValueRange<float>(0.002f, 0.050f), new ConfigurationManagerAttributes { Order = 140, IsAdvanced = true }));
 
         SuppressorMaxGasCut = config.Bind(secTune, "Suppressor Max Gas Reduction", 0.38f, new ConfigDescription(
-            "Maximum fraction of propellant-gas momentum slowed inside a traditional suppressor.",
+            "[Approximation] Ceiling on gas slowdown inside a baffle suppressor (suppressors mainly tame recoil via heavy weight at the muzzle tip, plus moderate gas trapping).",
             new AcceptableValueRange<float>(0.05f, 0.70f), new ConfigurationManagerAttributes { Order = 130, IsAdvanced = true, ShowRangeAsPercent = true }));
 
         StockBaseQuality = config.Bind(secTune, "Stock Baseline Coupling Quality", 0.84f, new ConfigDescription(
-            "Baseline shoulder coupling quality of a standard unfolded stock before -Recoil% upgrades (higher = less gap between basic and meta stocks).",
+            "[Magic Number] How good a basic unfolded stock already is before meta -Recoil% upgrades. Higher = smaller gap between cheap stocks and meta stocks (more realistic); lower = bigger RPG mod gap.",
             new AcceptableValueRange<float>(0.50f, 1.00f), new ConfigurationManagerAttributes { Order = 120, IsAdvanced = true, ShowRangeAsPercent = true }));
 
         StockBoreTrimGain = config.Bind(secTune, "Stock Bore-Offset Trim Gain", 0.24f, new ConfigDescription(
-            "How strongly stock -Recoil% flattens the vertical bore-to-shoulder lever arm h.",
+            "[Magic Number] How much a stock's -Recoil% stat reduces the vertical bore-to-shoulder lever arm. Raise if you want high-tier stocks to flatten climb more aggressively.",
             new AcceptableValueRange<float>(0.0f, 0.60f), new ConfigurationManagerAttributes { Order = 110, IsAdvanced = true }));
 
         ForegripRecoilGain = config.Bind(secTune, "Foregrip -Recoil% Leverage Gain", 1.45f, new ConfigDescription(
-            "Multiplier converting foregrip -Recoil% into rotational hand leverage (1.45 -> a -5% grip adds ~+7% leverage).",
+            "[Magic Number] Converts a foregrip's EFT -Recoil% stat into extra hand leverage (unlike BSG's flat cut, this adds diminishing rotational stability). 0 = foregrips only help via Ergonomics & hand position.",
             new AcceptableValueRange<float>(0.0f, 3.50f), new ConfigurationManagerAttributes { Order = 100, IsAdvanced = true }));
 
         ReachInfluenceHalfSpan = config.Bind(secTune, "Support-Hand Reach (+/- Half-Span)", 0.14f, new ConfigDescription(
-            "Half-span of support-hand forward reach leverage (0.14 = 0.86x..1.14x from short to long handguards/WeaponCustomizer slides).",
+            "[Approximation] How much placing your support hand farther forward on a longer rail (or via WeaponCustomizer) boosts leverage (+/-14% by default). Set to 0 to ignore grip distance.",
             new AcceptableValueRange<float>(0.0f, 0.40f), new ConfigurationManagerAttributes { Order = 90, IsAdvanced = true }));
 
         GasBlockMaxBcgCut = config.Bind(secTune, "Adjustable Gas Block Max BCG Cut", 0.32f, new ConfigDescription(
-            "Maximum BCG Stage 2/3 impulse reduction from lightweight adjustable gas blocks.",
+            "[Approximation] Max bolt-carrier impulse reduction from lightweight adjustable gas blocks (like AR-15 JPGS5B). Heavy AK gas-tube handguards are ignored automatically.",
             new AcceptableValueRange<float>(0.0f, 0.55f), new ConfigurationManagerAttributes { Order = 80, IsAdvanced = true, ShowRangeAsPercent = true }));
 
         TorsoPitchYieldRate = config.Bind(secTune, "Torso Pitch Climb Rate (1/s)", 3.6f, new ConfigDescription(
-            "Base viscoplastic upper-body pitch yield rate (higher = faster unmanaged spray climb).",
+            "[Approximation] Main dial for how fast unmanaged full-auto sprays climb upward. Higher = steeper climb requiring more mouse pull-down; lower = flatter sprays.",
             new AcceptableValueRange<float>(1.0f, 8.0f), new ConfigurationManagerAttributes { Order = 70, IsAdvanced = true }));
 
         TorsoYawYieldRate = config.Bind(secTune, "Torso Yaw Drift Rate (1/s)", 2.3f, new ConfigDescription(
-            "Base viscoplastic upper-body horizontal drift rate.",
+            "[Approximation] How much horizontal bounce permanently drifts your aim left/right during sprays instead of snapping back.",
             new AcceptableValueRange<float>(0.5f, 6.0f), new ConfigurationManagerAttributes { Order = 60, IsAdvanced = true }));
 
         UnanchoredYawPenalty = config.Bind(secTune, "Unanchored Horizontal Penalty", 1.15f, new ConfigDescription(
-            "Extra horizontal dispersion multiplier when firing without shoulder anchor (bare pistols / folded stocks).",
+            "[Approximation] Extra horizontal wobble when firing without a stock anchored to your shoulder (bare pistols, folded/stockless guns). Lower if bare pistols feel too erratic.",
             new AcceptableValueRange<float>(0.0f, 2.50f), new ConfigurationManagerAttributes { Order = 50, IsAdvanced = true }));
 
         RapidFireGripShift = config.Bind(secTune, "Rapid-Fire Grip-Shift Jitter", 0.95f, new ConfigDescription(
-            "Max extra horizontal grip-shift dispersion during rapid bursts / high-RPM sprays while the muzzle is still deflected.",
+            "[Magic Number] Extra horizontal scatter during fast sprays while the muzzle is still kicked up (makes 1200 RPM machine pistols genuinely rowdy while keeping aimed single shots crisp).",
             new AcceptableValueRange<float>(0.0f, 2.50f), new ConfigurationManagerAttributes { Order = 40, IsAdvanced = true }));
 
         PistolForearmInertia = config.Bind(secTune, "Unstocked Pistol Arm Inertia (kg*m^2)", 0.085f, new ConfigDescription(
-            "Effective wrist + two-forearm rotational inertia for bare handguns (higher = calmer first-shot pistol flip).",
+            "[Approximation] Combined wrist + forearm rotational inertia for bare handguns. Higher calms down first-shot handgun flip; lower makes bare pistols snappier.",
             new AcceptableValueRange<float>(0.03f, 0.16f), new ConfigurationManagerAttributes { Order = 30, IsAdvanced = true }));
 
         WcMaxStockAxialCm = config.Bind(secTune, "WeaponCustomizer Max Stock Axial Clamp (cm)", 10.0f, new ConfigDescription(
-            "Maximum rearward length-of-pull offset (cm) accepted from WeaponCustomizer stock adjustments.",
+            "[Safety Clamp] Caps how far back/forward a WeaponCustomizer stock slide can shift inertia so floating meme builds can't break physics.",
             new AcceptableValueRange<float>(0.0f, 20.0f), new ConfigurationManagerAttributes { Order = 20, IsAdvanced = true }));
 
         WcMaxStockVerticalMm = config.Bind(secTune, "WeaponCustomizer Max Stock Vertical Clamp (mm)", 15.0f, new ConfigDescription(
-            "Maximum vertical comb height shift (mm) accepted from WeaponCustomizer stock adjustments.",
+            "[Safety Clamp] Caps how much raising/lowering a stock in WeaponCustomizer can change vertical bore-axis height so dragging a stock can't create zero-recoil exploits.",
             new AcceptableValueRange<float>(0.0f, 35.0f), new ConfigurationManagerAttributes { Order = 10, IsAdvanced = true }));
 
         // 06. Diagnostics
         DebugHudX = config.Bind(secDiag, "Debug HUD X Position", 16f, new ConfigDescription(
-            "Screen X offset in pixels for the Debug HUD.",
-            new AcceptableValueRange<float>(0f, 3840f), new ConfigurationManagerAttributes { Order = 30, IsAdvanced = true }));
+            "[Visual Only] Horizontal pixel offset for the Physics Debug HUD (auto-clamped to your screen width).",
+            new AcceptableValueRange<float>(0f, 7680f), new ConfigurationManagerAttributes { Order = 30, IsAdvanced = true }));
 
         DebugHudY = config.Bind(secDiag, "Debug HUD Y Position", 16f, new ConfigDescription(
-            "Screen Y offset in pixels for the Debug HUD.",
-            new AcceptableValueRange<float>(0f, 2160f), new ConfigurationManagerAttributes { Order = 20, IsAdvanced = true }));
+            "[Visual Only] Vertical pixel offset for the Physics Debug HUD (auto-clamped to your screen height).",
+            new AcceptableValueRange<float>(0f, 4320f), new ConfigurationManagerAttributes { Order = 20, IsAdvanced = true }));
 
         VerboseLogging = config.Bind(secDiag, "Verbose Synthesis Logging", false, new ConfigDescription(
-            "Log synthesized weapon physics and detected EFT axis mappings to BepInEx LogOutput.log on every weapon equip.",
+            "[Diagnostics] Logs full weapon build breakdowns on equip and a 1-line summary after each burst to BepInEx LogOutput.log. Useful for tuning or bug reports; leave OFF for normal play.",
             null, new ConfigurationManagerAttributes { Order = 10, IsAdvanced = true }));
 
         WireEvents();
