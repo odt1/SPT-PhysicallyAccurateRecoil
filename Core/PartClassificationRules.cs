@@ -5,22 +5,24 @@ namespace PhysicallyAccurateRecoil.Core;
 /// <summary>
 /// Decoupled, pure-.NET attachment & part classification rules (zero Unity/EFT dependencies).
 /// Transfers verbatim to SPT 5 and can be audited offline against any `items.json` via `Tests --audit-db`.
+/// All rules prefer language-independent template `_name` tokens alongside EN/RU keywords so
+/// classifications stay 100% identical across all game locales.
 /// </summary>
 public static class PartClassificationRules
 {
-    // Genuine real-world flow-through / low-backpressure suppressors ONLY.
-    // Deliberately excludes conventional baffled cans that previously false-positived (SRD, Rotex, 9A-91, PGM, Ronin, Windtalker).
+    // Genuine real-world flow-through / radial-vented low-backpressure suppressors ONLY.
+    // Deliberately excludes conventional baffled cans (SRD, Rotex, 9A-91, PGM, Ronin, Windtalker).
     private static readonly string[] FlowThroughTokens =
     {
         "slx68", "slx556", "slx-68", "slx-556",
+        "wafflemaker",
         "hux", "huxwrx", "oss", "hx-qd", "hx_qd",
         "flow 556", "flow 762", "flow_556", "flow_762", "flow-through", "flowthrough",
         "print-x", "print_x", "rbs", "ventum", "velos"
     };
 
-    // Forward blast-forwarding shrouds / linear diffusers mounted over or alongside a muzzle brake
-    // (e.g. Lantac BMD, Ferfrans CRD, SureFire Warden). Redirects side-baffle gas forward, trading
-    // most of the inner brake's recoil reduction for reduced side concussion.
+    // Forward blast-forwarding shrouds & closed-sided linear compensators (zero/minimal side baffles):
+    // Lantac BMD, Ferfrans CRD, SureFire Warden, PWS CQB, Troy Claymore, Noveske KX3 / Flaming Pig.
     private static readonly string[] BlastDiffuserKeywords =
     {
         "blast mitigation", "blast_mitigation",
@@ -32,45 +34,77 @@ public static class PartClassificationRules
         "concussion reduction", "concussion_reduction",
         "ferfrans_crd", "ferfrans crd",
         "surefire warden", "surefire_warden", "warden",
+        "pws_cqb", "pws cqb",
+        "troy_claymore", "troy claymore",
+        "noveske", "kx3",
         "linear comp", "linear_comp",
         "whistle pig", "whistle_pig"
     };
 
     // Real multi-chamber muzzle brakes that BSG or mod authors tagged as `conpensator` or `muzzleCombo`.
+    // Excludes `"muzzle brake-compensator"` (handled separately via mmt=brake vs mmt=conpensator so
+    // tiny slant compensators like AKM/VPO-136 stay Compensator while 2-chamber AK-74 brakes stay MuzzleBrake).
     private static readonly string[] ExplicitBrakeKeywords =
     {
         "gk-02", "gk_02", "gk02",
-        "jp tactical", "jptactical", "jp_tactical",
-        "jailbrake", "muzzle brake", "muzzle_brake",
-        "monster claw", "monster_claw",
+        "jp tactical", "jptactical", "jp_tactical", "jp_enterprises_tactical",
+        "jailbrake", "jail_break",
+        "muzzle_brake",
+        "monster claw", "monster_claw", "monster_caw",
         "m4-72", "m4_72", "witt machine", "witt_machine",
-        "rrd-4c", "rrd_4c", "lan-tac", "lantac",
+        "rrd-4c", "rrd_4c", "rrd4c",
+        "lan-tac", "lantac",
         "allen engineering spr", "three port", "weighted muzzle brake",
-        "dtk", "дтк"
+        "svt40_toz_std",
+        "dtk1", "dtk-1", "dtk_1", "dtk_ar", "dtk_jet"
     };
 
-    // Pure flash hiders that EFT tags as `brake`/`conpensator`/`muzzleCombo` because EMuzzleType lacks `flashHider`.
+    // Real-world flash-hider / top-port hybrid compensators that BSG tagged as `mmt=brake`
+    // (NOT full multi-chamber side-baffle muzzle brakes).
+    private static readonly string[] ExplicitCompensatorKeywords =
+    {
+        "warcomp",
+        "gatelok_hammer", "hammer_comp",
+        "carlson_tac_comp",
+        "2a_x3_titanium",
+        "dtk_tt", "дтк-тт"
+    };
+
+    // Pure flash hiders & conical boosters that EFT tags as `brake`/`conpensator`/`muzzleCombo`
+    // because EMuzzleType has no `flashHider` value.
     private static readonly string[] FlashHiderSubstrings =
     {
-        "flash hider", "flashhider", "flash_hider", "birdcage",
+        "flash hider", "flashhider", "flash_hider",
+        "flash suppressor", "flash_suppressor", "flash_supressor",
+        "flash eliminator", "flash_eliminator",
+        "birdcage",
         "3-prong", "3_prong", "4-prong", "4_prong",
         "sf3p", "sf4p", "clutch-lok", "clutch_lok",
-        "phantom", "vortex flash", "smith enterprise",
-        "asr flash", "blitz 556", "пламегас"
+        "phantom", "vortex_dc", "vortex flash",
+        "asr_flash", "asr flash", "hk_blitz", "blitz 556",
+        "kac_qd_compensator", "kac_qdc_flash",
+        "hk_prolonged", "adar_2_15_std", "dt_mdr_std", "kel_tec_rfb_std",
+        "mp7_hk_a1_std", "mpx_sig_mpx_a2", "p90_fn_p90_std",
+        "m60_usord_e3_std", "m60_usord_e6_std",
+        "g36_hk_incomplete", "glock_double_diamond",
+        "ak_izhmash_akml",
+        // Conical expansion boosters & slotted flash hiders mislabeled by BSG as `brake` (zero side baffles!)
+        "aks74u_izhmash_std",
+        "ak74_izhmash_ak102_std", "ak74_izhmash_ak104_std", "ak74_izhmash_ak105_std",
+        "rpk16_izhmash_rpk16_std",
+        "svd_izhmash_svd_s_std",
+        "sv-98_izhmash_std",
+        "pk_zid_pkm_std", "pk_zid_pkm_long",
+        "pp-19-01_izhmash_vityaz_std", "saiga_9_izhmash_saiga_9_std",
+        "пламегас"
     };
 
     private static readonly string[] FlashHiderExactTokens =
     {
-        "a2", "3p", "4p", "51t", "kx3", "fh"
+        "a2", "3p", "4p", "51t", "fh"
     };
 
-    // Brake/comp indicators that override flash-hider words on hybrid brake-flash-hiders (e.g. Warcomp).
-    private static readonly string[] BrakeOrCompOverrideSubstrings =
-    {
-        "brake", "comp", "warcomp", "dtk", "дтк"
-    };
-
-    // Genuinely adjustable or multi-position gas blocks (prevents crediting fixed low-pro blocks like CMMG/BA/MK12/KAC/AK-12).
+    // Genuine adjustable or multi-position gas blocks (prevents crediting fixed low-pro blocks like CMMG/BA/MK12/KAC/AK-12).
     private static readonly string[] AdjustableGasBlockKeywords =
     {
         "adj", "adjustable", "jpgs", "jp gs", "jp_gs", "jp enterprises", "gas system-5", "gas system-6",
@@ -79,30 +113,41 @@ public static class PartClassificationRules
         "superlative", "riflespeed", "switchblock", "regulator", "регулят"
     };
 
-    // Buffer tubes, AR adapters, and rigid inline/precision stocks.
+    // Buffer tubes, AR adapters, and rigid inline/precision stocks (all template-token safe across locales!).
     private static readonly string[] InlineOrPrecisionStockKeywords =
     {
         "tube", "ar15", "ar-15", "m4", "buffer",
-        "pt-1", "pt_1", "pt-3", "pt_3", "zhukov", "akts", "lpt", "me4",
-        "ab arms", "ab_arms", "lynx arms", "lynx_arms",
-        "pro 700", "pro_700", "t-5000", "t5000", "axmc", "trg", "dvl", "m200",
+        "pt-1", "pt_1", "pt-3", "pt_3", "pt2", "zhukov", "akts", "lpt", "me4",
+        "ab arms", "ab_arms", "abarms", "lynx arms", "lynx_arms", "lynxarms",
+        "pro 700", "pro_700", "aics", "m12b", "t-5000", "t5000", "axmc", "ax_butt", "trg", "dvl", "m200",
         "prs", "archangel", "s.a.s.s", "sass", "m14alcs",
-        "ak_evo", "ak-evo", "ak evo", "uas_ak", "uas-ak", "cqr47", "opfor", "aa47"
+        "ak_evo", "ak-evo", "ak evo", "uas_ak", "uas-ak", "uas_sks", "cqr47", "opfor", "aa47",
+        "stock_417", "stock_mk16", "stock_g36", "stock_mpx", "stock_vector", "stock_aa12", "stock_m60"
     };
 
-    // Thin wire / skeleton / folding strut stocks (only applies when not a rigid precision chassis!).
+    // Thin wire / skeleton / folding strut stocks and flexible pistol stabilizing braces.
+    // Checked BEFORE inline for braces (so AR-15 SBA3 pistol brace is WireOrFolding, not rigid Inline!).
+    private static readonly string[] PistolBraceKeywords =
+    {
+        "brace", "sba3"
+    };
+
     private static readonly string[] WireOrFoldingStockKeywords =
     {
-        "wire", "triangle", "akms", "aks74", "aks-74", "skeleton",
-        "vityaz", "pp-19", "pp_19", "sig tfs", "tfs", "9a-91", "9a91",
-        "sr-2m", "sr2m", "sr-2p", "as val", "as_val", "ks-23m wire", "folding"
+        "wire", "triangle", "akms", "aks74", "aks-74", "skeleton", "framestock", "kocherga",
+        "vityaz", "pp-19", "pp_19", "sig tfs", "tfs", "sig_telescoping", "mpx_mcx_early_type", "thin_folding",
+        "9a-91", "9a91", "sr-2m", "sr2m", "sr-2p", "sr2mp", "as val", "as_val", "stock_val_",
+        "ks23_std_metal", "ks-23m wire", "mp7_hk_", "mp9_bt_", "mp5_hk_a3",
+        "uzi_iwi_type_5", "uzi_iwi_type_6", "uzi_pro_iwi_pro_buttstock", "folding"
     };
 
-    // Precision folding chassis tokens that must NOT be penalized as flimsy wire stocks even when name contains "folding".
+    // Precision/rigid fixed or folding chassis tokens that must NOT be penalized as flimsy wire stocks
+    // even when their name contains "folding" or "skeleton" (e.g. ACE ARFX fixed rifle stock).
     private static readonly string[] RigidPrecisionFoldingKeywords =
     {
         "pro 700", "pro_700", "t-5000", "t5000", "axmc", "trg", "dvl", "m200",
-        "scar", "spear", "mcx", "acr", "masada", "grot", "carmel", "zhukov", "pt-1", "pt_1", "pt-3", "pt_3", "uas"
+        "scar", "mk16", "spear", "acr", "masada", "grot", "carmel", "arfx",
+        "zhukov", "pt-1", "pt_1", "pt-3", "pt_3", "uas", "sa58_ds_arms_para_folding", "vector_kriss_gen_2"
     };
 
     /// <summary>
@@ -121,7 +166,7 @@ public static class PartClassificationRules
 
     /// <summary>
     /// Detects muzzle brakes/comps whose template erroneously carries muzzleModType == silencer
-    /// (e.g. WTT-ContentBackport AS VAL NB MOD.4 JailBrake / muzzle brake, vanilla unused GK-01).
+    /// (e.g. WTT-ContentBackport AS VAL NB MOD.4 JailBrake / muzzle brake, vanilla unused GK-01 `muzzle_tkpd_izhmash_93x64`).
     /// </summary>
     public static bool IsFalseSilencerMuzzleBrake(bool isSilencerClass, bool isSilencerModType, string searchText)
     {
@@ -130,28 +175,50 @@ public static class PartClassificationRules
         string s = searchText.ToLowerInvariant();
         if (s.Contains("silenc") || s.Contains("suppress") || s.Contains("pbs") || s.Contains("глушит"))
             return false;
-        return s.Contains("brake") || s.Contains("comp") || s.Contains("jailbrake") || s.Contains("gk-01") || s.Contains("dtk") || s.Contains("дтк");
+        return s.Contains("brake") || s.Contains("comp") || s.Contains("jailbrake") || s.Contains("jail_break")
+            || s.Contains("gk-01") || s.Contains("гк-01") || s.Contains("tkpd_izhmash")
+            || s.Contains("dtk") || s.Contains("дтк") || s.Contains("компенсат");
     }
 
     /// <summary>
-    /// Returns true if a non-silencer muzzle device is purely a bare thread protector, collar, or adapter.
+    /// Returns true if a non-silencer muzzle device is purely a bare thread protector, mount adapter,
+    /// retaining nut, cosmetic barrel shroud, or smooth shotgun choke (contributes mass only, zero gas redirection).
     /// Keeps active brakes nerfed to -0.5% by ItemPropertyBackport (e.g. SAI JailBrake) alive!
     /// </summary>
     public static bool IsThreadProtectorOrAdapter(string searchText, double recoilPct, bool isBrakeOrComp)
     {
         string s = (searchText ?? string.Empty).ToLowerInvariant();
-        if (s.Contains("thread protector") || s.Contains("thread_protector")
+
+        // Bare adapters / thread caps / sleeves / chokes (language-independent via template `_name` tokens!)
+        if (s.Contains("thread protector") || s.Contains("thread_protector") || s.Contains("_protector_")
             || s.Contains("thread adapter") || s.Contains("thread_adapter")
+            || s.Contains("muzzle_brake_adapter") || s.Contains("brake_adapter")
+            || s.Contains("muzzle_adapter") || s.Contains("dtk_adapter")
             || s.Contains("suppressor adapter") || s.Contains("silencer adapter")
-            || s.Contains("muzzle cap") || s.Contains("thread cap"))
+            || s.Contains("supressor_adapter") || s.Contains("supressor_mount") || s.Contains("suppressor_adapter")
+            || s.Contains("direct_thread") || s.Contains("direct_mount") || s.Contains("piston_adapter")
+            || s.Contains("lug_adapter") || s.Contains("qd_muzzle_base") || s.Contains("bmd_adapter")
+            || s.Contains("salvo_adaper") || s.Contains("salvo_adapter")
+            || s.Contains("muzzle cap") || s.Contains("thread cap") || s.Contains("thread_spacer")
+            || s.Contains("retaining_nut") || s.Contains("hanguard_retainer") || s.Contains("handguard_retainer")
+            || s.Contains("hand_stop")
+            || s.Contains("threaded_gas_lock")
+            || s.Contains("pp-91-01_zmz_std")
+            || s.Contains("saiga12_izhmash_saiga12_std") || s.Contains("vpo_209_366tkm")
+            || s.Contains("vented_barrel_shroud") || s.Contains("barrel_shroud")
+            || s.Contains("choke") || s.Contains("aa12_muzzle_device") || s.Contains("remington_tactical_12")
+            || s.Contains("переходник") || s.Contains("втулка предохранительная"))
         {
+            // Never swallow a real active blast shroud (e.g. SureFire Warden Direct-Thread Blast Regulator!)
+            if (IsBlastDiffuserShroud(s))
+                return false;
             return true;
         }
 
         if (isBrakeOrComp)
             return Math.Abs(recoilPct) < 0.05;
 
-        return Math.Abs(recoilPct) <= 0.5 && !s.Contains("jailbrake");
+        return Math.Abs(recoilPct) <= 0.5 && !s.Contains("jailbrake") && !s.Contains("jail_break");
     }
 
     public static bool IsFlowThroughSuppressor(string searchText)
@@ -168,15 +235,15 @@ public static class PartClassificationRules
     }
 
     /// <summary>
-    /// Detects forward blast-forwarding shrouds / linear diffusers (Lantac BMD, Ferfrans CRD,
-    /// SureFire Warden, linear compensators) while excluding bare mounting adapters (e.g. BMD A3).
+    /// Detects forward blast-forwarding shrouds & closed-sided linear compensators (Lantac BMD, Ferfrans CRD,
+    /// SureFire Warden, PWS CQB, Troy Claymore, Noveske KX3) while excluding bare mounting adapters (e.g. BMD A3).
     /// </summary>
     public static bool IsBlastDiffuserShroud(string searchText)
     {
         if (string.IsNullOrEmpty(searchText))
             return false;
         string s = searchText.ToLowerInvariant();
-        if (s.Contains("adapter"))
+        if (s.Contains("adapter") || s.Contains("adaper"))
             return false;
         for (int i = 0; i < BlastDiffuserKeywords.Length; i++)
         {
@@ -187,35 +254,29 @@ public static class PartClassificationRules
     }
 
     /// <summary>
-    /// Classifies any non-silencer active muzzle device into BlastDiffuser, MuzzleBrake, Compensator, or FlashHider.
+    /// Classifies any non-silencer active muzzle device into BlastDiffuser, FlashHider, Compensator, or MuzzleBrake.
+    /// Order guarantees real-world forward diffusers, flash hiders, and hybrid compensators are never
+    /// overridden by BSG's loose `"muzzle brake-compensator"` display strings or `EMuzzleType.brake` defaults.
     /// </summary>
     public static MuzzleType ClassifyNonSilencerMuzzle(string muzzleModTypeName, double recoilPct, string searchText)
     {
         string s = (searchText ?? string.Empty).ToLowerInvariant();
 
-        // 0. Forward blast-forwarding shrouds / linear diffusers (checked before brake brand keywords like "lantac"!)
+        // 0. Forward blast-forwarding shrouds & closed-sided linear compensators (checked before brake keywords!)
         if (IsBlastDiffuserShroud(s))
             return MuzzleType.BlastDiffuser;
 
-        // 1. Explicit multi-chamber muzzle brake overrides (e.g. GK-02, JP Tactical, SAI JailBrake, MK23 brakes)
-        for (int i = 0; i < ExplicitBrakeKeywords.Length; i++)
+        // 1. Explicit flash-hider / top-port hybrid compensators (e.g. WarComp, Griffin Hammer Comp, Carlson Tac Comp)
+        for (int i = 0; i < ExplicitCompensatorKeywords.Length; i++)
         {
-            if (s.Contains(ExplicitBrakeKeywords[i]))
-                return MuzzleType.MuzzleBrake;
+            if (s.Contains(ExplicitCompensatorKeywords[i]))
+                return MuzzleType.Compensator;
         }
 
-        // 2. Pure flash hider detection (EFT EMuzzleType has no flashHider enum!)
-        bool hasBrakeOrCompWord = false;
-        for (int i = 0; i < BrakeOrCompOverrideSubstrings.Length; i++)
-        {
-            if (s.Contains(BrakeOrCompOverrideSubstrings[i]))
-            {
-                hasBrakeOrCompWord = true;
-                break;
-            }
-        }
-
-        if (!hasBrakeOrCompWord)
+        // 2. Pure flash hiders & conical boosters (checked BEFORE generic brake fallback so Vortex Flash Eliminator,
+        //    KAC QDC Flash Suppressor, AKS-74U/AK-102/104/105 boosters, SVDS/RPK-16/PKM flash hiders stay FlashHider!)
+        bool isExplicitBrake = IsExplicitMultiChamberBrake(s);
+        if (!isExplicitBrake)
         {
             for (int i = 0; i < FlashHiderSubstrings.Length; i++)
             {
@@ -229,7 +290,19 @@ public static class PartClassificationRules
             }
         }
 
-        // 3. Fall back to EFT's EMuzzleType
+        // 3. Explicit multi-chamber muzzle brake overrides (e.g. GK-02, JP Tactical, SAI JailBrake, SVT-40, Keymount)
+        if (isExplicitBrake)
+            return MuzzleType.MuzzleBrake;
+
+        // 4. Standalone "muzzle brake" (excluding hyphenated "muzzle brake-compensator" so mmt=conpensator
+        //    slant/top-port comps like AKM/VPO-136/M1A SOCOM stay Compensator!)
+        if ((s.Contains("muzzle brake") && !s.Contains("muzzle brake-compensator"))
+            || (s.Contains("дульный тормоз") && !s.Contains("тормоз-компенсатор")))
+        {
+            return MuzzleType.MuzzleBrake;
+        }
+
+        // 5. Fall back to EFT's EMuzzleType
         if (string.Equals(muzzleModTypeName, "brake", StringComparison.OrdinalIgnoreCase))
             return MuzzleType.MuzzleBrake;
         if (string.Equals(muzzleModTypeName, "conpensator", StringComparison.OrdinalIgnoreCase))
@@ -238,12 +311,22 @@ public static class PartClassificationRules
         return recoilPct <= -7.5 ? MuzzleType.Compensator : MuzzleType.FlashHider;
     }
 
+    private static bool IsExplicitMultiChamberBrake(string s)
+    {
+        for (int i = 0; i < ExplicitBrakeKeywords.Length; i++)
+        {
+            if (s.Contains(ExplicitBrakeKeywords[i]))
+                return true;
+        }
+        return false;
+    }
+
     public static bool IsPortedCompensatedBarrel(bool isIntegralSilencer, bool hasChildSlots, double recoilPct, string searchText)
     {
         if (isIntegralSilencer || hasChildSlots || recoilPct > -0.5)
             return false;
         string s = (searchText ?? string.Empty).ToLowerInvariant();
-        return s.Contains("comp") || s.Contains("port");
+        return s.Contains("comp") || s.Contains("port") || s.Contains("glock_18c");
     }
 
     /// <summary>
@@ -363,20 +446,39 @@ public static class PartClassificationRules
     /// <summary>
     /// Rejects non-buttstock items (pistol grips, receiver end caps, cheek rests, recoil pads, sling adapters,
     /// sawed-off stocks, ammo pouches) even if a mod author set HasShoulderContact = true.
+    /// Carefully preserves genuine integrated pistol-grip buttstocks (Hera Arms CQR / CQR47, Benelli M3 Urbino)!
     /// </summary>
     public static bool IsNonButtstockAccessoryOrGrip(string searchText)
     {
         if (string.IsNullOrEmpty(searchText))
             return false;
         string s = searchText.ToLowerInvariant();
-        return s.Contains("sling_adapter") || s.Contains("sling adapter")
+        if (s.Contains("sling_adapter") || s.Contains("sling adapter")
             || s.Contains("sawn_off") || s.Contains("sawed-off") || s.Contains("sawed_off")
             || s.Contains("_cheek") || s.Contains("cheek rest") || s.Contains("cheek_rest")
             || s.Contains("butt_pad") || s.Contains("buttpad") || s.Contains("butt pad")
             || s.Contains("recoil pad") || s.Contains("recoil_pad")
-            || s.Contains("pistol grip") || s.Contains("pistol_grip")
-            || s.Contains("end cap") || s.Contains("end_cap") || s.Contains("endcap")
-            || s.Contains("ammo holder") || s.Contains("pouch");
+            || s.Contains("butt_extension")
+            || s.Contains("end cap") || s.Contains("end_cap") || s.Contains("endcap") || s.Contains("backplate")
+            || s.Contains("raptor_grip")
+            || s.Contains("ammo holder") || s.Contains("pouch"))
+        {
+            return true;
+        }
+
+        // Bare pistol grips parented under Stock (e.g. AXMC pistol grip, MP-133/153 plastic grip, Auto-5 wooden grip),
+        // excluding genuine combined pistol-grip buttstocks (Hera Arms CQR/CQR47, Benelli M3 Urbino synthetic stock)!
+        if (s.Contains("pistol grip") || s.Contains("pistol_grip") || s.Contains("pistolgrip") || s.Contains("mr133_pistol"))
+        {
+            if (s.Contains("hera_arms_cqr") || s.Contains("cqr47") || s.Contains("synthetic_stock")
+                || s.Contains("urbino") || s.Contains("buttstock") || s.Contains("thumbhole"))
+            {
+                return false;
+            }
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -391,15 +493,21 @@ public static class PartClassificationRules
         if (s.Contains("p90") || s.Contains("ps90"))
             return false;
 
-        if (s.Contains("chassis") || s.Contains("buffer tube") || s.Contains("buffer_tube")
+        if (s.Contains("chassis") || s.Contains("chasiss") || s.Contains("uas_sks") || s.Contains("sks_railed") || s.Contains("ov_sv98") || s.Contains("m14alcs") || s.Contains("mod_x_gen")
+            || s.Contains("buffer tube") || s.Contains("buffer_tube") || s.Contains("stock_tube")
+            || s.Contains("mil_spec_tube") || s.Contains("com_spec_std") || s.Contains("low_profile_tube")
+            || s.Contains("receiver_extension") || s.Contains("caa_akts")
             || s.Contains("stock adapter") || s.Contains("stock_adapter") || s.Contains("tube adapter")
-            || s.Contains("aluminium body") || s.Contains("aluminum body")
-            || s.Contains("knuckle") || s.Contains("hinge") || s.Contains("pt lock"))
+            || s.Contains("sfs_adapter") || s.Contains("m4_akms") || s.Contains("1913_adapter")
+            || s.Contains("ris_adapter") || s.Contains("non_folding_adapter") || s.Contains("rail_adapter")
+            || s.Contains("side_folder") || s.Contains("lynxarms")
+            || s.Contains("aluminium body") || s.Contains("aluminum body") || s.Contains("t5000_se_chassis")
+            || s.Contains("knuckle") || s.Contains("hinge") || s.Contains("pt lock") || s.Contains("_lock"))
         {
             return true;
         }
 
-        // Catch remaining low-recoil adapters/tubes/partial folding hinges (e.g. bare SCAR cheekpiece -4%)
+        // Catch remaining low-recoil adapters/tubes/partial folding hinges (e.g. bare SCAR folding stock -4%)
         return recoilPct > -10.0;
     }
 
@@ -424,6 +532,16 @@ public static class PartClassificationRules
             return;
 
         string s = searchText.ToLowerInvariant();
+
+        // Flexible pistol stabilizing braces (SBA3, MPX Brace, UZI PRO Brace) stay WireOrFolding even on AR/MPX tubes
+        for (int i = 0; i < PistolBraceKeywords.Length; i++)
+        {
+            if (s.Contains(PistolBraceKeywords[i]))
+            {
+                isWireOrFolding = true;
+                return;
+            }
+        }
 
         for (int i = 0; i < InlineOrPrecisionStockKeywords.Length; i++)
         {
@@ -455,6 +573,38 @@ public static class PartClassificationRules
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Resolves the active shoulder-support <see cref="StockType"/> for a stocked weapon from its
+    /// archetype default and installed stock subtree pieces.
+    /// The actual shoulder-contacting buttstock dictates rigidity first so flexible pistol braces
+    /// (SBA3 on an AR buffer tube) and thin wire/retractable stocks (MP7/MP9/MP5A3, SIG TFS/TSFS/CTS/PSB,
+    /// AK-100 triangle) stay <see cref="StockType.WireOrFolding"/> even on inline receivers, while
+    /// solid wood/polymer buttstocks (UZI Type 3/7, AK-74M solid on Vityaz) upgrade wire-default platforms.
+    /// </summary>
+    public static StockType ResolveEffectiveStockType(
+        StockType archetypeDefault,
+        bool isPistol,
+        double stockWeightKg,
+        bool realButtIsInline,
+        bool realButtIsWire,
+        bool realButtIsStandard,
+        bool hasInlineAdapterOrTube)
+    {
+        if (isPistol)
+            return stockWeightKg >= 0.70 ? StockType.Inline : StockType.WireOrFolding;
+
+        if (realButtIsWire)
+            return StockType.WireOrFolding;
+
+        if (realButtIsInline || hasInlineAdapterOrTube)
+            return StockType.Inline;
+
+        if (realButtIsStandard && (archetypeDefault == StockType.WireOrFolding || archetypeDefault == StockType.FoldedOrNone))
+            return StockType.DropComb;
+
+        return archetypeDefault == StockType.FoldedOrNone ? StockType.Inline : archetypeDefault;
     }
 
     public static bool IsCarryHandleNotForegrip(string searchText)

@@ -1198,10 +1198,27 @@ internal static class WeaponInspectorUi
             bool isBrakeOrComp = falseSilBrake || mmt.muzzleModType == EMuzzleType.brake || mmt.muzzleModType == EMuzzleType.conpensator;
             if (PartClassificationRules.IsThreadProtectorOrAdapter(search, vanillaRec, isBrakeOrComp))
             {
-                chipValue = "Adapter/Cap";
-                tooltip = BuildModTooltip(itemName, "Thread Protector / Mount Adapter",
-                    $"Bare mounting adapter or thread cap ({weightGrams} g). Does not redirect propellant gas on its own.",
-                    vanillaRec, usedAsTier: false);
+                if (search.Contains("choke") || search.Contains("aa12_muzzle_device") || search.Contains("remington_tactical_12"))
+                {
+                    chipValue = "Shotgun Choke";
+                    tooltip = BuildModTooltip(itemName, "Shotgun Choke (Weight Only)",
+                        $"Constricts shot pattern ({weightGrams} g). Contributes muzzle mass only in PAR and does not redirect propellant gas like a muzzle brake.",
+                        vanillaRec, usedAsTier: false);
+                }
+                else if (search.Contains("barrel_shroud"))
+                {
+                    chipValue = "Barrel Shroud";
+                    tooltip = BuildModTooltip(itemName, "Vented Barrel Shroud (Weight Only)",
+                        $"Protective barrel sleeve ({weightGrams} g). Contributes front-end weight only in PAR and does not redirect muzzle gas.",
+                        vanillaRec, usedAsTier: false);
+                }
+                else
+                {
+                    chipValue = "Adapter/Cap";
+                    tooltip = BuildModTooltip(itemName, "Thread Protector / Mount Adapter",
+                        $"Bare mounting adapter or thread cap ({weightGrams} g). Does not redirect propellant gas on its own.",
+                        vanillaRec, usedAsTier: false);
+                }
                 return true;
             }
 
@@ -1295,18 +1312,22 @@ internal static class WeaponInspectorUi
             }
 
             PartClassificationRules.ClassifyStockStyle(search, out bool isInline, out bool isWire);
-            if (isInline)
+            if (isWire)
+            {
+                bool isBrace = search.Contains("brace") || search.Contains("sba3");
+                chipValue = isBrace ? "Pistol Brace" : "Wire/Fold Stock";
+                tooltip = BuildModTooltip(itemName,
+                    isBrace ? "Pistol Stabilizing Brace (Flexing)" : "Lightweight Folding / Wire Stock",
+                    isBrace
+                        ? $"Flexible stabilizing brace ({weightGrams} g) provides far better control than no-stock firing, but flexes more under recoil than a rigid rifle buttstock."
+                        : $"Lighter folding or sliding-rod frame ({weightGrams} g) provides real shoulder support over no-stock, but flexes more than a full rigid stock.",
+                    vanillaRec, usedAsTier: true);
+            }
+            else if (isInline)
             {
                 chipValue = "Inline Stock";
                 tooltip = BuildModTooltip(itemName, "Inline / Rigid Buttstock",
                     $"Aligns straight behind the barrel bore for the lowest vertical flip leverage and firm shoulder lock ({weightGrams} g).",
-                    vanillaRec, usedAsTier: true);
-            }
-            else if (isWire)
-            {
-                chipValue = "Wire/Fold Stock";
-                tooltip = BuildModTooltip(itemName, "Lightweight Folding / Wire Stock",
-                    $"Lighter folding frame ({weightGrams} g) provides real shoulder support over no-stock, but flexes more than a full rigid stock.",
                     vanillaRec, usedAsTier: true);
             }
             else

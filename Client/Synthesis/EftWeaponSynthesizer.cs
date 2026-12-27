@@ -411,8 +411,10 @@ internal static class EftWeaponSynthesizer
         double stockWeight = 0.0;
         double stockRecoilSum = 0.0;
         bool hasRealButtstock = false;
-        bool hasBufferTubeAdapter = false;
-        bool hasWireOrFoldingStock = false;
+        bool realButtIsInline = false;
+        bool realButtIsWire = false;
+        bool realButtIsStandard = false;
+        bool hasInlineAdapterOrTube = false;
         List<Mod> stockSubtreeMods = new List<Mod>(4);
 
         foreach (Mod m in allMods)
@@ -442,18 +444,29 @@ internal static class EftWeaponSynthesizer
             if (isThumbholeGripStock)
             {
                 hasRealButtstock = true;
+                realButtIsStandard = true;
             }
             else if (m is Stock st)
             {
-                if (IsRealShoulderButtstock(st))
+                bool isRealButt = IsRealShoulderButtstock(st);
+                if (isRealButt)
                     hasRealButtstock = true;
 
                 string sname = GetCanonicalSearchText(st.Template);
                 PartClassificationRules.ClassifyStockStyle(sname, out bool isInlineStyle, out bool isWireStyle);
-                if (isInlineStyle)
-                    hasBufferTubeAdapter = true;
-                if (isWireStyle)
-                    hasWireOrFoldingStock = true;
+                if (isRealButt)
+                {
+                    if (isWireStyle)
+                        realButtIsWire = true;
+                    else if (isInlineStyle)
+                        realButtIsInline = true;
+                    else
+                        realButtIsStandard = true;
+                }
+                else if (isInlineStyle)
+                {
+                    hasInlineAdapterOrTube = true;
+                }
             }
         }
 
@@ -501,27 +514,29 @@ internal static class EftWeaponSynthesizer
         {
             mods.StockWeightKg = stockWeight > 0.0 ? stockWeight : 0.45;
             mods.StockRecoilPct = SafeMath.Clamp(stockRecoilSum, -50.0, 0.0);
+            mods.StockType = PartClassificationRules.ResolveEffectiveStockType(
+                arch.DefaultStockType,
+                arch.IsPistol,
+                stockWeight,
+                realButtIsInline,
+                realButtIsWire,
+                realButtIsStandard,
+                hasInlineAdapterOrTube);
+
             if (arch.IsPistol)
             {
-                // Lightweight clip-on pistol stocks (GLR-17, APB wire stock) flex more than a rifle receiver;
-                // heavy full carbine conversion chassis (>0.70 kg) get full Inline rigidity.
-                bool heavyChassis = stockWeight >= 0.70;
-                mods.StockType = heavyChassis ? StockType.Inline : StockType.WireOrFolding;
-                stockLabel = heavyChassis ? "Inline (Pistol Chassis)" : "Wire/Clip (Pistol Stock)";
+                stockLabel = mods.StockType == StockType.Inline ? "Inline (Pistol Chassis)" : "Wire/Clip (Pistol Stock)";
             }
-            else if (hasBufferTubeAdapter)
+            else if (mods.StockType == StockType.WireOrFolding)
             {
-                mods.StockType = StockType.Inline;
-                stockLabel = "Inline (AR/Tube)";
-            }
-            else if (hasWireOrFoldingStock && arch.DefaultStockType != StockType.Inline)
-            {
-                mods.StockType = StockType.WireOrFolding;
                 stockLabel = "Wire/Folder";
+            }
+            else if (mods.StockType == StockType.Inline && (realButtIsInline || hasInlineAdapterOrTube))
+            {
+                stockLabel = "Inline (AR/Tube)";
             }
             else
             {
-                mods.StockType = arch.DefaultStockType == StockType.FoldedOrNone ? StockType.Inline : arch.DefaultStockType;
                 stockLabel = mods.StockType.ToString();
             }
         }

@@ -210,8 +210,9 @@ internal static class Program
         if (args.Length >= 2 && string.Equals(args[0], "--audit-db", StringComparison.OrdinalIgnoreCase))
         {
             string itemsPath = args[1];
-            string? enPath = args.Length >= 3 ? args[2] : null;
-            return RunDbAudit(itemsPath, enPath);
+            bool verbose = Array.Exists(args, a => string.Equals(a, "--verbose", StringComparison.OrdinalIgnoreCase));
+            string? enPath = args.Length >= 3 && !args[2].StartsWith("--", StringComparison.Ordinal) ? args[2] : null;
+            return RunDbAudit(itemsPath, enPath, verbose);
         }
 
         Console.WriteLine("=== PhysicallyAccurateRecoil.Core Verification Suite ===");
@@ -793,20 +794,43 @@ internal static class Program
 
         // 2. Decoupled PartClassificationRules checks
         Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -5.0, "muzzle_ar15_colt_usgi_a2_556x45 USGI A2 5.56x45 flash hider") == MuzzleType.FlashHider, "USGI A2 must classify as FlashHider");
-        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("muzzleCombo", -10.0, "muzzle_12g_red_heat_gk02 GK-02 12ga muzzle brake") == MuzzleType.MuzzleBrake, "GK-02 must classify as MuzzleBrake");
-        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -11.0, "muzzle_ar15_jp_enterprises_tactical_compensator JP Tactical") == MuzzleType.MuzzleBrake, "JP Tactical must classify as MuzzleBrake");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -6.0, "muzzle_aks74u_izhmash_std_545x39 AKS-74U 5.45x39 muzzle brake") == MuzzleType.FlashHider, "AKS-74U conical booster must classify as FlashHider");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -6.0, "muzzle_ak74_izhmash_ak105_std_545x39 AK-105 5.45x39 muzzle brake-compensator") == MuzzleType.FlashHider, "AK-105 conical booster must classify as FlashHider");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -7.0, "muzzle_ak74_izhmash_ak74m_std_545x39 AK-74M 5.45x39 muzzle brake-compensator") == MuzzleType.MuzzleBrake, "AK-74M 2-chamber brake must stay MuzzleBrake");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -5.0, "muzzle_svd_izhmash_svd_s_std_762x54 SVDS 7.62x54R muzzle brake-compensator") == MuzzleType.FlashHider, "SVDS slotted flash hider must classify as FlashHider");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -6.0, "muzzle_rpk16_izhmash_rpk16_std_545x39 RPK-16 5.45x39 muzzle brake-compensator") == MuzzleType.FlashHider, "RPK-16 slotted flash hider must classify as FlashHider");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -2.0, "muzzle_pk_zid_pkm_std_762x54r PKM 7.62x54R muzzle brake") == MuzzleType.FlashHider, "PKM slotted flash hider must classify as FlashHider");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -4.0, "muzzle_m14_smith_enterprise_vortex_dc_flash_eliminator_762x51 M14 Smith Enterprise Vortex 7.62x51 muzzle brake") == MuzzleType.FlashHider, "Smith Vortex flash eliminator must classify as FlashHider");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -6.0, "muzzle_ar15_kac_qd_compensator_556x45 AR-15 KAC QDC 5.56x45 Flash Suppressor Kit") == MuzzleType.FlashHider, "KAC QDC 5.56 Flash Suppressor must classify as FlashHider");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -6.0, "muzzle_ar10_kac_qdc_flash_supressor_kit_762x51 AR-10 KAC QDC 7.62x51 Flash Suppressor Kit") == MuzzleType.FlashHider, "KAC QDC 7.62 Flash Suppressor must classify as FlashHider");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -5.0, "muzzle_ak_izhmash_akm_std_762x39 AKM 7.62x39 muzzle brake-compensator") == MuzzleType.Compensator, "AKM 20g slant nut must classify as Compensator");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -5.0, "muzzle_ar15_surefire_warcomp_556_556x45 AR-15 SureFire WarComp 5.56x45 flash hider") == MuzzleType.Compensator, "SureFire WarComp must classify as Compensator");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -7.0, "muzzle_svt40_toz_std_762x54r Дульный тормоз 7.62x54R для СВТ-40") == MuzzleType.MuzzleBrake, "SVT-40 side-port brake must classify as MuzzleBrake in RU too");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("muzzleCombo", -10.0, "muzzle_12g_red_heat_gk-02_12g GK-02 12ga muzzle brake") == MuzzleType.MuzzleBrake, "GK-02 must classify as MuzzleBrake");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -11.0, "muzzle_m14_jp_enterprises_tactical_compensator_762x51 JP Tactical") == MuzzleType.MuzzleBrake, "JP Tactical must classify as MuzzleBrake");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -11.0, "muzzle_ak74_pws_cqb74_545x39 AK-74 PWS CQB 74 5.45x39 muzzle brake") == MuzzleType.BlastDiffuser, "PWS CQB 74 linear comp must classify as BlastDiffuser");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -6.0, "muzzle_ar15_troy_claymore_muzzle_brake_556_556x45 AR-15 TROY Claymore 5.56x45 muzzle brake") == MuzzleType.BlastDiffuser, "Troy Claymore linear comp must classify as BlastDiffuser");
+        Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -11.0, "muzzle_mp5_hk_noveske_style_3_lug_9x19 HK MP5 Noveske-style 9x19 muzzle brake-compensator") == MuzzleType.BlastDiffuser, "MP5 Noveske Flaming Pig must classify as BlastDiffuser");
         Assert(PartClassificationRules.IsBlastDiffuserShroud("muzzle_base_lantac_blast_mitigation_device_762x51 Lantac BMD 7.62x51 Blast Mitigation Device"), "Lantac BMD must be BlastDiffuser");
         Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -6.0, "muzzle_base_lantac_blast_mitigation_device_762x51 Lantac BMD 7.62x51 Blast Mitigation Device") == MuzzleType.BlastDiffuser, "Lantac BMD must classify as BlastDiffuser (not MuzzleBrake!)");
         Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("brake", -11.0, "muzzle_ar10_lantac_dgn762b_muzzle_brake_762x51 Lantac Dragon DGN762B") == MuzzleType.MuzzleBrake, "Lantac DGN762B open brake must stay MuzzleBrake");
         Assert(!PartClassificationRules.IsBlastDiffuserShroud("muzzle_ar10_lantac_bmd_adapter_a3_762x51 Lantac BMD Blast Mitigation Device A3 direct thread adapter"), "Lantac BMD A3 adapter must NOT be BlastDiffuser");
         Assert(PartClassificationRules.IsThreadProtectorOrAdapter("muzzle_ar10_lantac_bmd_adapter_a3_762x51 Lantac BMD Blast Mitigation Device A3 direct thread adapter", -1.0, isBrakeOrComp: false), "Lantac BMD A3 must be Adapter");
+        Assert(PartClassificationRules.IsThreadProtectorOrAdapter("muzzle_12g_silencerco_salvo_adaper_12g Чок-адаптер Salvo 12", -1.0, isBrakeOrComp: true), "Salvo 12 misspelled adaper must be Adapter");
+        Assert(PartClassificationRules.IsThreadProtectorOrAdapter("muzzle_mosin_tiger_rock_muzzle_brake_adapter_multi", -1.0, isBrakeOrComp: true), "Tiger Rock brake adapter must be Adapter");
+        Assert(PartClassificationRules.IsThreadProtectorOrAdapter("muzzle_uzi_iwi_short_vented_barrel_shroud_9x19 UZI vented barrel shroud", -2.0, isBrakeOrComp: true), "UZI vented barrel shroud must be weight-only sleeve, not MuzzleBrake");
+        Assert(PartClassificationRules.IsThreadProtectorOrAdapter("muzzle_12g_mps_aa12_muzzle_device_12g AA-12 12ga choke", -2.0, isBrakeOrComp: true), "AA-12 choke must NOT be MuzzleBrake");
+        Assert(PartClassificationRules.IsThreadProtectorOrAdapter("muzzle_pp-91-01_zmz_std_9x18pm Насадка на ствол для ПП-91-01", -7.0, isBrakeOrComp: false), "Kedr-B suppressor adapter must be Adapter in RU too");
         Assert(PartClassificationRules.IsBlastDiffuserShroud("muzzle_ferfrans_ferfrans_crd_556x45 Ferfrans CRD 5.56x45 Concussion Reduction Device"), "Ferfrans CRD must be BlastDiffuser");
         Assert(PartClassificationRules.IsBlastDiffuserShroud("muzzle_ar10_surefire_warden_direct_thread_blast_regulator_762x51 AR-10 SureFire Warden 7.62x51 blast regulator"), "SureFire Warden Direct-Thread must be BlastDiffuser");
+        Assert(!PartClassificationRules.IsThreadProtectorOrAdapter("muzzle_ar10_surefire_warden_direct_thread_blast_regulator_762x51 AR-10 SureFire Warden", -6.0, isBrakeOrComp: true), "SureFire Warden Direct-Thread must NOT be swallowed as bare adapter");
         Assert(!PartClassificationRules.IsBlastDiffuserShroud("UZI vented barrel shroud"), "UZI vented barrel shroud must NOT be BlastDiffuser");
-        Assert(!PartClassificationRules.IsThreadProtectorOrAdapter("muzzle_ar15_sai_jail_brake SAI JailBrake", -0.5, isBrakeOrComp: false), "SAI JailBrake (-0.5% under IPB) must stay active");
+        Assert(!PartClassificationRules.IsThreadProtectorOrAdapter("muzzle_ar15_sai_jail_break_556x45 SAI JailBrake", -0.5, isBrakeOrComp: false), "SAI JailBrake (-0.5% under IPB) must stay active");
         Assert(PartClassificationRules.IsFalseSilencerMuzzleBrake(isSilencerClass: false, isSilencerModType: true, "as val nb mod.4 jailbrake muzzle brake"), "AS VAL MOD.4 brake tagged silencer must not be Silencer");
+        Assert(PartClassificationRules.IsFalseSilencerMuzzleBrake(isSilencerClass: false, isSilencerModType: true, "muzzle_tkpd_izhmash_93x64 Компенсатор ГК-01 12к"), "GK-01 must not be Silencer in RU locale");
         Assert(PartClassificationRules.IsSilencerParentedBarrel("colt ro991 9x19 13.8 inch barrel"), "Colt RO991 13.8\" barrel parented as Silencer must be caught");
         Assert(PartClassificationRules.IsFlowThroughSuppressor("silencer_sig_slx68-mg-qd SLX68"), "SLX68 must be FlowThrough");
+        Assert(PartClassificationRules.IsFlowThroughSuppressor("silencer_hex_hexagon_wafflemaker_suppressor_545x39 Wafflemaker"), "Hexagon Wafflemaker must be FlowThrough");
         Assert(!PartClassificationRules.IsFlowThroughSuppressor("silencer_sig_srd762ti SRD762Ti"), "SRD762Ti must NOT be FlowThrough");
         Assert(!PartClassificationRules.IsFlowThroughSuppressor("silencer_bt_rotex2 Rotex 2"), "Rotex 2 must NOT be FlowThrough");
         Assert(PartClassificationRules.IsPortedCompensatedBarrel(false, false, -6.0, "barrel_glock_18c_std G18C comp Glock 18C compensated barrel"), "Glock 18C comp barrel (vanilla -6%) must be detected");
@@ -827,6 +851,10 @@ internal static class Program
         Assert(PartClassificationRules.RequiresPopulatedChildButtstockSlot("M14 TROY S.A.S.S. Chassis stock", -13.0), "IPB-buffed M14 SASS chassis (-13%) must require child buttstock");
         Assert(!PartClassificationRules.RequiresPopulatedChildButtstockSlot("AK-74 polymer stock", -22.0), "AK-74 polymer stock must NOT require optional buttpad");
         Assert(PartClassificationRules.IsNonButtstockAccessoryOrGrip("Browning Auto-5 wooden pistol grip"), "Auto-5 pistol grip must be rejected as buttstock");
+        Assert(PartClassificationRules.IsNonButtstockAccessoryOrGrip("pistolgrip_ax_accuracy_international_ax_pistol_grip_pb Пистолетная рукоятка AXMC"), "AXMC pistolgrip must be rejected in RU too");
+        Assert(!PartClassificationRules.IsNonButtstockAccessoryOrGrip("stock_ar15_hera_arms_cqr AR-15 Hera Arms CQR pistol grip/buttstock"), "Hera Arms CQR combined buttstock must NOT be rejected");
+        Assert(!PartClassificationRules.IsNonButtstockAccessoryOrGrip("stock_ak_hera_arms_cqr47 AKM/AK-74 Hera Arms CQR47 pistol grip/buttstock"), "Hera Arms CQR47 combined buttstock must NOT be rejected");
+        Assert(!PartClassificationRules.IsNonButtstockAccessoryOrGrip("stock_m3_benelli_pistol_grip_synthetic_stock Benelli M3 Mesa Tactical Urbino stock"), "Benelli M3 Urbino synthetic stock must NOT be rejected");
         Assert(PartClassificationRules.IsNonButtstockAccessoryOrGrip("HK XM8 polymer end cap"), "XM8 end cap must be rejected as buttstock");
         Assert(PartClassificationRules.IsPistolGripThumbholeStock(true, "Valmet M78 DMR wooden stock", false), "Valmet M78 PistolGrip stock must be recognized");
         Assert(PartClassificationRules.IsCarryHandleNotForegrip("CheyTac M200 Intervention carry handle"), "M200 carry handle must not be treated as Foregrip");
@@ -837,8 +865,46 @@ internal static class Program
         Assert(PartClassificationRules.IsGenuineAdjustableGasBlock(0.120, false, "gas_block_svd_izhmash_svd_s_std СВДС газ"), "SVDS gas block (template svd_s / Russian locale) must be Adjustable");
         PartClassificationRules.ClassifyStockStyle("stock_t5000_orsis_t5000_se_folding_stock_std", out bool t5000Inline, out bool t5000Wire);
         Assert(t5000Inline && !t5000Wire, "T-5000M precision folding stock must be Inline, NOT Wire");
+        PartClassificationRules.ClassifyStockStyle("stock_ar15_double_star_ace_arfx_skeleton_stock", out bool arfxInline, out bool arfxWire);
+        Assert(arfxInline && !arfxWire, "ACE ARFX fixed rifle stock must be Inline, NOT Wire");
+        PartClassificationRules.ClassifyStockStyle("stock_m700_ai_at_aics_chasiss", out bool aicsInline, out bool aicsWire);
+        Assert(aicsInline && !aicsWire, "M700 AI AT AICS precision chassis must be Inline");
+        PartClassificationRules.ClassifyStockStyle("stock_cnc_cnc_guns_m12b", out bool m12bInline, out bool m12bWire);
+        Assert(m12bInline && !m12bWire, "OV-SV98 M12B precision rear stock must be Inline");
+        PartClassificationRules.ClassifyStockStyle("stock_ar15_sb_tactical_sba3 AR-15 SB Tactical SBA3 brace", out bool sbaInline, out bool sbaWire);
+        Assert(!sbaInline && sbaWire, "SB Tactical SBA3 pistol brace must be Wire/Flex, NOT rigid Inline");
+        PartClassificationRules.ClassifyStockStyle("stock_all_sig_telescoping_stock", out bool tfsInline, out bool tfsWire);
+        Assert(!tfsInline && tfsWire, "SIG TFS must classify as WireOrFolding from raw _name alone");
+        PartClassificationRules.ClassifyStockStyle("stock_all_sig_mpx_mcx_early_type", out bool ctsInline, out bool ctsWire);
+        Assert(!ctsInline && ctsWire, "SIG CTS early collapsible rod stock must classify as WireOrFolding");
+        PartClassificationRules.ClassifyStockStyle("stock_mp5_hk_a3_std", out bool mp5a3Inline, out bool mp5a3Wire);
+        Assert(!mp5a3Inline && mp5a3Wire, "HK MP5 A3 collapsible rail stock must classify as WireOrFolding");
+        PartClassificationRules.ClassifyStockStyle("stock_mp5_hk_a2_std", out bool mp5a2Inline, out bool mp5a2Wire);
+        Assert(!mp5a2Inline && !mp5a2Wire, "HK MP5 A2 fixed solid stock must NOT classify as WireOrFolding");
+        PartClassificationRules.ClassifyStockStyle("stock_uzi_iwi_type_5", out bool uzi5Inline, out bool uzi5Wire);
+        Assert(!uzi5Inline && uzi5Wire, "UZI Type 5 metal folding stock must classify as WireOrFolding");
+        PartClassificationRules.ClassifyStockStyle("stock_uzi_iwi_type_6", out bool uzi6Inline, out bool uzi6Wire);
+        Assert(!uzi6Inline && uzi6Wire, "UZI Type 6 wire stock must classify as WireOrFolding");
+        PartClassificationRules.ClassifyStockStyle("stock_uzi_iwi_type_3", out bool uzi3Inline, out bool uzi3Wire);
+        Assert(!uzi3Inline && !uzi3Wire, "UZI Type 3 solid wooden stock must stay solid buttstock");
+        PartClassificationRules.ClassifyStockStyle("stock_uzi_pro_iwi_pro_buttstock", out bool uziProInline, out bool uziProWire);
+        Assert(!uziProInline && uziProWire, "UZI PRO SBR folding stock must classify as WireOrFolding");
 
-        Console.WriteLine($"[PASS] Catalog & PartClassificationRules: Whisper={rWhisp.SanitizedProjectileGrams:F2}g, SS198LF={rSs198.SanitizedProjectileGrams:F2}g, .45Match={rAcpBug.SanitizedProjectileGrams:F1}g, all 9 WTT calibers & 20 part rules verified");
+        // ResolveEffectiveStockType precedence checks
+        Assert(PartClassificationRules.ResolveEffectiveStockType(StockType.Inline, false, 0.35, false, true, false, true) == StockType.WireOrFolding,
+            "SBA3 pistol brace on AR buffer tube must resolve to WireOrFolding, not Inline");
+        Assert(PartClassificationRules.ResolveEffectiveStockType(StockType.Inline, false, 0.30, false, true, false, false) == StockType.WireOrFolding,
+            "MP7/MP9/MP5A3/SIG-CTS/AK-100 wire stock on inline receiver must resolve to WireOrFolding");
+        Assert(PartClassificationRules.ResolveEffectiveStockType(StockType.WireOrFolding, false, 0.55, false, false, true, false) == StockType.DropComb,
+            "Solid wooden/polymer stock (UZI Type 3/7, AK-74M on Vityaz) must upgrade WireOrFolding default to DropComb");
+        Assert(PartClassificationRules.ResolveEffectiveStockType(StockType.Inline, false, 0.45, false, false, true, false) == StockType.Inline,
+            "MP5A2 / AK-74M solid polymer stock on Inline receiver stays Inline");
+        Assert(PartClassificationRules.ResolveEffectiveStockType(StockType.WireOrFolding, false, 0.35, false, false, false, false) == StockType.WireOrFolding,
+            "Integral wire stock (Kedr) keeps WireOrFolding default");
+        Assert(PartClassificationRules.ResolveEffectiveStockType(StockType.FoldedOrNone, true, 0.32, false, false, true, false) == StockType.WireOrFolding,
+            "Lightweight pistol stock (GLR-17) resolves to WireOrFolding");
+
+        Console.WriteLine($"[PASS] Catalog & PartClassificationRules: Whisper={rWhisp.SanitizedProjectileGrams:F2}g, SS198LF={rSs198.SanitizedProjectileGrams:F2}g, .45Match={rAcpBug.SanitizedProjectileGrams:F1}g, all 9 WTT calibers & part rules verified");
     }
 
     private static void RunWeaponUiPreviewTests()
@@ -932,7 +998,7 @@ internal static class Program
             $"SV98={pBolt.VerticalScore:F0}V/{pBolt.HorizontalScore:F0}H");
     }
 
-    private static int RunDbAudit(string itemsPath, string? enPath)
+    private static int RunDbAudit(string itemsPath, string? enPath, bool verbose = false)
     {
         if (!File.Exists(itemsPath))
         {
@@ -983,12 +1049,35 @@ internal static class Program
         const string MuzzleComboParent = "550aa4dd4bdc2dc9348b4569";
         const string GasblockParent = "56ea9461d2720b67698b456f";
         const string BarrelParent = "555ef6e44bdc2de9068b457e";
+        const string StockParent = "55818a594bdc2db9688b456a";
         const string ShotgunParent = "5447b6094bdc2dc3278b4567";
         var portedBarrels = new List<string>();
         var blastDiffusers = new List<string>();
+        var flowSuppressors = new List<string>();
         int barrelsTotal = 0, barrelsParsed = 0;
         var unparsedBarrels = new List<string>();
         double minParsedBarrelIn = double.PositiveInfinity, maxParsedBarrelIn = 0.0;
+        var stockCounts = new Dictionary<string, int>();
+        var muzzleByBucket = new Dictionary<string, List<string>>();
+        var stockByBucket = new Dictionary<string, List<string>>();
+
+        // Optional second locale (ru.json next to en.json) for automated cross-locale parity audit!
+        var ru = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrEmpty(enPath))
+        {
+            string? locDir = Path.GetDirectoryName(enPath);
+            string ruPath = Path.Combine(locDir ?? ".", "ru.json");
+            if (File.Exists(ruPath) && !string.Equals(Path.GetFullPath(ruPath), Path.GetFullPath(enPath), StringComparison.OrdinalIgnoreCase))
+            {
+                using var ruDoc = JsonDocument.Parse(File.ReadAllBytes(ruPath));
+                foreach (var p in ruDoc.RootElement.EnumerateObject())
+                {
+                    if (p.Value.ValueKind == JsonValueKind.String)
+                        ru[p.Name] = p.Value.GetString() ?? string.Empty;
+                }
+            }
+        }
+        var localeDiffs = new List<string>();
 
         string GetName(string tid, JsonElement item)
         {
@@ -1005,6 +1094,63 @@ internal static class Program
             en.TryGetValue(tid + " ShortName", out string? sn);
             en.TryGetValue(tid + " Name", out string? fn);
             return $"{raw} {sn} {fn}".ToLowerInvariant();
+        }
+
+        string GetRuSearch(string tid, JsonElement item)
+        {
+            string raw = item.TryGetProperty("_name", out var n) ? (n.GetString() ?? "") : "";
+            ru.TryGetValue(tid + " ShortName", out string? sn);
+            ru.TryGetValue(tid + " Name", out string? fn);
+            return $"{raw} {sn} {fn}".ToLowerInvariant();
+        }
+
+        string ClassifyMuzzleItem(string parentId, JsonElement p, string searchText)
+        {
+            string mmt = GetString(p, "muzzleModType");
+            double rec = GetDouble(p, "Recoil");
+            bool isSilClass = parentId == SilencerParent;
+            bool isSilType = mmt.Equals("silencer", StringComparison.OrdinalIgnoreCase) || mmt.Equals("pms", StringComparison.OrdinalIgnoreCase);
+
+            if (isSilClass && PartClassificationRules.IsSilencerParentedBarrel(searchText))
+                return "SilencerParentedBarrel";
+            if (PartClassificationRules.IsFalseSilencerMuzzleBrake(isSilClass, isSilType, searchText))
+                return "MuzzleBrake(FalseSilFix)";
+            if (isSilClass || isSilType)
+                return PartClassificationRules.IsFlowThroughSuppressor(searchText) ? "FlowSuppressor" : "Suppressor";
+            if (PartClassificationRules.IsThreadProtectorOrAdapter(searchText, rec, mmt.Equals("brake", StringComparison.OrdinalIgnoreCase) || mmt.Equals("conpensator", StringComparison.OrdinalIgnoreCase)))
+                return "ThreadCap/Adapter";
+            return PartClassificationRules.ClassifyNonSilencerMuzzle(mmt, rec, searchText).ToString();
+        }
+
+        string ClassifyStockItem(JsonElement p, string searchText)
+        {
+            bool sh = p.TryGetProperty("HasShoulderContact", out var shProp) && shProp.ValueKind == JsonValueKind.True;
+            double rec = GetDouble(p, "Recoil");
+            if (!sh || PartClassificationRules.IsNonButtstockAccessoryOrGrip(searchText))
+                return "NonButtstock/Accessory";
+            bool hasChildStockSlot = false;
+            if (p.TryGetProperty("Slots", out var sl) && sl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var s in sl.EnumerateArray())
+                {
+                    string sn = GetString(s, "_name");
+                    if (sn.Equals("mod_stock", StringComparison.OrdinalIgnoreCase)
+                        || sn.Equals("mod_stock_000", StringComparison.OrdinalIgnoreCase)
+                        || sn.Equals("mod_stock_001", StringComparison.OrdinalIgnoreCase)
+                        || sn.Equals("mod_stock_axis", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasChildStockSlot = true;
+                        break;
+                    }
+                }
+            }
+            if (hasChildStockSlot && PartClassificationRules.RequiresPopulatedChildButtstockSlot(searchText, rec))
+                return "Adapter/Chassis(NeedsButtstock)";
+            PartClassificationRules.ClassifyStockStyle(searchText, out bool isInline, out bool isWire);
+            if (isInline && isWire) return "CONFLICT(Inline+Wire)";
+            if (isWire) return "WireOrFolding";
+            if (isInline) return "Inline";
+            return "Standard/DropComb";
         }
 
         static double GetDouble(JsonElement obj, string prop, double def = 0.0)
@@ -1076,29 +1222,50 @@ internal static class Program
             else if (parent == SilencerParent || parent == FlashHiderParent || parent == MuzzleComboParent)
             {
                 string search = GetFullSearch(tid, item);
-                string mmt = GetString(props, "muzzleModType");
                 double rec = GetDouble(props, "Recoil");
-                bool isSilClass = parent == SilencerParent;
-                bool isSilType = mmt.Equals("silencer", StringComparison.OrdinalIgnoreCase) || mmt.Equals("pms", StringComparison.OrdinalIgnoreCase);
-
-                string cls;
-                if (isSilClass && PartClassificationRules.IsSilencerParentedBarrel(search))
-                    cls = "SilencerParentedBarrel";
-                else if (PartClassificationRules.IsFalseSilencerMuzzleBrake(isSilClass, isSilType, search))
-                    cls = "MuzzleBrake(FalseSilFix)";
-                else if (isSilClass || isSilType)
-                    cls = PartClassificationRules.IsFlowThroughSuppressor(search) ? "FlowSuppressor" : "Suppressor";
-                else if (PartClassificationRules.IsThreadProtectorOrAdapter(search, rec, mmt.Equals("brake", StringComparison.OrdinalIgnoreCase) || mmt.Equals("conpensator", StringComparison.OrdinalIgnoreCase)))
-                    cls = "ThreadCap/Adapter";
-                else
-                {
-                    var mt = PartClassificationRules.ClassifyNonSilencerMuzzle(mmt, rec, search);
-                    cls = mt.ToString();
-                    if (mt == MuzzleType.BlastDiffuser)
-                        blastDiffusers.Add($"{tid} {GetName(tid, item)} (rec={rec})");
-                }
+                string cls = ClassifyMuzzleItem(parent, props, search);
+                if (cls == "BlastDiffuser")
+                    blastDiffusers.Add($"{tid} {GetName(tid, item)} (rec={rec})");
+                if (cls == "FlowSuppressor")
+                    flowSuppressors.Add($"{tid} {GetName(tid, item)} (rec={rec})");
 
                 muzzleCounts[cls] = muzzleCounts.TryGetValue(cls, out int c) ? c + 1 : 1;
+                if (verbose)
+                {
+                    if (!muzzleByBucket.TryGetValue(cls, out var ml)) muzzleByBucket[cls] = ml = new List<string>();
+                    ml.Add($"{GetString(item, "_name")} || {GetName(tid, item)} (rec={rec})");
+                }
+
+                string rawCls = ClassifyMuzzleItem(parent, props, GetString(item, "_name").ToLowerInvariant());
+                if (rawCls != cls)
+                    localeDiffs.Add($"  [MUZZLE] {tid} {GetString(item, "_name")} : EN={cls} vs RAW={rawCls}");
+                if (ru.Count > 0)
+                {
+                    string ruCls = ClassifyMuzzleItem(parent, props, GetRuSearch(tid, item));
+                    if (ruCls != cls)
+                        localeDiffs.Add($"  [MUZZLE] {tid} {GetString(item, "_name")} : EN={cls} vs RU={ruCls}");
+                }
+            }
+            else if (parent == StockParent)
+            {
+                string search = GetFullSearch(tid, item);
+                string cls = ClassifyStockItem(props, search);
+                stockCounts[cls] = stockCounts.TryGetValue(cls, out int c) ? c + 1 : 1;
+                if (verbose)
+                {
+                    if (!stockByBucket.TryGetValue(cls, out var sl)) stockByBucket[cls] = sl = new List<string>();
+                    sl.Add($"{GetString(item, "_name")} || {GetName(tid, item)} (rec={GetDouble(props, "Recoil")})");
+                }
+
+                string rawCls = ClassifyStockItem(props, GetString(item, "_name").ToLowerInvariant());
+                if (rawCls != cls)
+                    localeDiffs.Add($"  [STOCK ] {tid} {GetString(item, "_name")} : EN={cls} vs RAW={rawCls}");
+                if (ru.Count > 0)
+                {
+                    string ruCls = ClassifyStockItem(props, GetRuSearch(tid, item));
+                    if (ruCls != cls)
+                        localeDiffs.Add($"  [STOCK ] {tid} {GetString(item, "_name")} : EN={cls} vs RU={ruCls}");
+                }
             }
             else if (parent == BarrelParent)
             {
@@ -1139,10 +1306,17 @@ internal static class Program
                         }
                     }
                 }
-                if (PartClassificationRules.IsGenuineAdjustableGasBlock(wt, hasHg, GetFullSearch(tid, item)))
+                bool isAdjEn = PartClassificationRules.IsGenuineAdjustableGasBlock(wt, hasHg, GetFullSearch(tid, item));
+                if (isAdjEn)
                     adjGb++;
                 else
                     fixedGb++;
+                if (ru.Count > 0)
+                {
+                    bool isAdjRu = PartClassificationRules.IsGenuineAdjustableGasBlock(wt, hasHg, GetRuSearch(tid, item));
+                    if (isAdjEn != isAdjRu)
+                        localeDiffs.Add($"  [GASBLK] {tid} {GetString(item, "_name")} : EN={isAdjEn} vs RU={isAdjRu}");
+                }
             }
             else if (parent == ShotgunParent)
             {
@@ -1167,6 +1341,21 @@ internal static class Program
         foreach (string bd in blastDiffusers)
             Console.WriteLine("  " + bd);
 
+        Console.WriteLine($"\nFlow-through suppressors detected ({flowSuppressors.Count}):");
+        foreach (string fs in flowSuppressors)
+            Console.WriteLine("  " + fs);
+
+        Console.WriteLine("\nStock classifications:");
+        foreach (var kv in stockCounts)
+            Console.WriteLine($"  {kv.Key,-32}: {kv.Value}");
+
+        if (ru.Count > 0)
+        {
+            Console.WriteLine($"\nEN vs RU locale parity diffs: {localeDiffs.Count}");
+            foreach (string ld in localeDiffs)
+                Console.WriteLine(ld);
+        }
+
         Console.WriteLine($"\nPorted/compensated barrels detected ({portedBarrels.Count}):");
         foreach (string pb in portedBarrels)
             Console.WriteLine("  " + pb);
@@ -1181,7 +1370,25 @@ internal static class Program
 
         Console.WriteLine($"\nGas blocks: {adjGb} Adjustable, {fixedGb} Fixed/Handguard-Combo");
         Console.WriteLine($"Shotguns with ShotgunDispersion != shotgunDispersion: {sgDispMismatch}");
-        return 0;
+        if (verbose)
+        {
+            foreach (var kv in muzzleByBucket)
+            {
+                if (kv.Key == "Suppressor") continue;
+                Console.WriteLine($"\n--- MUZZLE: {kv.Key} ({kv.Value.Count}) ---");
+                kv.Value.Sort(StringComparer.Ordinal);
+                foreach (string s in kv.Value) Console.WriteLine("  " + s);
+            }
+            foreach (var kv in stockByBucket)
+            {
+                Console.WriteLine($"\n--- STOCK: {kv.Key} ({kv.Value.Count}) ---");
+                kv.Value.Sort(StringComparer.Ordinal);
+                foreach (string s in kv.Value) Console.WriteLine("  " + s);
+            }
+        }
+
+        int stockConflicts = stockCounts.TryGetValue("CONFLICT(Inline+Wire)", out int sc) ? sc : 0;
+        return (localeDiffs.Count == 0 && stockConflicts == 0) ? 0 : 2;
     }
 
     private static void VerifyHarmonyTargets()
