@@ -253,11 +253,12 @@ public static class WeaponUiPreviewEvaluator
     {
         double stockTerm = SafeMath.Clamp(snap.StockCoupling, 0.0, 1.0);
         double boreTerm = SafeMath.Clamp(1.0 - (snap.BoreOffsetM - 0.015) / 0.065, 0.0, 1.0);
-        double gripTerm = SafeMath.Clamp((snap.HandLeverage * snap.ErgoFactor - 0.65) / 0.70, 0.0, 1.0);
+        double avgHandLev = 0.5 * (snap.HandLeverage + snap.HandLeverageYaw);
+        double gripTerm = SafeMath.Clamp((avgHandLev * snap.ErgoFactor - 0.70) / 0.72, 0.0, 1.0);
 
         double raw = arch.IsPistol && snap.ActiveStockType == StockType.FoldedOrNone
             ? (0.18 + 0.27 * boreTerm + 0.35 * gripTerm) // Two-hand pistol lock (distinct from shouldered rifle)
-            : (0.52 * stockTerm + 0.20 * boreTerm + 0.28 * gripTerm);
+            : (0.50 * stockTerm + 0.20 * boreTerm + 0.30 * gripTerm);
 
         return SafeMath.Clamp(raw * 100.0, 5.0, 100.0);
     }
@@ -524,6 +525,7 @@ public static class WeaponUiPreviewEvaluator
             StockCouplingScale = src.StockCouplingScale,
             ForegripLeverageScale = src.ForegripLeverageScale,
             WeaponCustomizerInfluence = src.WeaponCustomizerInfluence,
+            PartParityScale = src.PartParityScale,
             VisualKickBackGain = src.VisualKickBackGain,
             ErgoInfluenceHalfSpan = src.ErgoInfluenceHalfSpan,
             MuzzleBrakeMaxGasCut = src.MuzzleBrakeMaxGasCut,

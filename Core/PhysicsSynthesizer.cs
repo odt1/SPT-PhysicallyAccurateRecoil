@@ -30,6 +30,9 @@ public static class PhysicsSynthesizer
         double stockScale = SafeMath.FiniteClamp(mult.StockCouplingScale, 0.2, 2.0, 1.0);
         double gripScale = SafeMath.FiniteClamp(mult.ForegripLeverageScale, 0.2, 2.5, 1.0);
         double wcInfluence = SafeMath.FiniteClamp(mult.WeaponCustomizerInfluence, 0.0, 1.5, 1.0);
+        double parity = strictSandboxParity
+            ? 0.0
+            : SafeMath.FiniteClamp(mult.PartParityScale, 0.0, 1.5, 1.0);
         double brakeMaxCut = strictSandboxParity
             ? 0.62
             : SafeMath.FiniteClamp(mult.MuzzleBrakeMaxGasCut, 0.10, 1.30, 0.95);
@@ -37,11 +40,11 @@ public static class PhysicsSynthesizer
         double suppMaxCut = strictSandboxParity
             ? 0.38
             : SafeMath.FiniteClamp(mult.SuppressorMaxGasCut, 0.05, 0.80, 0.55);
-        double stockBaseQ = SafeMath.FiniteClamp(mult.StockBaseQuality, 0.50, 1.00, 0.84);
-        double stockBoreTrim = SafeMath.FiniteClamp(mult.StockBoreTrimGain, 0.0, 0.60, 0.24);
-        double foregripGain = SafeMath.FiniteClamp(mult.ForegripRecoilGain, 0.0, 3.50, 1.45);
-        double reachHalf = SafeMath.FiniteClamp(mult.ReachInfluenceHalfSpan, 0.0, 0.40, 0.14);
-        double ergoHalf = SafeMath.FiniteClamp(mult.ErgoInfluenceHalfSpan, 0.0, 0.40, 0.12);
+        double stockBaseQ = SafeMath.FiniteClamp(mult.StockBaseQuality, 0.50, 1.00, 0.79);
+        double stockBoreTrim = SafeMath.FiniteClamp(mult.StockBoreTrimGain, 0.0, 0.60, 0.28);
+        double foregripGain = SafeMath.FiniteClamp(mult.ForegripRecoilGain, 0.0, 3.50, 1.95);
+        double reachHalf = SafeMath.FiniteClamp(mult.ReachInfluenceHalfSpan, 0.0, 0.40, 0.15);
+        double ergoHalf = SafeMath.FiniteClamp(mult.ErgoInfluenceHalfSpan, 0.0, 0.40, 0.04);
         double gbMaxCut = SafeMath.FiniteClamp(mult.GasBlockMaxBcgCut, 0.0, 0.55, 0.32);
         double wcMaxAxialM = SafeMath.FiniteClamp(mult.WcMaxStockAxialCm, 0.0, 20.0, 10.0) * 0.01;
         double wcMaxVertM = SafeMath.FiniteClamp(mult.WcMaxStockVerticalMm, 0.0, 35.0, 15.0) * 0.001;
@@ -62,6 +65,9 @@ public static class PhysicsSynthesizer
         bool hasStock = mods.StockType != StockType.FoldedOrNone;
         bool unstockedPistol = spec.IsPistol && !hasStock;
         double stockWt = hasStock ? SafeMath.FiniteClamp(mods.StockWeightKg, 0.0, 4.0, 0.50) : 0.0;
+        double handguardWt = (!strictSandboxParity && !unstockedPistol)
+            ? SafeMath.FiniteClamp(mods.HandguardWeightKg, 0.0, 3.0, 0.0)
+            : 0.0;
         double ammoMassKg = SafeMath.FiniteClamp(mods.AmmoMassKg, 0.0, 5.0, 0.0);
 
         double coreMassKg;
@@ -69,12 +75,18 @@ public static class PhysicsSynthesizer
         if (mods.UseDirectLiveTotals && SafeMath.IsFinite(mods.TotalWeaponWeightKg) && mods.TotalWeaponWeightKg > 0.25)
         {
             weaponMassKg = SafeMath.Clamp(mods.TotalWeaponWeightKg, 0.45, 30.0);
-            coreMassKg = Math.Max(0.25, weaponMassKg - effBarrelWt - muzzleWt - stockWt - ammoMassKg);
+            double nonCore = effBarrelWt + muzzleWt + stockWt + ammoMassKg;
+            // Place handguard mass at its true forward moment arm (clamped so receiver core never drops below 0.25 kg)
+            double availForHg = Math.Max(0.0, weaponMassKg - nonCore - 0.25);
+            handguardWt = Math.Min(handguardWt, availForHg);
+            coreMassKg = Math.Max(0.25, weaponMassKg - nonCore - handguardWt);
         }
         else
         {
             coreMassKg = Math.Max(0.30, SafeMath.FiniteClamp(mods.ChassisMassKg, 0.30, 20.0, 1.50));
-            weaponMassKg = Math.Max(0.45, coreMassKg + effBarrelWt + muzzleWt + stockWt + ammoMassKg);
+            if (handguardWt > 0.0)
+                coreMassKg = Math.Max(0.25, coreMassKg - Math.Min(handguardWt, Math.Max(0.0, coreMassKg - 0.25)));
+            weaponMassKg = Math.Max(0.45, coreMassKg + handguardWt + effBarrelWt + muzzleWt + stockWt + ammoMassKg);
         }
 
         // 2. Unified Muzzle Velocity
@@ -161,9 +173,13 @@ public static class PhysicsSynthesizer
             double rCore = Math.Max(0.08, (bullpupRig ? 0.245 : (hasStock ? 0.30 : 0.15)) + pivotShift);
             double coreDistTerm = bullpupRig ? 0.032 : 0.014;
             double rMag = Math.Max(0.08, (bullpupRig ? 0.17 : (hasStock ? 0.34 : 0.16)) + pivotShift);
+            double maxPhysReachPre = Math.Max(0.24, Math.Min(0.52, muzzleDistM - 0.05));
+            double hgReachEst = SafeMath.FiniteClamp(mods.HandguardReachM, 0.14, maxPhysReachPre, 0.28);
+            double rHandguard = Math.Max(0.14, (bullpupRig ? (0.28 + 0.45 * hgReachEst) : (hasStock ? (0.35 + 0.55 * hgReachEst) : (0.16 + 0.50 * hgReachEst))) + pivotShift);
             double rBarrel = Math.Max(0.12, (bullpupRig ? (0.28 + barrelLenM * 0.48) : (hasStock ? (0.36 + barrelLenM * 0.5) : (0.18 + barrelLenM * 0.5))) + pivotShift);
             iPitch = stockWt * (rStock * rStock + 0.005)
                    + coreMassKg * (rCore * rCore + coreDistTerm)
+                   + handguardWt * (rHandguard * rHandguard + 0.008)
                    + ammoMassKg * (rMag * rMag)
                    + effBarrelWt * (rBarrel * rBarrel + (barrelLenM * barrelLenM) / 12.0)
                    + muzzleWt * (muzzleDistM * muzzleDistM);
@@ -225,10 +241,11 @@ public static class PhysicsSynthesizer
         }
         else
         {
-            // Physically calibrated muzzle physics:
+            // Physically calibrated muzzle physics with smooth diminishing-returns tier curves
+            // so budget -> mid -> top-tier brakes & suppressors stay cleanly distinct without flatlining early:
             // - Multi-chamber rearward-angled brakes deflect gas past 90 deg (eta up to ~0.95-1.25 -> 25-40% total rifle impulse cut).
             // - Conventional baffle suppressors trap/cool more gas than flow-through cans, at the cost of higher backpressure.
-            // - Pure flash hiders have minimal recoil reduction (only modest blast diffusion).
+            // - Pure flash hiders have minimal recoil reduction (only modest blast diffusion + tip mass).
             switch (mods.MuzzleType)
             {
                 case MuzzleType.FlashHider:
@@ -236,28 +253,33 @@ public static class PhysicsSynthesizer
                     blastConcussion *= 0.88;
                     break;
                 case MuzzleType.MuzzleBrake:
-                    brakeGasEff = Math.Min(brakeMaxCut, 0.32 + muzzleMag * 4.2);
+                    double brakeFloor = Math.Min(0.28, brakeMaxCut);
+                    brakeGasEff = brakeFloor + (brakeMaxCut - brakeFloor) * (1.0 - Math.Exp(-muzzleMag / 0.078));
                     compPortFrac = Math.Min(compMaxPort * 0.50, muzzleMag * 0.07);
                     blastConcussion *= 1.45;
                     break;
                 case MuzzleType.Compensator:
-                    brakeGasEff = Math.Min(Math.Min(0.68, brakeMaxCut * 0.72), 0.18 + muzzleMag * 2.6);
-                    compPortFrac = Math.Min(compMaxPort, compMaxPort * 0.30 + muzzleMag * (compMaxPort * 5.8));
+                    double compGasCap = Math.Min(0.68, brakeMaxCut * 0.72);
+                    double compFloor = Math.Min(0.16, compGasCap);
+                    brakeGasEff = compFloor + (compGasCap - compFloor) * (1.0 - Math.Exp(-muzzleMag / 0.095));
+                    compPortFrac = Math.Min(compMaxPort, compMaxPort * 0.28 + (compMaxPort * 0.72) * (1.0 - Math.Exp(-muzzleMag / 0.085)));
                     blastConcussion *= 1.25;
                     break;
                 case MuzzleType.Suppressor:
-                    brakeGasEff = Math.Min(suppMaxCut, 0.28 + muzzleMag * 2.2);
+                    double suppFloor = Math.Min(0.22, suppMaxCut);
+                    brakeGasEff = suppFloor + (suppMaxCut - suppFloor) * (1.0 - Math.Exp(-muzzleMag / 0.110));
                     if (mods.MuzzleSealedAdapterPresent)
-                        brakeGasEff = Math.Min(suppMaxCut, brakeGasEff + 0.04);
+                        brakeGasEff = Math.Min(suppMaxCut, brakeGasEff + 0.03);
                     backpressure = Math.Max(backpressure, 0.28);
                     blastConcussion *= 0.22;
                     break;
                 case MuzzleType.FlowSuppressor:
                     // Flow-through cans vent gas forward faster -> less recoil reduction than baffled cans, much less blowback.
                     double flowCap = suppMaxCut * 0.72;
-                    brakeGasEff = Math.Min(flowCap, 0.18 + muzzleMag * 1.4);
+                    double flowFloor = Math.Min(0.16, flowCap);
+                    brakeGasEff = flowFloor + (flowCap - flowFloor) * (1.0 - Math.Exp(-muzzleMag / 0.110));
                     if (mods.MuzzleSealedAdapterPresent)
-                        brakeGasEff = Math.Min(flowCap, brakeGasEff + 0.03);
+                        brakeGasEff = Math.Min(flowCap, brakeGasEff + 0.025);
                     backpressure = Math.Max(backpressure, 0.07);
                     blastConcussion *= 0.28;
                     break;
@@ -286,13 +308,17 @@ public static class PhysicsSynthesizer
         double pTotal = pTotalUnscaled * globalScale;
         double compTorqueNms = compPortFrac * pGasRaw * muzzleDistM * compScale * globalScale;
 
-        // 6. Stock Coupling & Bore-Axis Shoulder-Pocket Lever Arm h
+        // 6. Stock Coupling, Rubber Buttpad Cushioning, & Bore-Axis Shoulder-Pocket Lever Arm h
         double stockMag = Math.Max(0.0, -SafeMath.FiniteClamp(mods.StockRecoilPct, -60.0, 20.0, 0.0)) / 100.0;
         double baseInlineOffset = SafeMath.FiniteClamp(spec.BoreOffsetInlineM, 0.005, 0.065, 0.019);
         double stockCoupling;
         double boreOffsetM;
         double shoulderLateralM;
         double cheekShockFactor;
+        double buttpadDampingBonus = 0.0;
+        double gripYawJitterMult = 1.0;
+        double gripRollStabilityMult = 1.0;
+        bool activeButtpad = !strictSandboxParity && hasStock && mods.HasButtpad;
 
         if (unstockedPistol)
         {
@@ -314,10 +340,14 @@ public static class PhysicsSynthesizer
         {
             // Stocked pistol / carbine conversion kit drops wrist bore offset toward shoulder-pocket inline level
             double effInlineOffset = spec.IsPistol ? Math.Min(baseInlineOffset, 0.022) : baseInlineOffset;
-            // Realistic diminishing returns on buttstock upgrades: interpolate linearly from stockBaseQ at 0%
-            // up to ceiling (0.95) at -40% stock recoil so lowering StockBaseQuality widens the mod gap cleanly.
-            double stockCeiling = Math.Max(stockBaseQ, 0.95);
-            stockCoupling = Math.Min(1.0, stockBaseQ + (stockCeiling - stockBaseQ) * Math.Min(1.0, stockMag / 0.40));
+            // Realistic diminishing returns on buttstock upgrades: at parity=1.0 starts at stockBaseQ (0.78)
+            // up to ceiling (0.96) at -36% stock recoil; lowering PartParityScale toward 0% tightens toward Pure Sim.
+            double effStockBaseQ = strictSandboxParity
+                ? stockBaseQ
+                : SafeMath.Clamp(stockBaseQ + (1.0 - parity) * 0.06, 0.50, 0.94);
+            double stockCeiling = Math.Max(effStockBaseQ, strictSandboxParity ? 0.95 : 0.96);
+            double stockFullSpan = strictSandboxParity ? 0.40 : 0.36;
+            stockCoupling = Math.Min(1.0, effStockBaseQ + (stockCeiling - effStockBaseQ) * Math.Min(1.0, stockMag / stockFullSpan));
             double stockQuality = Math.Max(0.5, stockCoupling / 0.84);
             double dropAdd;
             if (mods.StockType == StockType.Inline)
@@ -338,17 +368,35 @@ public static class PhysicsSynthesizer
             }
 
             // Raising the stock comb (+stockVerticalDeltaM) moves shoulder contact closer to bore line -> reduces boreOffsetM.
-            double baseBoreOffset = (effInlineOffset + dropAdd) * (1.04 - stockBoreTrim * stockMag);
+            double effBoreTrim = strictSandboxParity ? stockBoreTrim : (stockBoreTrim * (0.55 + 0.45 * parity));
+            double baseBoreOffset = (effInlineOffset + dropAdd) * (1.04 - effBoreTrim * stockMag);
             boreOffsetM = SafeMath.Clamp(baseBoreOffset - stockVerticalDeltaM, 0.006, 0.095);
             shoulderLateralM = mods.StockType == StockType.Inline ? 0.0045 : 0.0065;
+
+            // Rubber recoil buttpad (6G15U, MOE RBP, DD TCS, SCAR pad, Ultima pad, ACE pad):
+            // grips shoulder pocket to cut lateral slip & cheek shock and increases linear shoulder Z damping.
+            if (activeButtpad)
+            {
+                double padMag = Math.Max(0.01, -SafeMath.FiniteClamp(mods.ButtpadRecoilPct, -15.0, 5.0, -1.0)) / 100.0;
+                double padStrength = SafeMath.Clamp(0.45 + padMag * 14.0, 0.50, 1.0);
+                cheekShockFactor *= 1.0 - 0.24 * padStrength;
+                shoulderLateralM *= 1.0 - 0.16 * padStrength;
+                gripYawJitterMult *= 1.0 - 0.06 * padStrength;
+                buttpadDampingBonus += 0.22 * padStrength;
+                stockCoupling = Math.Min(1.0, stockCoupling + 0.025 * padStrength);
+            }
         }
         stockCoupling = SafeMath.Clamp(stockCoupling * stockScale, 0.0, 1.0);
 
         // Keep compensator downward torque bounded below upward bore torque so extreme comps/sliders never dive muzzle downward
         compTorqueNms = Math.Min(compTorqueNms, 0.85 * pTotal * boreOffsetM);
 
-        // 7. Handguard Reach & Foregrip Leverage (diminishing returns prevents meta builds becoming zero-recoil lasers)
+        // 7. Handguard Reach, Foregrip Style Split (Vertical / Angled / Canted45 B-25U),
+        //    and Tunable BSG Part Stat Bleed-In (Handguard rigidity, Pistol Grip stability, Upper Receiver smoothness)
         double foregripMag = Math.Max(0.0, -SafeMath.FiniteClamp(mods.ForegripRecoilPct, -25.0, 15.0, 0.0)) / 100.0;
+        ForegripStyle activeForegripStyle = mods.ForegripStyle != ForegripStyle.None
+            ? mods.ForegripStyle
+            : (foregripMag > 1e-4 ? ForegripStyle.Vertical : ForegripStyle.None);
         double maxPhysicalReach = Math.Max(0.24, Math.Min(0.52, muzzleDistM - 0.05));
         double effReachM = SafeMath.FiniteClamp(mods.HandguardReachM, 0.14, maxPhysicalReach, 0.28);
         if (!strictSandboxParity && mods.HasCustomForegripReach && Math.Abs(wcInfluence - 1.0) > 1e-6)
@@ -356,27 +404,130 @@ public static class PhysicsSynthesizer
             effReachM = SafeMath.Clamp(0.28 + (effReachM - 0.28) * wcInfluence, 0.14, maxPhysicalReach);
         }
 
+        // Subtle BSG stat bleed-in for pistol grip (trigger-hand ergonomics), handguard rigidity, and upper receiver/slide.
+        // Scales linearly with PartParityScale (strictly 0.0 in Pure Sim / strictSandboxParity!).
+        double pgControl = 0.0;
+        double pgYawJitCut = 0.0;
+        double hgRigidity = 0.0;
+        double hgYawJitCut = 0.0;
+        double recControl = 0.0;
+        double recBcgCut = 0.0;
+        double recYawJitCut = 0.0;
+
+        if (!strictSandboxParity && parity > 1e-4)
+        {
+            if (mods.HasPistolGrip)
+            {
+                double pgErgoDelta = SafeMath.Clamp(SafeMath.FiniteOr(mods.PistolGripErgonomics, 5.0) - 5.0, -5.0, 12.0);
+                double pgRecMag = Math.Max(0.0, -SafeMath.FiniteClamp(mods.PistolGripRecoilPct, -10.0, 10.0, 0.0)) / 100.0;
+                pgControl = SafeMath.Clamp(pgErgoDelta * 0.0028 + pgRecMag * 1.2, -0.015, 0.042) * parity;
+                pgYawJitCut = SafeMath.Clamp(pgErgoDelta * 0.0028 + pgRecMag * 0.8, -0.015, 0.040) * parity;
+            }
+
+            if (!unstockedPistol)
+            {
+                double hgMag = Math.Max(0.0, -SafeMath.FiniteClamp(mods.HandguardRecoilPct, -12.0, 10.0, 0.0)) / 100.0;
+                hgRigidity = Math.Min(0.085, hgMag * 1.65) * parity;
+                hgYawJitCut = Math.Min(0.045, hgMag * 0.95) * parity;
+            }
+
+            double recMag = Math.Max(0.0, -SafeMath.FiniteClamp(mods.ReceiverRecoilPct, -12.0, 10.0, 0.0)) / 100.0;
+            recControl = Math.Min(0.058, recMag * 1.10) * parity;
+            recBcgCut = Math.Min(0.08, recMag * 1.40) * parity;
+            recYawJitCut = Math.Min(0.035, recMag * 0.70) * parity;
+        }
+
         double handLeverage;
+        double handLeverageYaw;
         if (unstockedPistol)
         {
-            handLeverage = 0.82;
+            double pistolPartBonus = 1.0 + pgControl + recControl;
+            handLeverage = 0.82 * pistolPartBonus;
+            handLeverageYaw = 0.82 * pistolPartBonus;
+            gripYawJitterMult *= SafeMath.Clamp(1.0 - pgYawJitCut - recYawJitCut, 0.72, 1.15);
+        }
+        else if (strictSandboxParity)
+        {
+            double reachFactor = SafeMath.Clamp(effReachM / 0.28, 1.0 - reachHalf, 1.0 + reachHalf);
+            handLeverage = reachFactor * (1.0 + foregripMag * foregripGain);
+            handLeverageYaw = handLeverage;
         }
         else
         {
             // Bullpups position the pistol grip ~5 cm farther forward from the shoulder buttpad than conventional
             // rifles, so a 21 cm grip-to-foregrip span places the support hand at the same shoulder distance as ~26 cm on an AR.
-            double bullpupGripShift = (!strictSandboxParity && spec.IsBullpup && hasStock) ? 0.05 : 0.0;
+            double bullpupGripShift = (spec.IsBullpup && hasStock) ? 0.05 : 0.0;
             double reachFactor = SafeMath.Clamp((effReachM + bullpupGripShift) / 0.28, 1.0 - reachHalf, 1.0 + reachHalf);
-            handLeverage = reachFactor * (1.0 + foregripMag * foregripGain);
+            double fgTierScale = foregripGain * (0.35 + 0.65 * parity);
+
+            double fgPitchMult = 1.0;
+            double fgYawMult = 1.0;
+            double fgYawJit = 1.0;
+
+            switch (activeForegripStyle)
+            {
+                case ForegripStyle.Vertical:
+                    // Vertical / heavy control grips (RK-2, RK-1, CQR, Osovets, RVG, KAC): strongest pull-in & vertical climb control.
+                    fgPitchMult = 1.0 + 0.035 + foregripMag * fgTierScale * 1.35;
+                    fgYawMult = 1.0 + 0.025 + foregripMag * fgTierScale * 0.50;
+                    fgYawJit = 1.0 - 0.020 - foregripMag * 0.50 * parity;
+                    gripRollStabilityMult = 0.94;
+                    break;
+                case ForegripStyle.Angled:
+                    // Angled / C-clamp / stubby grips (AFG, Stark SE-5, Fortis Shift, Cobra, Stubby, BCM Mod 3, RK-6):
+                    // natural thumb-over-bore lateral tracking & crisp horizontal stability, milder vertical pull.
+                    fgPitchMult = 1.0 + 0.020 + foregripMag * fgTierScale * 0.45;
+                    fgYawMult = 1.0 + 0.050 + foregripMag * fgTierScale * 0.95;
+                    fgYawJit = 1.0 - 0.065 - foregripMag * 1.25 * (0.40 + 0.60 * parity);
+                    gripRollStabilityMult = 0.88;
+                    break;
+                case ForegripStyle.Canted45:
+                    // 45-deg canted offset mount (Zenit RK-1 on B-25U): supinated wrist bone-alignment combines near-Vertical
+                    // vertical hold with elite horizontal tracking and strong anti-torque / anti-drift roll stabilization.
+                    fgPitchMult = 1.0 + 0.040 + foregripMag * fgTierScale * 0.90;
+                    fgYawMult = 1.0 + 0.050 + foregripMag * fgTierScale * 0.90;
+                    fgYawJit = 1.0 - 0.080 - foregripMag * 1.25 * (0.40 + 0.60 * parity);
+                    gripRollStabilityMult = 0.68;
+                    shoulderLateralM *= 0.70;
+                    break;
+                default: // ForegripStyle.None (bare handguard)
+                    break;
+            }
+
+            double furnitureStability = 1.0 + hgRigidity + pgControl + recControl;
+            handLeverage = reachFactor * fgPitchMult * furnitureStability;
+            handLeverageYaw = reachFactor * fgYawMult * furnitureStability;
+            gripYawJitterMult *= SafeMath.Clamp(fgYawJit * (1.0 - hgYawJitCut - pgYawJitCut - recYawJitCut), 0.72, 1.15);
         }
-        handLeverage = SafeMath.Clamp(handLeverage * gripScale, 0.35, 2.20);
+        handLeverage = SafeMath.Clamp(handLeverage * gripScale, 0.35, 2.40);
+        handLeverageYaw = SafeMath.Clamp(handLeverageYaw * gripScale, 0.35, 2.40);
+        gripYawJitterMult = SafeMath.Clamp(gripYawJitterMult, 0.72, 1.25);
 
         double ergoClamped = SafeMath.FiniteClamp(mods.TotalErgonomics, 0.0, 100.0, 50.0);
         double ergoFactor = (1.0 - ergoHalf) + (ergoClamped / 100.0) * (2.0 * ergoHalf);
 
-        // 8. Operating Action & Reciprocating BCG Profile (strictly conserved angular momentum in live mode!)
+        // 8. Operating Action, Adjustable Gas Block, & Enhanced/Hydraulic Buffer Tube Damping
         double gasBlockCut = Math.Min(gbMaxCut, Math.Max(0.0, -SafeMath.FiniteClamp(mods.GasBlockRecoilPct, -20.0, 10.0, 0.0)) / 100.0 * 3.5);
-        double bpMult = (1.0 + backpressure * 0.75) * (1.0 - gasBlockCut);
+        double bufferTubeBcgCut = 0.0;
+        double bufferDurMult = 1.0;
+        BufferTubeTier activeBufferTier = (!strictSandboxParity && hasStock) ? mods.BufferTubeTier : BufferTubeTier.None;
+        if (activeBufferTier == BufferTubeTier.Hydraulic)
+        {
+            // Hydraulic shock buffer (e.g. Mesa Tactical Crosshair Hydraulic): visibly softens Stage 2 carrier slam
+            // and lengthens deceleration stroke for smoother full-auto cadence.
+            bufferTubeBcgCut = 0.20;
+            bufferDurMult = 1.35;
+            buttpadDampingBonus += 0.12;
+        }
+        else if (activeBufferTier == BufferTubeTier.Enhanced)
+        {
+            double enhMag = SafeMath.Clamp(Math.Max(0.015, -SafeMath.FiniteClamp(mods.BufferTubeRecoilPct, -10.0, 5.0, -2.0) / 100.0), 0.015, 0.04);
+            bufferTubeBcgCut = SafeMath.Clamp(0.05 + enhMag * 2.5, 0.08, 0.13);
+            bufferDurMult = 1.15;
+        }
+
+        double totalBcgDamp = 1.0 - SafeMath.Clamp(1.0 - (1.0 - gasBlockCut) * (1.0 - bufferTubeBcgCut) * (1.0 - recBcgCut), 0.0, 0.50);
+        double bpMult = (1.0 + backpressure * 0.75) * totalBcgDamp;
         double rpm = SafeMath.FiniteClamp(spec.Rpm, 20.0, 2000.0, 650.0);
         double cyclePeriod = 60.0 / Math.Max(180.0, rpm);
         double safeCap = 0.76 * pTotal;
@@ -429,25 +580,25 @@ public static class PhysicsSynthesizer
                 // Unlocked breech: ~80% of cartridge impulse accelerates the bolt directly rearward.
                 bcgImp = strictSandboxParity
                     ? Math.Min(0.78 * pTotal, bcgMass * 3.4 * (1.0 + 0.55 * backpressure) * globalScale * bcgScale)
-                    : SafeMath.Clamp(0.80 * pTotal * (1.0 + 0.15 * backpressure) * bcgScale, 0.0, 0.88 * pTotal);
+                    : SafeMath.Clamp(0.80 * pTotal * (1.0 + 0.15 * backpressure) * totalBcgDamp * globalScale * bcgScale, 0.0, 0.88 * pTotal);
                 bcgRet = 0.42 * bcgImp;
                 tBottom = Math.Min(0.020, cyclePeriod * 0.28); durBottom = 0.0060; tReturn = Math.Min(0.060, cyclePeriod * 0.80);
                 bcgPitchLever = boreOffsetM + bcgHeight;
                 break;
             case ActionType.DelayedBlowback:
-                bcgImp = Math.Min(0.65 * pTotal, bcgMass * 2.2 * pDriveSmg * (1.0 + 0.45 * backpressure) * globalScale * bcgScale);
+                bcgImp = Math.Min(0.65 * pTotal, bcgMass * 2.2 * pDriveSmg * (1.0 + 0.45 * backpressure) * totalBcgDamp * globalScale * bcgScale);
                 bcgRet = 0.24 * bcgImp;
                 tBottom = Math.Min(0.026, cyclePeriod * 0.36); durBottom = 0.016; tReturn = Math.Min(0.066, cyclePeriod * 0.86);
                 bcgPitchLever = strictSandboxParity ? ((boreOffsetM + bcgHeight) * 0.82) : (boreOffsetM + bcgHeight);
                 break;
             case ActionType.RedirectedBolt:
-                bcgImp = Math.Min(0.62 * pTotal, bcgMass * 4.2 * pDriveSmg * globalScale * bcgScale);
+                bcgImp = Math.Min(0.62 * pTotal, bcgMass * 4.2 * pDriveSmg * totalBcgDamp * globalScale * bcgScale);
                 bcgRet = 0.25 * bcgImp;
                 tBottom = Math.Min(0.017, cyclePeriod * 0.32); durBottom = 0.010; tReturn = Math.Min(0.046, cyclePeriod * 0.84);
                 bcgPitchLever = -0.0055;
                 break;
             default: // PistolTiltBarrel
-                bcgImp = Math.Min(0.68 * pTotal, bcgMass * 4.3 * pDriveSmg * globalScale * bcgScale);
+                bcgImp = Math.Min(0.68 * pTotal, bcgMass * 4.3 * pDriveSmg * (1.0 - recBcgCut) * globalScale * bcgScale);
                 bcgRet = 0.32 * bcgImp;
                 if (strictSandboxParity)
                 {
@@ -462,6 +613,8 @@ public static class PhysicsSynthesizer
                 bcgPitchLever = boreOffsetM + bcgHeight;
                 break;
         }
+        if (bcgImp > 0.0 && bufferDurMult > 1.0)
+            durBottom = Math.Min(0.032, durBottom * bufferDurMult);
 
         // 9. Mechanical MOA (diagnostic display only; EFT applies MOA natively on bullet spawn)
         double dur = SafeMath.FiniteClamp(mods.Durability, 30.0, 100.0, 100.0);
@@ -518,7 +671,14 @@ public static class PhysicsSynthesizer
             effectiveHandguardReachM: effReachM,
             appliedStockAxialDeltaM: stockAxialDeltaM,
             appliedStockVerticalDeltaM: stockVerticalDeltaM,
-            ammoSanitizerTag: san.RuleTag
+            ammoSanitizerTag: san.RuleTag,
+            handLeverageYaw: handLeverageYaw,
+            gripYawJitterMult: gripYawJitterMult,
+            gripRollStabilityMult: gripRollStabilityMult,
+            buttpadDampingBonus: buttpadDampingBonus,
+            activeForegripStyle: unstockedPistol ? ForegripStyle.None : activeForegripStyle,
+            activeBufferTubeTier: activeBufferTier,
+            hasButtpad: activeButtpad
         );
     }
 }

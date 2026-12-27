@@ -615,6 +615,96 @@ public static class PartClassificationRules
         return s.Contains("carry handle") || s.Contains("carry_handle");
     }
 
+    // 45-degree canted / offset foregrips (Zenit RK-1 on B-25U mount and compatible modded canted grips).
+    private static readonly string[] Canted45ForegripTokens =
+    {
+        "b25u", "b-25u", "canted", "45_deg", "45deg", "offset_grip"
+    };
+
+    // Angled grips, compact C-clamp stubbies, handstops, and padded rail grip blocks (all `_name`-safe across locales).
+    private static readonly string[] AngledForegripTokens =
+    {
+        "_afg", " afg", "se_5", "se-5", "cobra", "fortis_shift", "stubby", "bcm_mod_3",
+        "zenit_rk_6", "rk-6", "skeletonized", "angled", "handstop", "hand_stop",
+        "base_pad", "pad_std"
+    };
+
+    /// <summary>
+    /// Classifies an installed foregrip into its ergonomic grip geometry:
+    ///   - <see cref="ForegripStyle.Canted45"/> (Zenit RK-1 on B-25U): 45-deg offset hybrid anti-torque &amp; anti-drift grip
+    ///   - <see cref="ForegripStyle.Angled"/> (AFG, SE-5, Cobra, Fortis Shift, Stubby, BCM Mod 3, RK-6): horizontal yaw &amp; C-clamp snap
+    ///   - <see cref="ForegripStyle.Vertical"/> (RK-2, RK-1, CQR, Osovets, RVG, KAC, etc.): vertical climb &amp; pull-in anchor
+    /// </summary>
+    public static ForegripStyle ClassifyForegripStyle(string searchText)
+    {
+        if (string.IsNullOrEmpty(searchText))
+            return ForegripStyle.Vertical;
+        string s = searchText.ToLowerInvariant();
+        if (IsCarryHandleNotForegrip(s))
+            return ForegripStyle.None;
+
+        for (int i = 0; i < Canted45ForegripTokens.Length; i++)
+        {
+            if (s.Contains(Canted45ForegripTokens[i]))
+                return ForegripStyle.Canted45;
+        }
+        for (int i = 0; i < AngledForegripTokens.Length; i++)
+        {
+            if (s.Contains(AngledForegripTokens[i]))
+                return ForegripStyle.Angled;
+        }
+        return ForegripStyle.Vertical;
+    }
+
+    /// <summary>
+    /// Detects genuine rubber recoil pads / buttstock shock pads (6G15U, MOE RBP, ACE pad, DD TCS,
+    /// SCAR buttpad, G36 IDZ pads, Mosin RPad, Ultima pads, P90 pads, ST-EF extension) for real
+    /// shoulder-pocket shock cushioning &amp; anti-slip damping.
+    /// </summary>
+    public static bool IsRubberButtpad(string searchText)
+    {
+        if (string.IsNullOrEmpty(searchText))
+            return false;
+        string s = searchText.ToLowerInvariant();
+        return s.Contains("butt_pad") || s.Contains("buttpad") || s.Contains("butt pad")
+            || s.Contains("recoil_pad") || s.Contains("recoil pad")
+            || s.Contains("butt_extension") || s.Contains("6g15u") || s.Contains("st_ef74");
+    }
+
+    /// <summary>
+    /// Classifies buffer tubes / receiver extensions into Standard, Enhanced (heavy spring / upgraded carrier damping),
+    /// or Hydraulic (Mesa Tactical Crosshair Hydraulic / KynSHOT), excluding bare hinge/folding adapters.
+    /// </summary>
+    public static BufferTubeTier ClassifyBufferTubeTier(string searchText, double recoilPct)
+    {
+        if (string.IsNullOrEmpty(searchText))
+            return BufferTubeTier.None;
+        string s = searchText.ToLowerInvariant();
+        if ((s.Contains("adapter") || s.Contains("adaper") || s.Contains("knuckle") || s.Contains("hinge"))
+            && !s.Contains("low_profile_tube"))
+            return BufferTubeTier.None;
+
+        bool isTube = s.Contains("buffer_tube") || s.Contains("buffer tube")
+            || s.Contains("stock_tube") || s.Contains("receiver_extension")
+            || s.Contains("mil_spec_tube") || s.Contains("com_spec_std")
+            || s.Contains("low_profile_tube") || s.Contains("caa_akts");
+        if (!isTube)
+            return BufferTubeTier.None;
+
+        if (s.Contains("hydraulic") || s.Contains("crosshair") || s.Contains("kynshot"))
+            return BufferTubeTier.Hydraulic;
+
+        if (s.Contains("enhanced") || s.Contains("advanced_receiver_extension")
+            || s.Contains("rtm_atp") || s.Contains("ak12_stock_tube")
+            || s.Contains("caa_akts") || s.Contains("agr_870_stock_tube")
+            || recoilPct <= -1.5)
+        {
+            return BufferTubeTier.Enhanced;
+        }
+
+        return BufferTubeTier.Standard;
+    }
+
     public static bool IsGenuineAdjustableGasBlock(double weightKg, bool hasHandguardComboSlots, string searchText)
     {
         if (hasHandguardComboSlots || weightKg >= 0.28 || string.IsNullOrEmpty(searchText))

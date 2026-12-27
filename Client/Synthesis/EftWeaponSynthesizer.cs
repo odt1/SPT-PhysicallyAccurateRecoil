@@ -406,7 +406,7 @@ internal static class EftWeaponSynthesizer
             }
         }
 
-        // 3. Stock subtree (buffer tube + buttstock + buttpad + PistolGrip thumbhole stocks;
+        // 3. Stock subtree (buffer tube + buttstock + rubber buttpad + PistolGrip thumbhole stocks;
         //    never swallow Stock-parented tactical accessories mounted outside mod_stock* slots!)
         double stockWeight = 0.0;
         double stockRecoilSum = 0.0;
@@ -415,6 +415,10 @@ internal static class EftWeaponSynthesizer
         bool realButtIsWire = false;
         bool realButtIsStandard = false;
         bool hasInlineAdapterOrTube = false;
+        bool hasButtpad = false;
+        double buttpadRecoilSum = 0.0;
+        BufferTubeTier bufferTubeTier = BufferTubeTier.None;
+        double bufferTubeRecoil = 0.0;
         List<Mod> stockSubtreeMods = new List<Mod>(4);
 
         foreach (Mod m in allMods)
@@ -439,7 +443,19 @@ internal static class EftWeaponSynthesizer
             if (m is Stock stMod && (IsChassisStock(stMod) || pieceWt > 0.90))
                 pieceWt = Math.Min(pieceWt, 0.85);
             stockWeight += pieceWt;
-            stockRecoilSum += SafeMath.FiniteClamp(m.Template?.Recoil ?? 0.0, -50.0, 20.0, 0.0);
+
+            string pieceSearch = GetCanonicalSearchText(m.Template);
+            double pieceRec = SafeMath.FiniteClamp(m.Template?.Recoil ?? 0.0, -50.0, 20.0, 0.0);
+            bool isRubberPad = isStockButtpad || PartClassificationRules.IsRubberButtpad(pieceSearch);
+            if (isRubberPad)
+            {
+                hasButtpad = true;
+                buttpadRecoilSum += SafeMath.Clamp(pieceRec, -15.0, 5.0);
+            }
+            else
+            {
+                stockRecoilSum += pieceRec;
+            }
 
             if (isThumbholeGripStock)
             {
@@ -452,8 +468,14 @@ internal static class EftWeaponSynthesizer
                 if (isRealButt)
                     hasRealButtstock = true;
 
-                string sname = GetCanonicalSearchText(st.Template);
-                PartClassificationRules.ClassifyStockStyle(sname, out bool isInlineStyle, out bool isWireStyle);
+                BufferTubeTier btTier = PartClassificationRules.ClassifyBufferTubeTier(pieceSearch, pieceRec);
+                if (btTier > bufferTubeTier)
+                {
+                    bufferTubeTier = btTier;
+                    bufferTubeRecoil = SafeMath.Clamp(pieceRec, -10.0, 5.0);
+                }
+
+                PartClassificationRules.ClassifyStockStyle(pieceSearch, out bool isInlineStyle, out bool isWireStyle);
                 if (isRealButt)
                 {
                     if (isWireStyle)
@@ -508,12 +530,20 @@ internal static class EftWeaponSynthesizer
             mods.StockType = StockType.FoldedOrNone;
             mods.StockRecoilPct = 0.0;
             mods.StockWeightKg = 0.0;
+            mods.HasButtpad = false;
+            mods.ButtpadRecoilPct = 0.0;
+            mods.BufferTubeTier = BufferTubeTier.None;
+            mods.BufferTubeRecoilPct = 0.0;
             stockLabel = isFolded ? "Folded" : (arch.IsPistol ? "Pistol" : "NoStock");
         }
         else
         {
             mods.StockWeightKg = stockWeight > 0.0 ? stockWeight : 0.45;
             mods.StockRecoilPct = SafeMath.Clamp(stockRecoilSum, -50.0, 0.0);
+            mods.HasButtpad = hasButtpad;
+            mods.ButtpadRecoilPct = SafeMath.Clamp(buttpadRecoilSum, -15.0, 0.0);
+            mods.BufferTubeTier = bufferTubeTier;
+            mods.BufferTubeRecoilPct = SafeMath.Clamp(bufferTubeRecoil, -10.0, 0.0);
             mods.StockType = PartClassificationRules.ResolveEffectiveStockType(
                 arch.DefaultStockType,
                 arch.IsPistol,
@@ -541,11 +571,15 @@ internal static class EftWeaponSynthesizer
             }
         }
 
-        // 4. Foregrip, Handguard, PistolGrip, & Gas Block (with heavy AK gas-tube handguard disambiguation!)
+        // 4. Foregrip, Handguard, PistolGrip, Receiver/Slide, & Gas Block (with heavy AK gas-tube handguard disambiguation!)
         Foregrip? foregripMod = null;
         Handguard? handguardMod = null;
         PistolGrip? pistolGripMod = null;
+        ForegripStyle foregripStyle = ForegripStyle.None;
         double foregripRec = 0.0;
+        double handguardWt = 0.0;
+        double handguardRec = 0.0;
+        double receiverRec = 0.0;
         double gasBlockRec = 0.0;
         string fgDetail = "None";
         string hgDetail = "None";
@@ -555,22 +589,34 @@ internal static class EftWeaponSynthesizer
         {
             if (m is Foregrip fg)
             {
-                if (PartClassificationRules.IsCarryHandleNotForegrip(GetCanonicalSearchText(fg.Template)))
+                string fgSearch = GetCanonicalSearchText(fg.Template);
+                if (PartClassificationRules.IsCarryHandleNotForegrip(fgSearch))
                     continue;
                 foregripMod = fg;
+                foregripStyle = PartClassificationRules.ClassifyForegripStyle(fgSearch);
                 foregripRec += SafeMath.FiniteClamp(fg.Template?.Recoil ?? 0.0, -15.0, 10.0, 0.0);
                 if (fg.Template != null)
-                    fgDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(fg.Template)} (rec={fg.Template.Recoil:0.#}% ergo={fg.Template.Ergonomics:+0;-0;0})";
+                    fgDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(fg.Template)} ({foregripStyle}, rec={fg.Template.Recoil:0.#}% ergo={fg.Template.Ergonomics:+0;-0;0})";
             }
             else if (m is Handguard hg)
             {
-                handguardMod = hg;
+                if (handguardMod == null || (hg.Template?.ExtraSizeLeft ?? 0) >= (handguardMod.Template?.ExtraSizeLeft ?? 0))
+                    handguardMod = hg;
                 if (hg.Template != null)
-                    hgDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(hg.Template)} (cells={hg.Template.ExtraSizeLeft} rec={hg.Template.Recoil:0.#}%)";
+                {
+                    handguardWt += SafeMath.FiniteClamp(hg.Template.Weight, 0.0, 2.5, 0.0);
+                    handguardRec += SafeMath.FiniteClamp(hg.Template.Recoil, -12.0, 10.0, 0.0);
+                    hgDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(hg.Template)} (wt={handguardWt:F2}kg cells={hg.Template.ExtraSizeLeft} rec={handguardRec:0.#}%)";
+                }
             }
             else if (m is PistolGrip pg)
             {
                 pistolGripMod = pg;
+            }
+            else if (m is Receiver rcv)
+            {
+                if (rcv.Template != null)
+                    receiverRec += SafeMath.FiniteClamp(rcv.Template.Recoil, -12.0, 10.0, 0.0);
             }
             else if (m is Gasblock gb)
             {
@@ -581,12 +627,28 @@ internal static class EftWeaponSynthesizer
                 {
                     gasBlockRec += SafeMath.FiniteClamp(gb.Template?.Recoil ?? 0.0, -10.0, 5.0, 0.0);
                 }
+                else if (hasHandguardRailSlots && gb.Template != null)
+                {
+                    // Handguard-combo gas tubes (VS-24+VS-33c, TROY, SLR ION Lite, AK-50 MLOK, SAG MK1) act as front rails
+                    handguardWt += SafeMath.FiniteClamp(gbWt - 0.10, 0.0, 2.0, 0.0);
+                    handguardRec += SafeMath.FiniteClamp(gb.Template.Recoil, -10.0, 5.0, 0.0);
+                }
                 if (gb.Template != null)
                     gbDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(gb.Template)} (wt={gbWt:F2}kg rec={gb.Template.Recoil:0.#}% {(isAdj ? "ADJ" : (hasHandguardRailSlots ? "HG-Combo" : "Fixed"))})";
             }
         }
 
+        mods.ForegripStyle = foregripStyle;
         mods.ForegripRecoilPct = foregripRec;
+        mods.HandguardWeightKg = SafeMath.Clamp(handguardWt, 0.0, 3.0);
+        mods.HandguardRecoilPct = SafeMath.Clamp(handguardRec, -12.0, 10.0);
+        mods.ReceiverRecoilPct = SafeMath.Clamp(receiverRec, -12.0, 10.0);
+        if (pistolGripMod?.Template != null)
+        {
+            mods.HasPistolGrip = true;
+            mods.PistolGripErgonomics = SafeMath.FiniteClamp(pistolGripMod.Template.Ergonomics, -10.0, 30.0, 5.0);
+            mods.PistolGripRecoilPct = SafeMath.FiniteClamp(pistolGripMod.Template.Recoil, -10.0, 10.0, 0.0);
+        }
         mods.GasBlockRecoilPct = gasBlockRec;
 
         string stockNames = stockSubtreeMods.Count > 0

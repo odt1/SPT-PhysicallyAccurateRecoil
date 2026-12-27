@@ -13,6 +13,7 @@ internal static class RecoilSettings
     // 01. General
     public static ConfigEntry<bool> Enabled = null!;
     public static ConfigEntry<AssistPreset> AssistMode = null!;
+    public static ConfigEntry<float> PartParityScale = null!;
     public static ConfigEntry<bool> ShowDebugHud = null!;
     public static ConfigEntry<bool> ShowRecoilVisualizer = null!;
     public static ConfigEntry<KeyboardShortcut> DebugHudHotkey = null!;
@@ -94,6 +95,10 @@ internal static class RecoilSettings
         AssistMode = config.Bind(secGen, "Control Preset", AssistPreset.PurePhysicsCS, new ConfigDescription(
             "[Gameplay Assist] Quick presets for the camera/input helpers below. PurePhysicsCS = 100% manual mouse pull-down like CS (no game-driven recovery). Hybrid = mild help. TarkovAssist = closer to BSG's automatic stabilization.",
             null, new ConfigurationManagerAttributes { Order = 90 }));
+
+        PartParityScale = config.Bind(secGen, "BSG Part Stat Influence", 1.0f, new ConfigDescription(
+            "[Gameplay / Realism Blend] Controls how much BSG attachment stat tiers (stocks, foregrips, handguards, pistol grips, upper receivers) bleed into the physics simulation for gunbuilding diversity. 0% = Pure Physical Sim (mass, inertia, geometry, gas, buttpads, hydraulic buffers, grip style only). 100% = Balanced Tarkov Parity (default). 150% = Strong RPG progression.",
+            new AcceptableValueRange<float>(0.0f, 1.5f), new ConfigurationManagerAttributes { Order = 85, ShowRangeAsPercent = true }));
 
         ShowDebugHud = config.Bind(secGen, "Show Physics Debug HUD", false, new ConfigDescription(
             "[Visual Only] Shows a live gun-physics card on screen (kick energy, muzzle flip, stock lock, attachment effects, WeaponCustomizer offsets, and A/B last-burst comparison). Handy in the Hideout.",
@@ -191,8 +196,8 @@ internal static class RecoilSettings
             "[Visual Only] Boosts true shoulder compression (auto-compensated for your FOV / FOVFix scale) into screen kickback. 1.0 = exact 1:1 physical cm (~18mm on 5.56); 1.5 = gentle boost so you feel it visually.",
             new AcceptableValueRange<float>(0.5f, 4.0f), new ConfigurationManagerAttributes { Order = 170, IsAdvanced = true }));
 
-        ErgoInfluenceHalfSpan = config.Bind(secTune, "Ergonomics Influence (+/- Half-Span)", 0.12f, new ConfigDescription(
-            "[Magic Number] How much EFT Ergonomics (0..100) swings weapon handling stiffness. BSG doesn't use Ergo for recoil; 0.12 gives a subtle +/-12% feel bonus for high-Ergo builds. Set to 0 to decouple Ergo completely.",
+        ErgoInfluenceHalfSpan = config.Bind(secTune, "Ergonomics Influence (+/- Half-Span)", 0.04f, new ConfigDescription(
+            "[Magic Number] How much global EFT Ergonomics (0..100) polishes lateral hold steadiness and sight settling. Kept subtle (+/-4% default) so lightweight max-Ergo parts don't beat dedicated heavy recoil furniture. Set to 0 to decouple global Ergo from recoil completely.",
             new AcceptableValueRange<float>(0.0f, 0.40f), new ConfigurationManagerAttributes { Order = 160, IsAdvanced = true }));
 
         MuzzleBrakeMaxGasCut = config.Bind(secTune, "Muzzle Brake Max Gas Redirection", 0.95f, new ConfigDescription(
@@ -207,20 +212,20 @@ internal static class RecoilSettings
             "[Approximation] Ceiling on gas slowdown inside a baffled suppressor (conventional baffle cans trap more gas than flow-through cans at the cost of higher bolt backpressure, plus muzzle-tip weight).",
             new AcceptableValueRange<float>(0.05f, 0.80f), new ConfigurationManagerAttributes { Order = 130, IsAdvanced = true }));
 
-        StockBaseQuality = config.Bind(secTune, "Stock Baseline Coupling Quality", 0.84f, new ConfigDescription(
+        StockBaseQuality = config.Bind(secTune, "Stock Baseline Coupling Quality", 0.79f, new ConfigDescription(
             "[Magic Number] How good a basic unfolded stock already is before meta -Recoil% upgrades. Higher = smaller gap between cheap stocks and meta stocks (more realistic); lower = bigger RPG mod gap.",
             new AcceptableValueRange<float>(0.50f, 1.00f), new ConfigurationManagerAttributes { Order = 120, IsAdvanced = true }));
 
-        StockBoreTrimGain = config.Bind(secTune, "Stock Bore-Offset Trim Gain", 0.24f, new ConfigDescription(
+        StockBoreTrimGain = config.Bind(secTune, "Stock Bore-Offset Trim Gain", 0.28f, new ConfigDescription(
             "[Magic Number] How much a stock's -Recoil% stat reduces the vertical bore-to-shoulder lever arm. Raise if you want high-tier stocks to flatten climb more aggressively.",
             new AcceptableValueRange<float>(0.0f, 0.60f), new ConfigurationManagerAttributes { Order = 110, IsAdvanced = true }));
 
-        ForegripRecoilGain = config.Bind(secTune, "Foregrip -Recoil% Leverage Gain", 1.45f, new ConfigDescription(
-            "[Magic Number] Converts a foregrip's EFT -Recoil% stat into extra hand leverage (unlike BSG's flat cut, this adds diminishing rotational stability). 0 = foregrips only help via Ergonomics & hand position.",
+        ForegripRecoilGain = config.Bind(secTune, "Foregrip -Recoil% Leverage Gain", 1.95f, new ConfigDescription(
+            "[Magic Number] Converts a foregrip's EFT -Recoil% stat into vertical/horizontal support-hand leverage (split by Vertical / Angled / Canted 45 style). 0 = foregrips only act through style geometry & hand position.",
             new AcceptableValueRange<float>(0.0f, 3.50f), new ConfigurationManagerAttributes { Order = 100, IsAdvanced = true }));
 
-        ReachInfluenceHalfSpan = config.Bind(secTune, "Support-Hand Reach (+/- Half-Span)", 0.14f, new ConfigDescription(
-            "[Approximation] How much placing your support hand farther forward on a longer rail (or via WeaponCustomizer) boosts leverage (+/-14% by default). Set to 0 to ignore grip distance.",
+        ReachInfluenceHalfSpan = config.Bind(secTune, "Support-Hand Reach (+/- Half-Span)", 0.15f, new ConfigDescription(
+            "[Approximation] How much placing your support hand farther forward on a longer rail (or via WeaponCustomizer) boosts leverage (+/-15% by default). Set to 0 to ignore grip distance.",
             new AcceptableValueRange<float>(0.0f, 0.40f), new ConfigurationManagerAttributes { Order = 90, IsAdvanced = true }));
 
         GasBlockMaxBcgCut = config.Bind(secTune, "Adjustable Gas Block Max BCG Cut", 0.32f, new ConfigDescription(
@@ -403,6 +408,7 @@ internal static class RecoilSettings
         static void Watch<T>(ConfigEntry<T> entry) => entry.SettingChanged += (_, _) => NotifyChanged();
 
         Watch(Enabled);
+        Watch(PartParityScale);
         Watch(CompensationAware);
         Watch(EnableRecoilControlSkill);
         Watch(EnableWeaponSkill);
@@ -472,6 +478,7 @@ internal static class RecoilSettings
         sim.Multipliers.StockCouplingScale = StockCouplingScale.Value;
         sim.Multipliers.ForegripLeverageScale = ForegripLeverageScale.Value;
         sim.Multipliers.WeaponCustomizerInfluence = WeaponCustomizerInfluence.Value;
+        sim.Multipliers.PartParityScale = PartParityScale.Value;
 
         sim.Multipliers.VisualKickBackGain = VisualKickBackGain.Value;
         sim.Multipliers.ErgoInfluenceHalfSpan = ErgoInfluenceHalfSpan.Value;
@@ -513,6 +520,7 @@ internal static class RecoilSettings
             StockCouplingScale = StockCouplingScale.Value,
             ForegripLeverageScale = ForegripLeverageScale.Value,
             WeaponCustomizerInfluence = WeaponCustomizerInfluence.Value,
+            PartParityScale = PartParityScale.Value,
             VisualKickBackGain = VisualKickBackGain.Value,
             ErgoInfluenceHalfSpan = ErgoInfluenceHalfSpan.Value,
             MuzzleBrakeMaxGasCut = MuzzleBrakeMaxGasCut.Value,

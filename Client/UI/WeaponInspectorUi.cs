@@ -658,10 +658,10 @@ internal static class WeaponInspectorUi
             state.VanillaRecoilFullString = state.VanillaRecoil?.FullStringValue;
         }
 
-        // Enrich vanilla Recoil % row on Mod cards so hovering -11% explains how PAR uses (or ignores!) it
+        // Enrich vanilla Recoil % row on Mod cards dynamically so changing BSG Part Stat Influence updates tooltips live
         if (state.VanillaRecoil != null)
         {
-            state.VanillaRecoil.FullStringValue = () => fullTooltip;
+            state.VanillaRecoil.FullStringValue = () => TryDescribeModRole(mod, out _, out string tip) ? tip : fullTooltip;
         }
 
         if (!state.IsPatched || !attrs.Exists(a => a.Id.Equals(AttrModRoleChip)))
@@ -675,8 +675,8 @@ internal static class WeaponInspectorUi
                 Name = "PAR Role",
                 DisplayNameFunc = static () => "PAR Role",
                 Base = static () => 0f,
-                StringValue = () => chipValue,
-                FullStringValue = () => fullTooltip,
+                StringValue = () => TryDescribeModRole(mod, out string cv, out _) ? cv : chipValue,
+                FullStringValue = () => TryDescribeModRole(mod, out _, out string tip) ? tip : fullTooltip,
                 DisplayType = static () => EItemAttributeDisplayType.Compact,
             });
         }
@@ -936,13 +936,22 @@ internal static class WeaponInspectorUi
         if (s.BcgImpulseNs > 0.01)
             sb.Append($" ({p.Archetype.BcgMassKg * 1000.0:0}g bolt)");
         sb.Append('\n');
-        sb.Append($"- Bracing: <b>{s.StockCoupling * 100.0:0}%</b> shoulder lock | <b>{s.HandLeverage:0.00}x</b> support-hand leverage\n");
+        sb.Append($"- Bracing: <b>{s.StockCoupling * 100.0:0}%</b> shoulder lock | <b>{s.HandLeverageYaw:0.00}x</b> lateral hold");
+        if (s.ActiveForegripStyle != ForegripStyle.None)
+            sb.Append($" ({FormatForegripStyleShort(s.ActiveForegripStyle)})");
+        sb.Append('\n');
+        if (s.HasButtpad)
+            sb.Append($"- <color={HexGood}>Rubber buttpad:</color> Cushions shock and reduces horizontal shoulder slip\n");
+        if (s.ActiveBufferTubeTier == BufferTubeTier.Hydraulic)
+            sb.Append($"- <color={HexGood}>Hydraulic buffer tube:</color> Strongly damps bolt-carrier bottom-out slam\n");
+        else if (s.ActiveBufferTubeTier == BufferTubeTier.Enhanced)
+            sb.Append($"- <color={HexGood}>Enhanced buffer tube:</color> Softens automatic bolt-carrier impact\n");
         if (s.EffectiveBackpressure >= 0.18)
             sb.Append($"- <color={HexWorse}>Suppressor backpressure:</color> +{s.EffectiveBackpressure * 100.0:0}% extra bolt slap\n");
         else if (d.HasAdjustableGasBlock)
             sb.Append($"- <color={HexGood}>Adjustable gas block:</color> Cuts bolt-carrier impact for smoother sprays\n");
 
-        sb.Append($"\n<color={HexGood}>How to tighten:</color> Unfold/attach a rigid stock, mount a foregrip farther forward on a longer rail, add an adjustable gas block, or choose a flow-through suppressor.\n");
+        sb.Append($"\n<color={HexGood}>How to tighten:</color> Unfold/attach a rigid stock + rubber buttpad, fit an Angled or Canted 45° grip (B-25U), add an adjustable gas block or hydraulic buffer, or pick a flow-through can.\n");
         AppendSimFooter(sb, p, usedDefaultAmmo);
         return sb.ToString();
     }
@@ -983,8 +992,20 @@ internal static class WeaponInspectorUi
         sb.Append($"<b><color={HexAccent}>Control / Shoulder Lock: {Math.Round(p.ControlLockPct):0}%</color></b>\n");
         sb.Append("How firmly the weapon is braced between your shoulder pocket and support hand.\n\n");
         sb.Append($"- Stock: <b>{d.StockItemName}</b> ({WeaponUiPreviewEvaluator.FormatStockShort(s.ActiveStockType)}, <b>{s.StockCoupling * 100.0:0}%</b> lock, <b>{s.BoreOffsetM * 1000.0:0} mm</b> bore height)\n");
-        sb.Append($"- Foregrip: <b>{d.ForegripItemName}</b> (<b>{s.HandLeverage:0.00}x</b> leverage at <b>{s.EffectiveHandguardReachM * 100.0:0} cm</b> reach)\n");
-        sb.Append($"- Ergonomics stability bonus: <b>{ergoPct:+0.0;-0.0;0}%</b> (from {p.Mods.TotalErgonomics:0} Ergo)\n");
+        string gripStyleNote = s.ActiveForegripStyle != ForegripStyle.None
+            ? $", {FormatForegripStyleShort(s.ActiveForegripStyle)}"
+            : string.Empty;
+        sb.Append($"- Foregrip: <b>{d.ForegripItemName}</b> (<b>{s.HandLeverage:0.00}x</b> V / <b>{s.HandLeverageYaw:0.00}x</b> H at <b>{s.EffectiveHandguardReachM * 100.0:0} cm</b> reach{gripStyleNote})\n");
+        if (s.HasButtpad || s.ActiveBufferTubeTier >= BufferTubeTier.Enhanced)
+        {
+            sb.Append("- Stock tuning: ");
+            if (s.HasButtpad) sb.Append("<b>Rubber Recoil Pad</b> (anti-slip & shock cushion)");
+            if (s.HasButtpad && s.ActiveBufferTubeTier >= BufferTubeTier.Enhanced) sb.Append(" | ");
+            if (s.ActiveBufferTubeTier == BufferTubeTier.Hydraulic) sb.Append("<b>Hydraulic Buffer</b> (-20% BCG slam)");
+            else if (s.ActiveBufferTubeTier == BufferTubeTier.Enhanced) sb.Append("<b>Enhanced Buffer</b> (-BCG slam)");
+            sb.Append('\n');
+        }
+        sb.Append($"- Ergonomics settle polish: <b>{ergoPct:+0.0;-0.0;0}%</b> (from {p.Mods.TotalErgonomics:0} Ergo)\n");
         if (d.UsedWeaponCustomizerGrip || d.UsedWeaponCustomizerStock)
         {
             sb.Append($"- <color={HexCyan}>WeaponCustomizer active:</color> ");
@@ -1055,8 +1076,8 @@ internal static class WeaponInspectorUi
         if (halfSpanPct > 0.1)
         {
             string tone = bonusPct >= 0.0 ? HexGood : HexWorse;
-            sb.Append($"<b>PAR Handling Bonus:</b> <color={tone}>{bonusPct:+0.0;-0.0;0}%</color> weapon hold stiffness and muzzle settle speed (scales \u00B1{halfSpanPct:0}% across 0-100 Ergo).\n");
-            sb.Append($"<color={HexMuted}>Heavy cans and long barrels lower Ergo, trading snappy handling for steadier recoil mass.</color>");
+            sb.Append($"<b>PAR Handling Polish:</b> <color={tone}>{bonusPct:+0.0;-0.0;0}%</color> lateral hold & faster sight settling (scales \u00B1{halfSpanPct:0}% across 0-100 Ergo, without overriding heavy recoil furniture).\n");
+            sb.Append($"<color={HexMuted}>Trade-off: High-Ergo parts give faster ADS, stamina, and sight snap; heavy rails, vertical grips, and cans trade Ergo for flatter recoil.</color>");
         }
         else
         {
@@ -1288,20 +1309,46 @@ internal static class WeaponInspectorUi
             return true;
         }
 
-        // 3. Stocks & Stock Adapters
+        // 3. Stocks, Rubber Buttpads, & Buffer Tubes
         if (mod is Stock st)
         {
+            if (PartClassificationRules.IsRubberButtpad(search))
+            {
+                chipValue = "Recoil Pad";
+                tooltip = BuildModTooltip(itemName, "Rubber Recoil Buttpad",
+                    $"Cushions shoulder-pocket kick ({weightGrams} g), cutting cheek shock by ~15-24%, reducing horizontal shoulder slip, and improving rearward Z damping.",
+                    vanillaRec, usedAsTier: true);
+                return true;
+            }
+
             if (PartClassificationRules.IsNonButtstockAccessoryOrGrip(search))
             {
                 chipValue = "Accessory";
                 tooltip = BuildModTooltip(itemName, "Stock Accessory / End Cap",
-                    $"Not a full shoulder buttstock ({weightGrams} g). Contributes weight and Ergonomics; buttpad upgrades on a stock add minor stock-tier coupling.",
+                    $"Not a full shoulder buttstock ({weightGrams} g). Contributes weight and Ergonomics only.",
                     vanillaRec, usedAsTier: false);
                 return true;
             }
 
+            BufferTubeTier btTier = PartClassificationRules.ClassifyBufferTubeTier(search, vanillaRec);
             bool needsButt = PartClassificationRules.RequiresPopulatedChildButtstockSlot(search, vanillaRec)
                 && EftWeaponSynthesizer.HasEmptyButtstockChildSlot(st.Slots);
+            if (btTier == BufferTubeTier.Hydraulic)
+            {
+                chipValue = "Hydraulic Buffer";
+                tooltip = BuildModTooltip(itemName, "Hydraulic Recoil Buffer Tube",
+                    $"Internal hydraulic shock absorber ({weightGrams} g) cuts Stage 2 bolt-carrier slam (~-20%), extends deceleration stroke, and softens rearward kickback. Requires an attached buttstock for shoulder lock.",
+                    vanillaRec, usedAsTier: true);
+                return true;
+            }
+            if (btTier == BufferTubeTier.Enhanced)
+            {
+                chipValue = "Enhanced Buffer";
+                tooltip = BuildModTooltip(itemName, "Enhanced Buffer Tube",
+                    $"Upgraded receiver extension ({weightGrams} g) damps Stage 2 bolt-carrier impact (~-9-13%) for smoother automatic sprays. Requires an attached buttstock for shoulder lock.",
+                    vanillaRec, usedAsTier: true);
+                return true;
+            }
             if (needsButt)
             {
                 chipValue = "Stock Adapter";
@@ -1327,7 +1374,7 @@ internal static class WeaponInspectorUi
             {
                 chipValue = "Inline Stock";
                 tooltip = BuildModTooltip(itemName, "Inline / Rigid Buttstock",
-                    $"Aligns straight behind the barrel bore for the lowest vertical flip leverage and firm shoulder lock ({weightGrams} g).",
+                    $"Aligns straight behind the barrel bore for the lowest vertical flip leverage and firm shoulder lock ({weightGrams} g). Higher-tier rigid stocks tighten lockup and cheek-weld steadiness.",
                     vanillaRec, usedAsTier: true);
             }
             else
@@ -1340,18 +1387,30 @@ internal static class WeaponInspectorUi
             return true;
         }
 
-        // 4. Pistol grip thumbhole stocks (e.g. Valmet M78)
-        if (mod is PistolGrip pg && PartClassificationRules.IsPistolGripThumbholeStock(
-                tpl.HasShoulderContact, search, EftWeaponSynthesizer.HasEmptyButtstockChildSlot(pg.Slots)))
+        // 4. Pistol Grips (both thumbhole stocks and standard ergonomic pistol grips!)
+        if (mod is PistolGrip pg)
         {
-            chipValue = "Thumbhole Stock";
-            tooltip = BuildModTooltip(itemName, "Integral Thumbhole Buttstock",
-                $"Combines grip and full shoulder buttstock ({weightGrams} g) to provide firm shoulder lock.",
-                vanillaRec, usedAsTier: true);
+            if (PartClassificationRules.IsPistolGripThumbholeStock(
+                    tpl.HasShoulderContact, search, EftWeaponSynthesizer.HasEmptyButtstockChildSlot(pg.Slots)))
+            {
+                chipValue = "Thumbhole Stock";
+                tooltip = BuildModTooltip(itemName, "Integral Thumbhole Buttstock",
+                    $"Combines grip and full shoulder buttstock ({weightGrams} g) to provide firm shoulder lock.",
+                    vanillaRec, usedAsTier: true);
+                return true;
+            }
+
+            bool parityOn = RecoilSettings.PartParityScale.Value > 0.01f;
+            chipValue = "Pistol Grip";
+            tooltip = BuildModTooltip(itemName, "Trigger-Hand Pistol Grip",
+                parityOn
+                    ? $"Improves ADS speed, stamina, and sight snap via Ergonomics ({tpl.Ergonomics:+0.#;-0.#;0}), plus gives a subtle trigger-hand control & horizontal steadiness bonus above baseline grips ({weightGrams} g; scales with BSG Part Stat Influence)."
+                    : $"Improves ADS speed, stamina, and sight settling via Ergonomics ({tpl.Ergonomics:+0.#;-0.#;0}) ({weightGrams} g). Pure Sim mode (0% BSG Part Stat Influence) disables extra grip recoil bonuses.",
+                vanillaRec, usedAsTier: parityOn && Math.Abs(vanillaRec) >= 0.1);
             return true;
         }
 
-        // 5. Foregrips
+        // 5. Foregrips (Vertical vs Angled vs Canted 45° B-25U)
         if (mod is Foregrip)
         {
             if (PartClassificationRules.IsCarryHandleNotForegrip(search))
@@ -1363,25 +1422,60 @@ internal static class WeaponInspectorUi
                 return true;
             }
 
-            chipValue = "Foregrip";
-            tooltip = BuildModTooltip(itemName, "Support-Hand Foregrip",
-                $"Boosts support-hand rotational control and steadiness ({weightGrams} g). Mounting it farther forward on a longer handguard increases leverage even more.",
-                vanillaRec, usedAsTier: true);
-            return true;
+            ForegripStyle fgStyle = PartClassificationRules.ClassifyForegripStyle(search);
+            switch (fgStyle)
+            {
+                case ForegripStyle.Canted45:
+                    chipValue = "Canted 45\u00B0 Grip";
+                    tooltip = BuildModTooltip(itemName, "Canted 45\u00B0 Hybrid Foregrip (Anti-Drift)",
+                        $"45\u00B0 offset palm alignment ({weightGrams} g) pairs strong vertical pull control with elite horizontal tracking and cuts shoulder lateral drift & barrel roll (~-35%) during full-auto.",
+                        vanillaRec, usedAsTier: true);
+                    return true;
+                case ForegripStyle.Angled:
+                    chipValue = "Angled Grip";
+                    tooltip = BuildModTooltip(itemName, "Angled / C-Clamp Foregrip (Horizontal + Snap)",
+                        $"Supports a thumb-over-bore C-clamp ({weightGrams} g): excels at horizontal yaw stability, sight settle, and high-Ergo handling, with milder vertical climb pull than a full vertical grip.",
+                        vanillaRec, usedAsTier: true);
+                    return true;
+                default:
+                    chipValue = "Vertical Grip";
+                    tooltip = BuildModTooltip(itemName, "Vertical Control Foregrip (Vertical Climb)",
+                        $"Full upright anchor ({weightGrams} g) lets you pull straight back and down against muzzle rise for the strongest vertical climb suppression, trading Ergonomics on heavy models.",
+                        vanillaRec, usedAsTier: true);
+                    return true;
+            }
         }
 
-        // 6. Handguards
+        // 6. Handguards (Forward Inertia + Reach + Tunable BSG Rigidity)
         if (mod is Handguard)
         {
             int extraCells = Math.Max(0, tpl.ExtraSizeLeft);
+            bool parityOn = RecoilSettings.PartParityScale.Value > 0.01f && vanillaRec <= -0.1;
             chipValue = extraCells >= 2 ? "Long Rail" : "Handguard";
-            tooltip = BuildModTooltip(itemName, extraCells >= 2 ? "Extended Handguard (+Reach)" : "Handguard",
-                $"Affects physics via weight ({weightGrams} g), Ergonomics, and how far forward your support hand can grip the barrel (longer handguards increase leverage). Flat vanilla -Recoil% is ignored.",
-                vanillaRec, usedAsTier: false);
+            tooltip = BuildModTooltip(itemName, extraCells >= 2 ? "Extended Handguard (+Inertia & Reach)" : "Handguard (+Front Mass)",
+                parityOn
+                    ? $"Places {weightGrams} g out along the front end for real rotational inertia, sets forward support-hand reach, and adds mild rail rigidity stability from its tier (scales with BSG Part Stat Influence)."
+                    : $"Places {weightGrams} g out along the front end for real rotational inertia and sets forward support-hand reach (longer rails increase leverage).",
+                vanillaRec, usedAsTier: parityOn);
             return true;
         }
 
-        // 7. Gas blocks
+        // 7. Upper Receivers, Dust Covers, & Pistol Slides
+        if (mod is Receiver)
+        {
+            if (Math.Abs(vanillaRec) < 0.1)
+                return false;
+            bool parityOn = RecoilSettings.PartParityScale.Value > 0.01f;
+            chipValue = "Upper / Slide";
+            tooltip = BuildModTooltip(itemName, "Upper Receiver / Slide (Cycle Smoothness)",
+                parityOn
+                    ? $"Adds subtle bolt-carrier / slide cycle smoothness and rigidity stability ({weightGrams} g; scales with BSG Part Stat Influence in F12)."
+                    : $"Affects weapon weight ({weightGrams} g) and Ergonomics. Pure Sim mode (0% BSG Part Stat Influence) disables upper/slide recoil stat bonuses.",
+                vanillaRec, usedAsTier: parityOn);
+            return true;
+        }
+
+        // 8. Gas blocks
         if (mod is Gasblock gb)
         {
             double wtKg = SafeMath.FiniteClamp(tpl.Weight, 0.01, 2.0, 0.10);
@@ -1396,16 +1490,27 @@ internal static class WeaponInspectorUi
             }
             else
             {
+                bool hgComboParity = hasHgSlots && RecoilSettings.PartParityScale.Value > 0.01f && vanillaRec <= -0.1;
                 chipValue = hasHgSlots ? "Gas Tube Rail" : "Fixed Gas Block";
                 tooltip = BuildModTooltip(itemName, hasHgSlots ? "Gas Tube / Handguard Combo" : "Fixed Gas Block",
-                    $"Non-adjustable gas block ({weightGrams} g). Does not reduce bolt-carrier impulse in PAR; affects mass and Ergonomics only.",
-                    vanillaRec, usedAsTier: false);
+                    hasHgSlots
+                        ? $"Acts as a forward handguard rail ({weightGrams} g): adds front-end rotational inertia{(hgComboParity ? " and mild rail rigidity stability (scales with BSG Part Stat Influence)" : "")}, without adjustable gas-bleed."
+                        : $"Non-adjustable gas block ({weightGrams} g). Does not reduce bolt-carrier impulse in PAR; affects mass and Ergonomics only.",
+                    vanillaRec, usedAsTier: hgComboParity);
             }
             return true;
         }
 
         return false;
     }
+
+    private static string FormatForegripStyleShort(ForegripStyle style) => style switch
+    {
+        ForegripStyle.Vertical => "Vertical",
+        ForegripStyle.Angled => "Angled",
+        ForegripStyle.Canted45 => "Canted 45\u00B0",
+        _ => "None",
+    };
 
     private static string BuildModTooltip(string itemName, string roleTitle, string plainDesc, double vanillaRec, bool usedAsTier)
     {

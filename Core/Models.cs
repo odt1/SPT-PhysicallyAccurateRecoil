@@ -35,6 +35,22 @@ public enum StockType
     FoldedOrNone,
 }
 
+public enum ForegripStyle
+{
+    None,
+    Vertical,
+    Angled,
+    Canted45,
+}
+
+public enum BufferTubeTier
+{
+    None,
+    Standard,
+    Enhanced,
+    Hydraulic,
+}
+
 public enum Stance
 {
     Standing,
@@ -169,10 +185,14 @@ public sealed class WeaponModInput
     public double MuzzleBackpressure { get; set; } = 0.0;
     public bool MuzzleSealedAdapterPresent { get; set; } = false;
 
-    // Stock subtree
+    // Stock subtree (buttstock, optional rubber buttpad, and buffer tube tier)
     public StockType StockType { get; set; } = StockType.Inline;
     public double StockRecoilPct { get; set; } = -20.0;
     public double StockWeightKg { get; set; } = 0.857;
+    public bool HasButtpad { get; set; } = false;
+    public double ButtpadRecoilPct { get; set; } = 0.0;
+    public BufferTubeTier BufferTubeTier { get; set; } = BufferTubeTier.None;
+    public double BufferTubeRecoilPct { get; set; } = 0.0;
 
     // Optional com.tyfon.weaponcustomizer bone deltas in weapon-root space (meters)
     // StockAxialDeltaM: positive = extended rearward (longer length of pull), negative = collapsed forward.
@@ -181,9 +201,16 @@ public sealed class WeaponModInput
     public double StockVerticalDeltaM { get; set; } = 0.0;
     public bool HasCustomForegripReach { get; set; } = false;
 
-    // Support hand, ergonomics, gas block, and mass breakdown
+    // Support hand, handguard, pistol grip, receiver/slide, ergonomics, gas block, and mass breakdown
+    public ForegripStyle ForegripStyle { get; set; } = ForegripStyle.None;
     public double ForegripRecoilPct { get; set; } = 0.0;
     public double HandguardReachM { get; set; } = 0.28;
+    public double HandguardWeightKg { get; set; } = 0.0;
+    public double HandguardRecoilPct { get; set; } = 0.0;
+    public bool HasPistolGrip { get; set; } = false;
+    public double PistolGripErgonomics { get; set; } = 5.0;
+    public double PistolGripRecoilPct { get; set; } = 0.0;
+    public double ReceiverRecoilPct { get; set; } = 0.0;
     public double GasBlockRecoilPct { get; set; } = 0.0;
     public double TotalErgonomics { get; set; } = 52.0;
     public double ChassisMassKg { get; set; } = 1.500;
@@ -257,16 +284,19 @@ public sealed class AdvancedMultipliers
     public double ForegripLeverageScale { get; set; } = 1.0;
     public double WeaponCustomizerInfluence { get; set; } = 1.0;
 
+    // Gameplay-Parity Blend (0.0 = Pure Physical Sim, 1.0 = Balanced Tarkov Parity, 1.5 = Strong RPG)
+    public double PartParityScale { get; set; } = 1.0;
+
     // Tunable Model Parameters ("Judgment Calls" - all exposed in F12 Advanced Settings)
     public double VisualKickBackGain { get; set; } = 1.5;
-    public double ErgoInfluenceHalfSpan { get; set; } = 0.12;
+    public double ErgoInfluenceHalfSpan { get; set; } = 0.04;
     public double MuzzleBrakeMaxGasCut { get; set; } = 0.95;
     public double CompensatorMaxPortFrac { get; set; } = 0.018;
     public double SuppressorMaxGasCut { get; set; } = 0.55;
-    public double StockBaseQuality { get; set; } = 0.84;
-    public double StockBoreTrimGain { get; set; } = 0.24;
-    public double ForegripRecoilGain { get; set; } = 1.45;
-    public double ReachInfluenceHalfSpan { get; set; } = 0.14;
+    public double StockBaseQuality { get; set; } = 0.79;
+    public double StockBoreTrimGain { get; set; } = 0.28;
+    public double ForegripRecoilGain { get; set; } = 1.95;
+    public double ReachInfluenceHalfSpan { get; set; } = 0.15;
     public double GasBlockMaxBcgCut { get; set; } = 0.32;
     public double TorsoPitchYieldRate { get; set; } = 3.6;
     public double TorsoYawYieldRate { get; set; } = 2.3;
@@ -311,14 +341,21 @@ public readonly struct WeaponPhysicsSnapshot
     public readonly double RiflingRollImpulseNms;
     public readonly double StockCoupling;
     public readonly double HandLeverage;
+    public readonly double HandLeverageYaw;
+    public readonly double GripYawJitterMult;
+    public readonly double GripRollStabilityMult;
+    public readonly double ButtpadDampingBonus;
     public readonly double ErgoFactor;
     public readonly double CheekShockFactor;
     public readonly double BlastConcussion;
     public readonly double EffectiveMoa;
 
-    // Diagnostic mirrors for Debug HUD
+    // Diagnostic mirrors for Debug HUD & Weapon Inspector UI
     public readonly MuzzleType ActiveMuzzleType;
     public readonly StockType ActiveStockType;
+    public readonly ForegripStyle ActiveForegripStyle;
+    public readonly BufferTubeTier ActiveBufferTubeTier;
+    public readonly bool HasButtpad;
     public readonly double EffectiveBackpressure;
     public readonly double EffectiveHandguardReachM;
     public readonly double AppliedStockAxialDeltaM;
@@ -362,7 +399,14 @@ public readonly struct WeaponPhysicsSnapshot
         double effectiveHandguardReachM,
         double appliedStockAxialDeltaM,
         double appliedStockVerticalDeltaM,
-        string ammoSanitizerTag = "")
+        string ammoSanitizerTag = "",
+        double handLeverageYaw = -1.0,
+        double gripYawJitterMult = 1.0,
+        double gripRollStabilityMult = 1.0,
+        double buttpadDampingBonus = 0.0,
+        ForegripStyle activeForegripStyle = ForegripStyle.None,
+        BufferTubeTier activeBufferTubeTier = BufferTubeTier.None,
+        bool hasButtpad = false)
     {
         WeaponMassKg = weaponMassKg;
         PitchInertia = pitchInertia;
@@ -390,12 +434,19 @@ public readonly struct WeaponPhysicsSnapshot
         RiflingRollImpulseNms = riflingRollImpulseNms;
         StockCoupling = stockCoupling;
         HandLeverage = handLeverage;
+        HandLeverageYaw = handLeverageYaw > 0.0 ? handLeverageYaw : handLeverage;
+        GripYawJitterMult = gripYawJitterMult;
+        GripRollStabilityMult = gripRollStabilityMult;
+        ButtpadDampingBonus = buttpadDampingBonus;
         ErgoFactor = ergoFactor;
         CheekShockFactor = cheekShockFactor;
         BlastConcussion = blastConcussion;
         EffectiveMoa = effectiveMoa;
         ActiveMuzzleType = activeMuzzleType;
         ActiveStockType = activeStockType;
+        ActiveForegripStyle = activeForegripStyle;
+        ActiveBufferTubeTier = activeBufferTubeTier;
+        HasButtpad = hasButtpad;
         EffectiveBackpressure = effectiveBackpressure;
         EffectiveHandguardReachM = effectiveHandguardReachM;
         AppliedStockAxialDeltaM = appliedStockAxialDeltaM;

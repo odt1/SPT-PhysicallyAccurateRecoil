@@ -267,13 +267,21 @@ internal static class PhysicsDebugHud
         _cachedStockText = $"{s.StockCoupling * 100:F0}% ({FormatStockType(s.ActiveStockType, d.StockLabel)})";
 
         // Bar 4: Hand Control
-        double controlCombined = s.HandLeverage * s.ErgoFactor;
-        _cachedCtrlNorm = Mathf.Clamp01((float)((controlCombined - 0.72) / 0.68));
+        double avgHandLev = 0.5 * (s.HandLeverage + s.HandLeverageYaw);
+        double controlCombined = avgHandLev * s.ErgoFactor;
+        _cachedCtrlNorm = Mathf.Clamp01((float)((controlCombined - 0.72) / 0.72));
         double ergoPct = (s.ErgoFactor - 1.0) * 100.0;
         if (Math.Abs(ergoPct) < 0.5) ergoPct = 0.0;
+        string gripTag = s.ActiveForegripStyle switch
+        {
+            ForegripStyle.Canted45 => "45d ",
+            ForegripStyle.Angled => "Ang ",
+            ForegripStyle.Vertical => "Vert ",
+            _ => "",
+        };
         _cachedCtrlText = unstockedPistol
             ? $"{controlCombined:F2}x (handgun hold, ergo {ergoPct:+0;-0;0}%)"
-            : $"{controlCombined:F2}x (reach {s.EffectiveHandguardReachM * 100:F0}cm, ergo {ergoPct:+0;-0;0}%)";
+            : $"{s.HandLeverage:F2}V/{s.HandLeverageYaw:F2}H ({gripTag}{s.EffectiveHandguardReachM * 100:F0}cm, ergo {ergoPct:+0;-0;0}%)";
 
         // Optional WeaponCustomizer line
         _cachedHasWc = d.UsedWeaponCustomizerStock || d.UsedWeaponCustomizerGrip;
@@ -296,7 +304,7 @@ internal static class PhysicsDebugHud
 
         // Attachment plain-English breakdown
         _cachedMuzzleLine = BuildMuzzleSummary(s, d);
-        _cachedRigLine = BuildStockGripSummary(d);
+        _cachedRigLine = BuildStockGripSummary(s, d);
         _cachedCycleLine = BuildCycleSummary(sim.Archetype, s, d);
 
         _cachedCustomF12 = HasCustomF12Settings(sim.Multipliers, sim.Operator);
@@ -696,12 +704,12 @@ internal static class PhysicsDebugHud
         return $"Muzzle: {name} ({deviceKind}: -{gasCutPct:F0}% gas / -{s.BrakeReductionPct:F0}% kick{compNote}{lowGasNote})";
     }
 
-    private static string BuildStockGripSummary(in EftWeaponSynthesizer.SynthesisDiagnostics d)
+    private static string BuildStockGripSummary(in WeaponPhysicsSnapshot s, in EftWeaponSynthesizer.SynthesisDiagnostics d)
     {
-        string stockPart = Trunc(d.StockItemName, 24);
+        string stockPart = Trunc(d.StockItemName, 22) + (s.HasButtpad ? " +Pad" : "");
         string gripPart = d.ForegripItemName == "None"
             ? "No Foregrip"
-            : Trunc(d.ForegripItemName, 22);
+            : Trunc(d.ForegripItemName, 20);
         return $"Rig: Stock [{stockPart}] | Grip [{gripPart}]";
     }
 
@@ -735,6 +743,10 @@ internal static class PhysicsDebugHud
         string modNote = string.Empty;
         if (d.HasAdjustableGasBlock)
             modNote += " | Adj. Gas";
+        if (s.ActiveBufferTubeTier == BufferTubeTier.Hydraulic)
+            modNote += " | Hydr.Buf";
+        else if (s.ActiveBufferTubeTier == BufferTubeTier.Enhanced)
+            modNote += " | Enh.Buf";
         if (bpPctScale > 0.0 && s.EffectiveBackpressure >= 0.18)
             modNote += $" | Can BP +{s.EffectiveBackpressure * bpPctScale:F0}%";
 
@@ -757,6 +769,7 @@ internal static class PhysicsDebugHud
             || Math.Abs(m.StockCouplingScale - d.StockCouplingScale) > 1e-3
             || Math.Abs(m.ForegripLeverageScale - d.ForegripLeverageScale) > 1e-3
             || Math.Abs(m.WeaponCustomizerInfluence - d.WeaponCustomizerInfluence) > 1e-3
+            || Math.Abs(m.PartParityScale - d.PartParityScale) > 1e-3
             || Math.Abs(m.VisualKickBackGain - d.VisualKickBackGain) > 1e-3
             || Math.Abs(m.ErgoInfluenceHalfSpan - d.ErgoInfluenceHalfSpan) > 1e-4
             || Math.Abs(m.MuzzleBrakeMaxGasCut - d.MuzzleBrakeMaxGasCut) > 1e-3
@@ -790,6 +803,7 @@ internal static class PhysicsDebugHud
         }
 
         AddIf(Math.Abs(m.GlobalRecoilScale - d.GlobalRecoilScale) > 1e-3, $"Glob {m.GlobalRecoilScale:0.##}x");
+        AddIf(Math.Abs(m.PartParityScale - d.PartParityScale) > 1e-3, $"Parity {m.PartParityScale * 100:0}%");
         AddIf(Math.Abs(m.VerticalClimbScale - d.VerticalClimbScale) > 1e-3, $"V {m.VerticalClimbScale:0.##}x");
         AddIf(Math.Abs(m.HorizontalYawScale - d.HorizontalYawScale) > 1e-3, $"H {m.HorizontalYawScale:0.##}x");
         AddIf(Math.Abs(op.TorsoCompliance - 1.0) > 1e-3, $"Comp {op.TorsoCompliance:0.##}x");

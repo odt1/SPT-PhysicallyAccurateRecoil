@@ -438,7 +438,10 @@ internal static class Program
         // 14. NEW: Deterministic Weapon UI Preview Evaluator (scores, degrees, traces, monotonicity)
         RunWeaponUiPreviewTests();
 
-        // 15. Real Assembly-CSharp.dll Harmony target & parameter-name verification
+        // 15. NEW: Attachment Diversity, Foregrip Split (RK-1/B-25U), Buttpad/Hydraulic Buffer, & Tunable BSG Parity
+        RunPartParityAndDiversityTests();
+
+        // 16. Real Assembly-CSharp.dll Harmony target & parameter-name verification
         VerifyHarmonyTargets();
 
         Console.WriteLine($"\nALL {_passed} CORE + PHYSICS + CLASSIFIER + HARMONY ASSERTIONS PASSED!");
@@ -998,6 +1001,181 @@ internal static class Program
             $"SV98={pBolt.VerticalScore:F0}V/{pBolt.HorizontalScore:F0}H");
     }
 
+    private static void RunPartParityAndDiversityTests()
+    {
+        // 1. Foregrip, Buttpad, & Buffer Tube classifier unit checks
+        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_zenit_b25u_rk_1 Zenit RK-1 tactical foregrip on B-25U mount") == ForegripStyle.Canted45, "RK-1 on B-25U must classify as Canted45");
+        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_zenit_rk_2 Zenit RK-2 tactical foregrip") == ForegripStyle.Vertical, "Zenit RK-2 must classify as Vertical");
+        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_zenit_rk_1 Zenit RK-1 tactical foregrip") == ForegripStyle.Vertical, "Zenit RK-1 straight must classify as Vertical");
+        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_hera_arms_cqr_grip Hera Arms CQR") == ForegripStyle.Vertical, "Hera CQR must classify as Vertical");
+        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_magpul_afg_blk Magpul AFG") == ForegripStyle.Angled, "Magpul AFG must classify as Angled");
+        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_stark_se_5_express_grip Stark SE-5") == ForegripStyle.Angled, "Stark SE-5 must classify as Angled");
+        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_fortis_shift Fortis Shift") == ForegripStyle.Angled, "Fortis Shift must classify as Angled");
+        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_strike_industries_cobra_tactical Cobra") == ForegripStyle.Angled, "Cobra Tactical must classify as Angled");
+        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_zenit_rk_6 Zenit RK-6") == ForegripStyle.Angled, "Zenit RK-6 stubby must classify as Angled");
+        Assert(PartClassificationRules.IsRubberButtpad("stock_ak_izhmash_6g15u_butt_pad AK GP-25 recoil pad"), "6G15U must be RubberButtpad");
+        Assert(PartClassificationRules.IsRubberButtpad("stock_ar15_magpul_rubber_butt_pad MOE RBP"), "MOE RBP must be RubberButtpad");
+        Assert(!PartClassificationRules.IsRubberButtpad("stock_mk16_fn_scar_folding_stock_cheek SCAR cheek rest"), "Cheek rest must NOT be RubberButtpad");
+        Assert(PartClassificationRules.ClassifyBufferTubeTier("stock_ar15_mesa_crosshair_hydraulic_buffer_tube", -2.5) == BufferTubeTier.Hydraulic, "Mesa Crosshair must be Hydraulic");
+        Assert(PartClassificationRules.ClassifyBufferTubeTier("stock_ar15_hk_enhanced_stock_tube", -2.0) == BufferTubeTier.Enhanced, "HK Enhanced tube must be Enhanced");
+        Assert(PartClassificationRules.ClassifyBufferTubeTier("stock_ar15_strike_industries_advanced_receiver_extension", -2.0) == BufferTubeTier.Enhanced, "Strike ARE must be Enhanced");
+        Assert(PartClassificationRules.ClassifyBufferTubeTier("stock_ar15_colt_stock_tube_std", -1.0) == BufferTubeTier.Standard, "Colt std tube must be Standard");
+        Assert(PartClassificationRules.ClassifyBufferTubeTier("stock_sa58_ds_arms_para_folding_buffer_tube_adapter", 0.0) == BufferTubeTier.None, "Folding adapter must NOT be BufferTube");
+
+        // 2. Build realistic M4A1 progression (all keeping A2 Flash Hider so we test pure furniture diversity!)
+        var (m4Spec, m4Ammo, _) = MakeM4A1();
+        WeaponModInput MakeStockM4Base() => new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 3.25,
+            DirectSpeedFactor = 1.0,
+            BarrelLengthIn = 14.5,
+            RefBarrelLengthIn = 16.0,
+            BarrelWeightKg = 0.51,
+            MuzzleType = MuzzleType.FlashHider,
+            MuzzleRecoilPct = -5.0,
+            MuzzleWeightKg = 0.064,
+            StockType = StockType.Inline,
+            StockRecoilPct = -19.0, // M4SS budget stock
+            StockWeightKg = 0.36,
+            BufferTubeTier = BufferTubeTier.Standard,
+            BufferTubeRecoilPct = -1.0,
+            ForegripStyle = ForegripStyle.None,
+            ForegripRecoilPct = 0.0,
+            HandguardReachM = 0.24,
+            HandguardWeightKg = 0.18,
+            HandguardRecoilPct = 0.0,
+            HasPistolGrip = true,
+            PistolGripErgonomics = 5.0, // A2 grip
+            ReceiverRecoilPct = -1.0, // M4A1 std upper
+            GasBlockRecoilPct = 0.0,
+            TotalErgonomics = 54.0,
+            AmmoMassKg = 0.36,
+        };
+
+        var baseMods = MakeStockM4Base();
+        var baseEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, baseMods, new AdvancedMultipliers { PartParityScale = 1.0 });
+
+        // 3. Foregrip split & Ergo inversion fixed: RK-2 (-4%, -8 ergo) beats SE-5 (-2%, +8 ergo) & Shift (-1.5%, +8 ergo) in Vertical Climb,
+        //    while SE-5 beats straight RK-1/RK-2 in Horizontal Bounce, and RK-1 on B-25U is the elite anti-drift/horizontal hybrid!
+        var rk2Mods = MakeStockM4Base();
+        rk2Mods.ForegripStyle = ForegripStyle.Vertical; rk2Mods.ForegripRecoilPct = -4.0; rk2Mods.TotalWeaponWeightKg += 0.20; rk2Mods.TotalErgonomics -= 8.0;
+        var rk1Mods = MakeStockM4Base();
+        rk1Mods.ForegripStyle = ForegripStyle.Vertical; rk1Mods.ForegripRecoilPct = -3.0; rk1Mods.TotalWeaponWeightKg += 0.17; rk1Mods.TotalErgonomics += 1.0;
+        var b25uMods = MakeStockM4Base();
+        b25uMods.ForegripStyle = ForegripStyle.Canted45; b25uMods.ForegripRecoilPct = -3.0; b25uMods.TotalWeaponWeightKg += 0.18; b25uMods.TotalErgonomics += 2.0;
+        var se5Mods = MakeStockM4Base();
+        se5Mods.ForegripStyle = ForegripStyle.Angled; se5Mods.ForegripRecoilPct = -2.0; se5Mods.TotalWeaponWeightKg += 0.09; se5Mods.TotalErgonomics += 8.0;
+        var shiftMods = MakeStockM4Base();
+        shiftMods.ForegripStyle = ForegripStyle.Angled; shiftMods.ForegripRecoilPct = -1.5; shiftMods.TotalWeaponWeightKg += 0.09; shiftMods.TotalErgonomics += 8.0;
+
+        var rk2Eval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, rk2Mods);
+        var rk1Eval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, rk1Mods);
+        var b25uEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, b25uMods);
+        var se5Eval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, se5Mods);
+        var shiftEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, shiftMods);
+
+        Assert(rk2Eval.VerticalScore < se5Eval.VerticalScore && rk2Eval.VerticalScore < shiftEval.VerticalScore,
+            $"Ergo inversion regression: RK-2 ({rk2Eval.VerticalScore:F1}V) must beat SE-5 ({se5Eval.VerticalScore:F1}V) & Fortis Shift ({shiftEval.VerticalScore:F1}V) in Vertical Climb");
+        Assert(rk2Eval.VerticalScore < rk1Eval.VerticalScore && rk1Eval.VerticalScore < baseEval.VerticalScore,
+            $"Vertical grip tier ordering failed: RK-2={rk2Eval.VerticalScore:F1}V < RK-1={rk1Eval.VerticalScore:F1}V < Base={baseEval.VerticalScore:F1}V");
+        Assert(se5Eval.HorizontalScore < rk1Eval.HorizontalScore && se5Eval.HorizontalScore < baseEval.HorizontalScore,
+            $"Angled grip horizontal specialty failed: SE-5 ({se5Eval.HorizontalScore:F1}H) must beat straight RK-1 ({rk1Eval.HorizontalScore:F1}H) & Base ({baseEval.HorizontalScore:F1}H)");
+        Assert(b25uEval.HorizontalScore < rk1Eval.HorizontalScore && Math.Abs(b25uEval.BurstYawDriftDeg) < Math.Abs(rk1Eval.BurstYawDriftDeg),
+            $"RK-1/B-25U anti-drift niche failed: B-25U ({b25uEval.HorizontalScore:F1}H, drift={b25uEval.BurstYawDriftDeg:F2}d) must beat straight RK-1 ({rk1Eval.HorizontalScore:F1}H, drift={rk1Eval.BurstYawDriftDeg:F2}d)");
+        Assert(b25uEval.VerticalScore < se5Eval.VerticalScore,
+            $"RK-1/B-25U ({b25uEval.VerticalScore:F1}V) must beat Angled SE-5 ({se5Eval.VerticalScore:F1}V) in Vertical Climb");
+
+        // 4. Rubber buttpad cuts cheek shock, kickback Z, and horizontal bounce measurably
+        var padMods = MakeStockM4Base();
+        padMods.HasButtpad = true; padMods.ButtpadRecoilPct = -2.0; padMods.TotalWeaponWeightKg += 0.06;
+        var padEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, padMods);
+        Assert(padEval.Snapshot.CheekShockFactor < baseEval.Snapshot.CheekShockFactor * 0.88,
+            $"Rubber buttpad must visibly cut cheek shock: {padEval.Snapshot.CheekShockFactor:F3} vs {baseEval.Snapshot.CheekShockFactor:F3}");
+        Assert(padEval.PeakKickBackMm < baseEval.PeakKickBackMm && padEval.HorizontalScore < baseEval.HorizontalScore,
+            $"Rubber buttpad must reduce kickback Z ({padEval.PeakKickBackMm:F1} vs {baseEval.PeakKickBackMm:F1}mm) & horiz bounce ({padEval.HorizontalScore:F1} vs {baseEval.HorizontalScore:F1}H)");
+
+        // 5. Hydraulic & Enhanced buffer tubes visibly damp Stage 2 BCG slam & cushion duration
+        var enhTubeMods = MakeStockM4Base();
+        enhTubeMods.BufferTubeTier = BufferTubeTier.Enhanced; enhTubeMods.BufferTubeRecoilPct = -2.0;
+        var hydTubeMods = MakeStockM4Base();
+        hydTubeMods.BufferTubeTier = BufferTubeTier.Hydraulic; hydTubeMods.BufferTubeRecoilPct = -2.5; hydTubeMods.TotalWeaponWeightKg += 0.14;
+        var enhSnap = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, enhTubeMods);
+        var hydSnap = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, hydTubeMods);
+        Assert(hydSnap.BcgImpulseNs < enhSnap.BcgImpulseNs && enhSnap.BcgImpulseNs < baseEval.Snapshot.BcgImpulseNs,
+            $"Buffer tube BCG damping order failed: Hyd={hydSnap.BcgImpulseNs:F2} < Enh={enhSnap.BcgImpulseNs:F2} < Std={baseEval.Snapshot.BcgImpulseNs:F2}");
+        Assert(hydSnap.BcgBottomDurS > baseEval.Snapshot.BcgBottomDurS * 1.25,
+            $"Hydraulic buffer must extend bottom-out duration: {hydSnap.BcgBottomDurS * 1000:F1}ms vs {baseEval.Snapshot.BcgBottomDurS * 1000:F1}ms");
+
+        // 6. Forward handguard mass & rigidity (RIS II / SAI QD vs light plastic) boosts inertia & control
+        var hgMods = MakeStockM4Base();
+        hgMods.HandguardWeightKg = 0.45; hgMods.TotalWeaponWeightKg += 0.27; hgMods.HandguardReachM = 0.34; hgMods.HandguardRecoilPct = -3.5; hgMods.TotalErgonomics -= 5.0;
+        var hgEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, hgMods);
+        Assert(hgEval.Snapshot.PitchInertia > baseEval.Snapshot.PitchInertia * 1.09,
+            $"Forward handguard mass must visibly increase pitch inertia: {hgEval.Snapshot.PitchInertia:F3} vs {baseEval.Snapshot.PitchInertia:F3}");
+        Assert(hgEval.VerticalScore < baseEval.VerticalScore * 0.90 && hgEval.HorizontalScore < baseEval.HorizontalScore * 0.88,
+            $"Extended rigid rail must visibly beat plastic drop-in: {hgEval.VerticalScore:F1}V/{hgEval.HorizontalScore:F1}H vs {baseEval.VerticalScore:F1}V/{baseEval.HorizontalScore:F1}H");
+
+        // 7. Pistol Grip (+15 vs +5) & Upper Receiver (Vltor MUR-1S -4% vs std -1%): visible at 100% parity, zero at 0% Pure Sim!
+        var pgMods = MakeStockM4Base();
+        pgMods.PistolGripErgonomics = 15.0; pgMods.TotalErgonomics += 10.0;
+        var upperMods = MakeStockM4Base();
+        upperMods.ReceiverRecoilPct = -4.0;
+        var pgPar = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, pgMods, new AdvancedMultipliers { PartParityScale = 1.0 });
+        var upperPar = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, upperMods, new AdvancedMultipliers { PartParityScale = 1.0 });
+        var basePure = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, baseMods, new AdvancedMultipliers { PartParityScale = 0.0 });
+        var upperPure = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, upperMods, new AdvancedMultipliers { PartParityScale = 0.0 });
+        Assert(pgPar.VerticalScore < baseEval.VerticalScore && pgPar.HorizontalScore < baseEval.HorizontalScore * 0.96,
+            $"High-ergo pistol grip must give a subtle stability boost at 100% parity: {pgPar.VerticalScore:F1}V/{pgPar.HorizontalScore:F1}H vs {baseEval.VerticalScore:F1}V/{baseEval.HorizontalScore:F1}H");
+        Assert(upperPar.VerticalScore < baseEval.VerticalScore && upperPar.Snapshot.BcgImpulseNs < baseEval.Snapshot.BcgImpulseNs,
+            $"Billet upper (MUR-1S) must give subtle BCG & stability boost at 100% parity: {upperPar.VerticalScore:F1}V vs {baseEval.VerticalScore:F1}V");
+        AssertNear(upperPure.VerticalScore, basePure.VerticalScore, 1e-4,
+            "At PartParityScale=0% (Pure Sim), upper receiver BSG recoil stat must have zero effect");
+
+        // 8. Full furniture upgrade (same A2 Flash Hider!) hits Balanced Parity "B" target (~22-42% furniture spread)
+        //    and scales cleanly with PartParityScale (0% Pure Sim < 100% Parity < 150% Strong RPG)!
+        var fullFurn = MakeStockM4Base();
+        fullFurn.StockRecoilPct = -24.0; fullFurn.StockWeightKg = 0.72; fullFurn.TotalWeaponWeightKg = 3.95;
+        fullFurn.HasButtpad = true; fullFurn.ButtpadRecoilPct = -2.0;
+        fullFurn.BufferTubeTier = BufferTubeTier.Hydraulic; fullFurn.BufferTubeRecoilPct = -2.5;
+        fullFurn.ForegripStyle = ForegripStyle.Canted45; fullFurn.ForegripRecoilPct = -3.0;
+        fullFurn.HandguardReachM = 0.34; fullFurn.HandguardWeightKg = 0.45; fullFurn.HandguardRecoilPct = -3.5;
+        fullFurn.PistolGripErgonomics = 15.0; fullFurn.ReceiverRecoilPct = -4.0; fullFurn.GasBlockRecoilPct = -3.0;
+        fullFurn.TotalErgonomics = 56.0;
+
+        var furnPure = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, fullFurn, new AdvancedMultipliers { PartParityScale = 0.0 });
+        var furnBal = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, fullFurn, new AdvancedMultipliers { PartParityScale = 1.0 });
+        var furnRpg = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, fullFurn, new AdvancedMultipliers { PartParityScale = 1.5 });
+        double furnVertCutPct = (1.0 - furnBal.VerticalScore / baseEval.VerticalScore) * 100.0;
+        double furnHorizCutPct = (1.0 - furnBal.HorizontalScore / baseEval.HorizontalScore) * 100.0;
+        Assert(furnVertCutPct >= 20.0 && furnVertCutPct <= 42.0, $"Balanced Parity furniture vertical spread out of target 20-42%: {furnVertCutPct:F1}%");
+        Assert(furnHorizCutPct >= 24.0 && furnHorizCutPct <= 48.0, $"Balanced Parity furniture horiz spread out of target 24-48%: {furnHorizCutPct:F1}%");
+        Assert(furnRpg.VerticalScore < furnBal.VerticalScore && furnBal.VerticalScore < furnPure.VerticalScore,
+            $"PartParityScale monotonicity failed: 150%={furnRpg.VerticalScore:F1}V < 100%={furnBal.VerticalScore:F1}V < 0%={furnPure.VerticalScore:F1}V");
+
+        // 9. Smooth suppressor & brake curves: strictly monotonic across full -6%..-18% trader ladder (no early cap!)
+        double prevSuppImp = double.PositiveInfinity;
+        foreach (double rec in new[] { -6.0, -10.0, -13.0, -16.0, -18.0 })
+        {
+            var sm = MakeStockM4Base();
+            sm.MuzzleType = MuzzleType.Suppressor; sm.MuzzleRecoilPct = rec; sm.MuzzleWeightKg = 0.45;
+            double imp = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, sm).TotalImpulseNs;
+            Assert(imp < prevSuppImp - 0.005, $"Suppressor curve flatlined at {rec}%: {imp:F4} vs prev {prevSuppImp:F4}");
+            prevSuppImp = imp;
+        }
+        double prevBrkImp = double.PositiveInfinity;
+        foreach (double rec in new[] { -5.0, -8.0, -11.0, -14.0, -16.0, -18.0 })
+        {
+            var bm = MakeStockM4Base();
+            bm.MuzzleType = MuzzleType.MuzzleBrake; bm.MuzzleRecoilPct = rec; bm.MuzzleWeightKg = 0.11;
+            double imp = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, bm).TotalImpulseNs;
+            Assert(imp < prevBrkImp - 0.005, $"Muzzle brake curve flatlined at {rec}%: {imp:F4} vs prev {prevBrkImp:F4}");
+            prevBrkImp = imp;
+        }
+
+        Console.WriteLine($"[PASS] Part Parity & Diversity: StockM4={baseEval.VerticalScore:0}V/{baseEval.HorizontalScore:0}H | SE5={se5Eval.VerticalScore:0}V/{se5Eval.HorizontalScore:0}H | RK1={rk1Eval.VerticalScore:0}V/{rk1Eval.HorizontalScore:0}H | B25U={b25uEval.VerticalScore:0}V/{b25uEval.HorizontalScore:0}H | RK2={rk2Eval.VerticalScore:0}V/{rk2Eval.HorizontalScore:0}H | FullFurn(0%/100%/150%)={furnPure.VerticalScore:0}/{furnBal.VerticalScore:0}/{furnRpg.VerticalScore:0}V (-{furnVertCutPct:0}%V/-{furnHorizCutPct:0}%H)");
+    }
+
     private static int RunDbAudit(string itemsPath, string? enPath, bool verbose = false)
     {
         if (!File.Exists(itemsPath))
@@ -1050,6 +1228,7 @@ internal static class Program
         const string GasblockParent = "56ea9461d2720b67698b456f";
         const string BarrelParent = "555ef6e44bdc2de9068b457e";
         const string StockParent = "55818a594bdc2db9688b456a";
+        const string ForegripParent = "55818af64bdc2d5b648b4570";
         const string ShotgunParent = "5447b6094bdc2dc3278b4567";
         var portedBarrels = new List<string>();
         var blastDiffusers = new List<string>();
@@ -1058,8 +1237,12 @@ internal static class Program
         var unparsedBarrels = new List<string>();
         double minParsedBarrelIn = double.PositiveInfinity, maxParsedBarrelIn = 0.0;
         var stockCounts = new Dictionary<string, int>();
+        var foregripCounts = new Dictionary<string, int>();
+        var bufferTubeCounts = new Dictionary<string, int>();
+        int buttpadCount = 0;
         var muzzleByBucket = new Dictionary<string, List<string>>();
         var stockByBucket = new Dictionary<string, List<string>>();
+        var foregripByBucket = new Dictionary<string, List<string>>();
 
         // Optional second locale (ru.json next to en.json) for automated cross-locale parity audit!
         var ru = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -1266,6 +1449,42 @@ internal static class Program
                     if (ruCls != cls)
                         localeDiffs.Add($"  [STOCK ] {tid} {GetString(item, "_name")} : EN={cls} vs RU={ruCls}");
                 }
+
+                // Audit rubber buttpads & buffer tube tiers across EN/RU/RAW
+                double stRec = GetDouble(props, "Recoil");
+                bool padEn = PartClassificationRules.IsRubberButtpad(search);
+                bool padRaw = PartClassificationRules.IsRubberButtpad(GetString(item, "_name").ToLowerInvariant());
+                if (padEn) buttpadCount++;
+                if (padEn != padRaw)
+                    localeDiffs.Add($"  [PAD   ] {tid} {GetString(item, "_name")} : EN={padEn} vs RAW={padRaw}");
+                if (ru.Count > 0 && padEn != PartClassificationRules.IsRubberButtpad(GetRuSearch(tid, item)))
+                    localeDiffs.Add($"  [PAD   ] {tid} {GetString(item, "_name")} : EN={padEn} vs RU mismatch");
+
+                BufferTubeTier btEn = PartClassificationRules.ClassifyBufferTubeTier(search, stRec);
+                BufferTubeTier btRaw = PartClassificationRules.ClassifyBufferTubeTier(GetString(item, "_name").ToLowerInvariant(), stRec);
+                if (btEn != BufferTubeTier.None)
+                    bufferTubeCounts[btEn.ToString()] = bufferTubeCounts.TryGetValue(btEn.ToString(), out int bc) ? bc + 1 : 1;
+                if (btEn != btRaw)
+                    localeDiffs.Add($"  [BTUBE ] {tid} {GetString(item, "_name")} : EN={btEn} vs RAW={btRaw}");
+                if (ru.Count > 0 && btEn != PartClassificationRules.ClassifyBufferTubeTier(GetRuSearch(tid, item), stRec))
+                    localeDiffs.Add($"  [BTUBE ] {tid} {GetString(item, "_name")} : EN={btEn} vs RU mismatch");
+            }
+            else if (parent == ForegripParent)
+            {
+                string search = GetFullSearch(tid, item);
+                ForegripStyle fgEn = PartClassificationRules.ClassifyForegripStyle(search);
+                string fgKey = fgEn.ToString();
+                foregripCounts[fgKey] = foregripCounts.TryGetValue(fgKey, out int fc) ? fc + 1 : 1;
+                if (verbose)
+                {
+                    if (!foregripByBucket.TryGetValue(fgKey, out var fl)) foregripByBucket[fgKey] = fl = new List<string>();
+                    fl.Add($"{GetString(item, "_name")} || {GetName(tid, item)} (rec={GetDouble(props, "Recoil")}, ergo={GetDouble(props, "Ergonomics")})");
+                }
+                ForegripStyle fgRaw = PartClassificationRules.ClassifyForegripStyle(GetString(item, "_name").ToLowerInvariant());
+                if (fgEn != fgRaw)
+                    localeDiffs.Add($"  [FGRIP ] {tid} {GetString(item, "_name")} : EN={fgEn} vs RAW={fgRaw}");
+                if (ru.Count > 0 && fgEn != PartClassificationRules.ClassifyForegripStyle(GetRuSearch(tid, item)))
+                    localeDiffs.Add($"  [FGRIP ] {tid} {GetString(item, "_name")} : EN={fgEn} vs RU mismatch");
             }
             else if (parent == BarrelParent)
             {
@@ -1348,6 +1567,13 @@ internal static class Program
         Console.WriteLine("\nStock classifications:");
         foreach (var kv in stockCounts)
             Console.WriteLine($"  {kv.Key,-32}: {kv.Value}");
+        Console.WriteLine($"  Rubber Buttpads detected        : {buttpadCount}");
+        foreach (var kv in bufferTubeCounts)
+            Console.WriteLine($"  BufferTube ({kv.Key,-19}): {kv.Value}");
+
+        Console.WriteLine("\nForegrip classifications:");
+        foreach (var kv in foregripCounts)
+            Console.WriteLine($"  {kv.Key,-32}: {kv.Value}");
 
         if (ru.Count > 0)
         {
@@ -1382,6 +1608,12 @@ internal static class Program
             foreach (var kv in stockByBucket)
             {
                 Console.WriteLine($"\n--- STOCK: {kv.Key} ({kv.Value.Count}) ---");
+                kv.Value.Sort(StringComparer.Ordinal);
+                foreach (string s in kv.Value) Console.WriteLine("  " + s);
+            }
+            foreach (var kv in foregripByBucket)
+            {
+                Console.WriteLine($"\n--- FOREGRIP: {kv.Key} ({kv.Value.Count}) ---");
                 kv.Value.Sort(StringComparer.Ordinal);
                 foreach (string s in kv.Value) Console.WriteLine("  " + s);
             }

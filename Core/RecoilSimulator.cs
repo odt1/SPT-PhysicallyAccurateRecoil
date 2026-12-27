@@ -658,7 +658,8 @@ public sealed class RecoilSimulator
             unanchoredYawMult = 1.0 + unanchPen * (1.0 - s.StockCoupling);
             rapidGripShift = 1.0 + Math.Min(gripShiftMax, Math.Abs(_pitch) * 18.0);
         }
-        double effYawDisc = yawDisc * unanchoredYawMult * rapidGripShift;
+        double effYawDisc = yawDisc * unanchoredYawMult * rapidGripShift * s.GripYawJitterMult;
+        double rollStab = s.GripRollStabilityMult;
 
         // Stage 1: Bullet + Propellant Gas (strict angular momentum conservation in live mode!)
         // When an internal carrier/piston accelerates rearward to pBcg at height BcgPitchLeverM,
@@ -671,7 +672,7 @@ public sealed class RecoilSimulator
         double yawBias = shoulderSign * pS1 * s.ShoulderLateralM * 0.65;
         double yawJitter = NextGaussian() * pS1 * 0.011 * effYawDisc;
         double tauYaw1 = (yawBias + yawJitter) * yawScale;
-        double tauRoll1 = s.RiflingRollImpulseNms * shotVar * strength + NextGaussian() * pS1 * 0.0022 * unanchoredYawMult;
+        double tauRoll1 = (s.RiflingRollImpulseNms * shotVar * strength + NextGaussian() * pS1 * 0.0022 * unanchoredYawMult) * rollStab;
 
         EnqueuePulse(new TimedPulse
         {
@@ -690,7 +691,7 @@ public sealed class RecoilSimulator
             double bcgLever = s.BcgPitchLeverM;
             double tauPitch2 = pS2 * bcgLever * vertScale;
             double tauYaw2 = (shoulderSign * pS2 * s.ShoulderLateralM * 0.40 + NextGaussian() * pS2 * 0.013 * effYawDisc) * yawScale;
-            double tauRoll2 = NextGaussian() * pS2 * 0.0032 * unanchoredYawMult;
+            double tauRoll2 = NextGaussian() * pS2 * 0.0032 * unanchoredYawMult * rollStab;
 
             EnqueuePulse(new TimedPulse
             {
@@ -917,7 +918,7 @@ public sealed class RecoilSimulator
         WeaponPhysicsSnapshot s = Snapshot;
         GetStanceFactors(out double mM, out double kM, out double cM, out double yM);
 
-        double ergoHalf = SafeMath.FiniteClamp(Multipliers.ErgoInfluenceHalfSpan, 0.0, 0.40, 0.12);
+        double ergoHalf = SafeMath.FiniteClamp(Multipliers.ErgoInfluenceHalfSpan, 0.0, 0.40, 0.04);
         double baseErgo = SafeMath.FiniteClamp(Mods.TotalErgonomics, 0.0, 100.0, 50.0);
         double effErgo = SafeMath.Clamp(baseErgo + ergoBonus, 0.0, 100.0);
         double effErgoFactor = (1.0 - ergoHalf) + (effErgo / 100.0) * (2.0 * ergoHalf);
@@ -935,7 +936,12 @@ public sealed class RecoilSimulator
         double kP0;
         double kY0;
 
-        double ctrl = s.HandLeverage * effErgoFactor * kM * gripLock;
+        // Live mode separates vertical pitch leverage (Vertical grips) from horizontal yaw leverage
+        // (Angled / Canted45 grips) and keeps global Ergonomics focused on sight settling & lateral steadiness
+        // rather than overpowering heavy recoil furniture on vertical climb.
+        double ergoPitchFactor = StrictSandboxParity ? effErgoFactor : (1.0 + (effErgoFactor - 1.0) * 0.35);
+        double ctrlPitch = s.HandLeverage * ergoPitchFactor * kM * gripLock;
+        double ctrlYaw = s.HandLeverageYaw * effErgoFactor * kM * gripLock;
 
         if (StrictSandboxParity)
         {
@@ -943,8 +949,8 @@ public sealed class RecoilSimulator
             armPitchInertia = unstockedPistol ? pistolArmI : (0.04 + 0.14 * s.StockCoupling);
             armYawInertia = unstockedPistol ? pistolArmI : (0.04 + 0.13 * s.StockCoupling);
             kZ0 = (620.0 + 1150.0 * s.StockCoupling) * kM * torsoBrace;
-            kP0 = (26.0 + 50.0 * s.StockCoupling) * ctrl;
-            kY0 = (24.0 + 46.0 * s.StockCoupling) * ctrl;
+            kP0 = (26.0 + 50.0 * s.StockCoupling) * ctrlPitch;
+            kY0 = (24.0 + 46.0 * s.StockCoupling) * ctrlYaw;
         }
         else if (unstockedPistol)
         {
@@ -954,8 +960,8 @@ public sealed class RecoilSimulator
             armPitchInertia = pistolArmI;
             armYawInertia = Math.Max(pistolArmI * 2.5, 0.090);
             kZ0 = 2050.0 * kM * torsoBrace;
-            kP0 = 33.0 * ctrl;
-            kY0 = 32.0 * ctrl;
+            kP0 = 35.5 * ctrlPitch;
+            kY0 = 33.5 * ctrlYaw;
         }
         else if (stocklessCarbine)
         {
@@ -964,8 +970,8 @@ public sealed class RecoilSimulator
             armPitchInertia = 0.080;
             armYawInertia = 0.115;
             kZ0 = 1550.0 * kM * torsoBrace;
-            kP0 = 32.0 * ctrl;
-            kY0 = 30.0 * ctrl;
+            kP0 = 32.0 * ctrlPitch;
+            kY0 = 30.0 * ctrlYaw;
         }
         else
         {
@@ -973,8 +979,8 @@ public sealed class RecoilSimulator
             armPitchInertia = 0.04 + 0.14 * s.StockCoupling;
             armYawInertia = 0.04 + 0.13 * s.StockCoupling;
             kZ0 = (1150.0 + 2250.0 * s.StockCoupling) * kM * torsoBrace;
-            kP0 = (26.0 + 50.0 * s.StockCoupling) * ctrl;
-            kY0 = (24.0 + 46.0 * s.StockCoupling) * ctrl;
+            kP0 = (26.0 + 50.0 * s.StockCoupling) * ctrlPitch;
+            kY0 = (24.0 + 46.0 * s.StockCoupling) * ctrlYaw;
         }
 
         double iP = s.PitchInertia + armPitchInertia * mM;
@@ -982,15 +988,18 @@ public sealed class RecoilSimulator
         double iR = s.RollInertia + 0.015 * mM;
 
         double kZ = kZ0 * (1.0 + Math.Min(12.0, 3200.0 * _z * _z));
-        double cZ = 2.0 * 0.76 * Math.Sqrt(kZ0 * mEff) * cM;
+        double cZ = 2.0 * 0.76 * Math.Sqrt(kZ0 * mEff) * cM * (1.0 + s.ButtpadDampingBonus);
 
+        double ergoDampBoost = StrictSandboxParity
+            ? (0.88 + 0.12 * effErgoFactor)
+            : (0.94 + 0.12 * (effErgo / 100.0));
         double kP = kP0 * (1.0 + Math.Min(15.0, 18.0 * _pitch * _pitch));
-        double cP = 2.0 * 0.68 * Math.Sqrt(kP0 * iP) * cM * (0.88 + 0.12 * effErgoFactor);
+        double cP = 2.0 * 0.68 * Math.Sqrt(kP0 * iP) * cM * ergoDampBoost;
 
         double kY = kY0 * (1.0 + Math.Min(15.0, 20.0 * _yaw * _yaw));
-        double cY = 2.0 * 0.70 * Math.Sqrt(kY0 * iY) * cM;
+        double cY = 2.0 * 0.70 * Math.Sqrt(kY0 * iY) * cM * (StrictSandboxParity ? 1.0 : ergoDampBoost);
 
-        double kR0 = 8.0 * ctrl;
+        double kR0 = 8.0 * ctrlYaw;
         double cR = 2.0 * 0.65 * Math.Sqrt(kR0 * iR) * cM;
 
         // Velocity-Space Viscoplastic Burgers Dashpot (energy-consistent torso yield, zero single-shot undershoot).
@@ -1001,7 +1010,9 @@ public sealed class RecoilSimulator
         LastActiveGain = activeGain;
         double physBrace = 1.0 - 0.18 * activeGain;
         double ergoNorm = ergoHalf > 1e-6 ? ((effErgoFactor - (1.0 - ergoHalf)) / (2.0 * ergoHalf)) : 0.5;
-        double ergoYield = 1.0 + ergoHalf * 0.65 - (2.0 * ergoHalf * 0.65) * ergoNorm;
+        // In live mode, global Ergonomics improves sight settling/damping and ADS rather than cutting vertical climb,
+        // preventing lightweight max-Ergo parts from beating dedicated heavy recoil furniture.
+        double ergoYield = StrictSandboxParity ? (1.0 + ergoHalf * 0.65 - (2.0 * ergoHalf * 0.65) * ergoNorm) : 1.0;
         double compliance = SafeMath.FiniteClamp(Operator.TorsoCompliance, 0.35, 2.0, 1.0);
         double baseYieldP = SafeMath.FiniteClamp(Multipliers.TorsoPitchYieldRate, 1.0, 8.0, 3.6);
         double baseYieldY = SafeMath.FiniteClamp(Multipliers.TorsoYawYieldRate, 0.5, 6.0, 2.3);
