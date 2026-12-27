@@ -69,9 +69,10 @@ internal static class WeaponArchetypeDatabase
     private static readonly ArchetypeEntry ShotgunPump = new(ActionType.BoltAction, 0.023, 0.0, 0.0, 0.0, true, 0.0, StockType.DropComb, 18.5);
     private static readonly ArchetypeEntry ShotgunSemi = new(ActionType.LongStrokePiston, 0.022, 0.58, 0.014, 0.125, true, 0.0, StockType.DropComb, 18.5);
     private static readonly ArchetypeEntry ShotgunAuto = new(ActionType.LongStrokePiston, 0.020, 0.78, 0.006, 0.140, true, 0.0, StockType.Inline, 18.0);
-    private static readonly ArchetypeEntry PistolTilt = new(ActionType.PistolTiltBarrel, 0.036, 0.33, 0.006, 0.052, false, 0.250, StockType.FoldedOrNone, 4.5);
-    private static readonly ArchetypeEntry PistolBlowback = new(ActionType.StraightBlowback, 0.034, 0.26, 0.005, 0.048, false, 0.240, StockType.FoldedOrNone, 3.8);
-    private static readonly ArchetypeEntry PistolGas = new(ActionType.ShortStrokePiston, 0.040, 0.48, 0.006, 0.068, false, 0.480, StockType.FoldedOrNone, 6.0);
+    private static readonly ArchetypeEntry PistolLowBore = new(ActionType.PistolTiltBarrel, 0.026, 0.33, 0.005, 0.052, false, 0.250, StockType.FoldedOrNone, 4.5);
+    private static readonly ArchetypeEntry PistolTilt = new(ActionType.PistolTiltBarrel, 0.033, 0.35, 0.006, 0.052, false, 0.250, StockType.FoldedOrNone, 4.5);
+    private static readonly ArchetypeEntry PistolBlowback = new(ActionType.StraightBlowback, 0.030, 0.26, 0.005, 0.048, false, 0.240, StockType.FoldedOrNone, 3.8);
+    private static readonly ArchetypeEntry PistolGas = new(ActionType.ShortStrokePiston, 0.038, 0.48, 0.006, 0.068, false, 0.480, StockType.FoldedOrNone, 6.0);
     private static readonly ArchetypeEntry LowBoreRevolver = new(ActionType.BoltAction, 0.016, 0.0, 0.0, 0.0, false, 0.400, StockType.FoldedOrNone, 5.0);
 
     // Special / non-firearm bypass IDs (stationary HMGs, grenade launchers, flares, rockets, toy gun)
@@ -224,6 +225,14 @@ internal static class WeaponArchetypeDatabase
         ["61f7c9e189e6fb1a5e3ea78d"] = BoltRifle, // MP-18 single-shot break action
 
         // --- Pistols & Revolvers ---
+        ["5a7ae0c351dfba0017554310"] = PistolLowBore, // Glock 17
+        ["5b1fa9b25acfc40018633c01"] = PistolLowBore, // Glock 18C (1200 RPM)
+        ["63088377b5cd696784087147"] = PistolLowBore, // Glock 19X
+        ["602a9740da11d6478d5a06dc"] = PistolLowBore, // PL-15 (ultra-low bore axis)
+        ["576a581d2459771e7b1bc4f1"] = PistolLowBore, // MP-443 Grach
+        ["5d3eb3b0a4b93615055e84d2"] = PistolLowBore, // FN 5-7
+        ["5d67abc1a4b93614ec50137f"] = PistolLowBore, // FN 5-7 FDE
+        ["59f98b4986f7746f546d2cef"] = PistolLowBore, // SR-1MP Gyurza
         ["5448bd6b4bdc2dfc2f8b4569"] = PistolBlowback, // PM
         ["579204f224597773d619e051"] = PistolBlowback, // PM(t)
         ["56e0598dd2720bb5668b45a6"] = PistolBlowback, // PB

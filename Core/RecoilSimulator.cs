@@ -494,13 +494,19 @@ public sealed class RecoilSimulator
         // Left-shoulder stance mirrors shoulder lateral bias cleanly
         double shoulderSign = Operator.LeftStance ? -1.0 : 1.0;
 
+        // Lack of shoulder anchor (bare pistols / folded stocks) and firing while muzzle is still deflected
+        // (rapid bursts / 1200 RPM machine pistols) naturally increase horizontal grip-shift dispersion.
+        double unanchoredYawMult = 1.0 + 1.15 * (1.0 - s.StockCoupling);
+        double rapidGripShift = 1.0 + Math.Min(0.95, Math.Abs(_pitch) * 18.0);
+        double effYawDisc = yawDisc * unanchoredYawMult * rapidGripShift;
+
         // Stage 1: Bullet + Propellant Gas (strictly gas-only compensator torque subtraction!)
         double rawTau1 = pS1 * s.BoreOffsetM;
         double tauPitch1 = (rawTau1 - s.CompTorqueNms * shotVar * strength) * vertScale;
         double yawBias = shoulderSign * pS1 * s.ShoulderLateralM * 0.65;
-        double yawJitter = NextGaussian() * pS1 * 0.011 * yawDisc;
+        double yawJitter = NextGaussian() * pS1 * 0.011 * effYawDisc;
         double tauYaw1 = (yawBias + yawJitter) * yawScale;
-        double tauRoll1 = s.RiflingRollImpulseNms * shotVar * strength + NextGaussian() * pS1 * 0.0022;
+        double tauRoll1 = s.RiflingRollImpulseNms * shotVar * strength + NextGaussian() * pS1 * 0.0022 * unanchoredYawMult;
 
         EnqueuePulse(new TimedPulse
         {
@@ -518,8 +524,8 @@ public sealed class RecoilSimulator
         {
             double bcgLever = s.BcgPitchLeverM;
             double tauPitch2 = pS2 * bcgLever * vertScale;
-            double tauYaw2 = (shoulderSign * pS2 * s.ShoulderLateralM * 0.40 + NextGaussian() * pS2 * 0.013 * yawDisc) * yawScale;
-            double tauRoll2 = NextGaussian() * pS2 * 0.0032;
+            double tauYaw2 = (shoulderSign * pS2 * s.ShoulderLateralM * 0.40 + NextGaussian() * pS2 * 0.013 * effYawDisc) * yawScale;
+            double tauRoll2 = NextGaussian() * pS2 * 0.0032 * unanchoredYawMult;
 
             EnqueuePulse(new TimedPulse
             {
@@ -535,7 +541,7 @@ public sealed class RecoilSimulator
             if (Math.Abs(pS3) > 1e-6)
             {
                 double tauPitch3 = pS3 * bcgLever * vertScale;
-                double tauYaw3 = NextGaussian() * Math.Abs(pS3) * 0.005 * yawDisc * yawScale;
+                double tauYaw3 = NextGaussian() * Math.Abs(pS3) * 0.005 * effYawDisc * yawScale;
                 EnqueuePulse(new TimedPulse
                 {
                     TStart = SimTime + s.BcgReturnTimeS,
@@ -672,11 +678,15 @@ public sealed class RecoilSimulator
         GetStanceFactors(out double mM, out double kM, out double cM, out double yM);
 
         double effErgo = SafeMath.Clamp(Mods.TotalErgonomics + ergoBonus, 0.0, 100.0);
-        double effErgoFactor = 0.65 + (effErgo / 100.0) * 0.75;
+        double effErgoFactor = 0.88 + (effErgo / 100.0) * 0.24;
 
+        bool unstockedPistol = Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
         double mEff = s.WeaponMassKg + (1.6 + 5.2 * s.StockCoupling) * mM;
-        double iP = s.PitchInertia + (0.04 + 0.14 * s.StockCoupling) * mM;
-        double iY = s.YawInertia + (0.04 + 0.13 * s.StockCoupling) * mM;
+        // Two outstretched hands + forearms gripping a bare pistol add ~0.085 kg*m^2 effective wrist/arm pitch inertia
+        double armPitchInertia = unstockedPistol ? 0.085 : (0.04 + 0.14 * s.StockCoupling);
+        double armYawInertia = unstockedPistol ? 0.085 : (0.04 + 0.13 * s.StockCoupling);
+        double iP = s.PitchInertia + armPitchInertia * mM;
+        double iY = s.YawInertia + armYawInertia * mM;
         double iR = s.RollInertia + 0.015 * mM;
 
         double kZ0 = (620.0 + 1150.0 * s.StockCoupling) * kM * torsoBrace;
@@ -686,7 +696,7 @@ public sealed class RecoilSimulator
         double ctrl = s.HandLeverage * effErgoFactor * kM * gripLock;
         double kP0 = (26.0 + 50.0 * s.StockCoupling) * ctrl;
         double kP = kP0 * (1.0 + 18.0 * _pitch * _pitch);
-        double cP = 2.0 * 0.68 * Math.Sqrt(kP0 * iP) * cM * (0.85 + 0.15 * effErgoFactor);
+        double cP = 2.0 * 0.68 * Math.Sqrt(kP0 * iP) * cM * (0.88 + 0.12 * effErgoFactor);
 
         double kY0 = (24.0 + 46.0 * s.StockCoupling) * ctrl;
         double kY = kY0 * (1.0 + 20.0 * _yaw * _yaw);
@@ -698,7 +708,7 @@ public sealed class RecoilSimulator
         // Velocity-Space Burgers Dashpot (energy-consistent torso yield, zero single-shot undershoot)
         double activeGain = SafeMath.Clamp((_firingActiveTime - delayS) / 0.12, 0.0, 1.0);
         double physBrace = 1.0 - 0.18 * activeGain;
-        double ergoYield = 1.12 - 0.24 * (effErgoFactor - 0.65) / 0.75;
+        double ergoYield = 1.08 - 0.16 * (effErgoFactor - 0.88) / 0.24;
         double compliance = SafeMath.FiniteClamp(Operator.TorsoCompliance, 0.35, 2.0, 1.0);
 
         double yieldRateP = 3.6 * compliance * yM * physBrace * ergoYield / torsoBrace;

@@ -322,7 +322,15 @@ internal static class EftWeaponSynthesizer
         {
             mods.StockWeightKg = stockWeight > 0.0 ? stockWeight : 0.45;
             mods.StockRecoilPct = SafeMath.Clamp(stockRecoilSum, -50.0, 0.0);
-            if (hasBufferTubeAdapter)
+            if (arch.IsPistol)
+            {
+                // Lightweight clip-on pistol stocks (GLR-17, APB wire stock) flex more than a rifle receiver;
+                // heavy full carbine conversion chassis (>0.70 kg) get full Inline rigidity.
+                bool heavyChassis = stockWeight >= 0.70;
+                mods.StockType = heavyChassis ? StockType.Inline : StockType.WireOrFolding;
+                stockLabel = heavyChassis ? "Inline (Pistol Chassis)" : "Wire/Clip (Pistol Stock)";
+            }
+            else if (hasBufferTubeAdapter)
             {
                 mods.StockType = StockType.Inline;
                 stockLabel = "Inline (AR/Tube)";

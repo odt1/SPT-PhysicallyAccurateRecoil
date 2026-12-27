@@ -149,30 +149,30 @@ public static class PhysicsSynthesizer
         switch (mods.MuzzleType)
         {
             case MuzzleType.FlashHider:
-                brakeGasEff = Math.Min(0.18, muzzleMag * 1.4);
+                brakeGasEff = Math.Min(0.15, muzzleMag * 1.2);
                 blastConcussion *= 0.90;
                 break;
             case MuzzleType.MuzzleBrake:
-                brakeGasEff = Math.Min(0.72, 0.25 + muzzleMag * 3.2);
-                compPortFrac = Math.Min(0.014, muzzleMag * 0.11);
+                brakeGasEff = Math.Min(0.62, 0.22 + muzzleMag * 2.4);
+                compPortFrac = Math.Min(0.008, muzzleMag * 0.06);
                 blastConcussion *= 1.45;
                 break;
             case MuzzleType.Compensator:
-                brakeGasEff = Math.Min(0.45, 0.12 + muzzleMag * 2.1);
-                compPortFrac = Math.Min(0.042, 0.012 + muzzleMag * 0.25);
+                brakeGasEff = Math.Min(0.40, 0.12 + muzzleMag * 1.8);
+                compPortFrac = Math.Min(0.018, 0.005 + muzzleMag * 0.10);
                 blastConcussion *= 1.25;
                 break;
             case MuzzleType.Suppressor:
-                brakeGasEff = Math.Min(0.42, 0.18 + muzzleMag * 1.6);
+                brakeGasEff = Math.Min(0.38, 0.16 + muzzleMag * 1.4);
                 if (mods.MuzzleSealedAdapterPresent)
-                    brakeGasEff = Math.Min(0.46, brakeGasEff + 0.03); // Small sacrificial-baffle bonus only (no double-dip!)
+                    brakeGasEff = Math.Min(0.42, brakeGasEff + 0.03); // Small sacrificial-baffle bonus only (no double-dip!)
                 backpressure = Math.Max(backpressure, 0.30);
                 blastConcussion *= 0.22;
                 break;
             case MuzzleType.FlowSuppressor:
-                brakeGasEff = Math.Min(0.46, 0.20 + muzzleMag * 1.7);
+                brakeGasEff = Math.Min(0.42, 0.18 + muzzleMag * 1.5);
                 if (mods.MuzzleSealedAdapterPresent)
-                    brakeGasEff = Math.Min(0.50, brakeGasEff + 0.03);
+                    brakeGasEff = Math.Min(0.46, brakeGasEff + 0.03);
                 backpressure = Math.Max(backpressure, 0.08);
                 blastConcussion *= 0.28;
                 break;
@@ -216,10 +216,11 @@ public static class PhysicsSynthesizer
         }
         else
         {
-            // Stocked pistol / carbine conversion kit drops wrist bore offset to shoulder-pocket inline level
-            double effInlineOffset = spec.IsPistol ? Math.Min(baseInlineOffset, 0.021) : baseInlineOffset;
-            double stockQuality = Math.Min(1.30, 0.72 + stockMag * 1.8);
-            stockCoupling = Math.Min(1.0, 0.78 * stockQuality);
+            // Stocked pistol / carbine conversion kit drops wrist bore offset toward shoulder-pocket inline level
+            double effInlineOffset = spec.IsPistol ? Math.Min(baseInlineOffset, 0.022) : baseInlineOffset;
+            // Realistic diminishing returns on buttstock upgrades: any solid stock couples strongly (~80-94%)
+            double stockQuality = Math.Min(1.12, 0.84 + stockMag * 0.72);
+            stockCoupling = Math.Min(1.0, 0.84 * stockQuality);
             double dropAdd;
             if (mods.StockType == StockType.Inline)
             {
@@ -233,19 +234,19 @@ public static class PhysicsSynthesizer
             }
             else
             {
-                dropAdd = 0.004;
-                stockCoupling *= 0.88;
+                dropAdd = 0.005;
+                stockCoupling *= 0.86;
                 cheekShockFactor = 1.08 / stockQuality;
             }
 
             // Raising the stock comb (+stockVerticalDeltaM) moves shoulder contact closer to bore line -> reduces boreOffsetM.
-            double baseBoreOffset = (effInlineOffset + dropAdd) * (1.10 - 0.50 * stockMag);
-            boreOffsetM = SafeMath.Clamp(baseBoreOffset - stockVerticalDeltaM, 0.005, 0.095);
+            double baseBoreOffset = (effInlineOffset + dropAdd) * (1.04 - 0.24 * stockMag);
+            boreOffsetM = SafeMath.Clamp(baseBoreOffset - stockVerticalDeltaM, 0.006, 0.095);
             shoulderLateralM = mods.StockType == StockType.Inline ? 0.0045 : 0.0065;
         }
         stockCoupling = SafeMath.Clamp(stockCoupling * stockScale, 0.0, 1.0);
 
-        // 7. Handguard Reach & Foregrip Leverage (includes WeaponCustomizer rail slide clamped to real gun envelope)
+        // 7. Handguard Reach & Foregrip Leverage (diminishing returns prevents meta builds becoming zero-recoil lasers)
         double foregripMag = Math.Max(0.0, -SafeMath.FiniteClamp(mods.ForegripRecoilPct, -25.0, 15.0, 0.0)) / 100.0;
         double maxPhysicalReach = Math.Max(0.24, Math.Min(0.52, muzzleDistM - 0.05));
         double effReachM = SafeMath.FiniteClamp(mods.HandguardReachM, 0.14, maxPhysicalReach, 0.28);
@@ -257,17 +258,18 @@ public static class PhysicsSynthesizer
         double handLeverage;
         if (unstockedPistol)
         {
-            handLeverage = 0.78;
+            handLeverage = 0.82;
         }
         else
         {
-            double reachFactor = SafeMath.Clamp(effReachM / 0.28, 0.68, 1.45);
-            handLeverage = reachFactor * (1.0 + foregripMag * 3.0);
+            double reachFactor = SafeMath.Clamp(effReachM / 0.28, 0.88, 1.14);
+            handLeverage = reachFactor * (1.0 + foregripMag * 1.45);
         }
-        handLeverage = SafeMath.Clamp(handLeverage * gripScale, 0.35, 2.60);
+        handLeverage = SafeMath.Clamp(handLeverage * gripScale, 0.35, 2.20);
 
         double ergoClamped = SafeMath.FiniteClamp(mods.TotalErgonomics, 0.0, 100.0, 50.0);
-        double ergoFactor = 0.65 + (ergoClamped / 100.0) * 0.75;
+        // Realistic +-12% handling/settling swing from Ergonomics (0..100), not 2.15x arm strength
+        double ergoFactor = 0.88 + (ergoClamped / 100.0) * 0.24;
 
         // 8. Operating Action & Reciprocating BCG Profile (shared Stage 2/3 lever arm, zero phantom spring torque)
         double gasBlockCut = Math.Min(0.32, Math.Max(0.0, -SafeMath.FiniteClamp(mods.GasBlockRecoilPct, -20.0, 10.0, 0.0)) / 100.0 * 3.5);

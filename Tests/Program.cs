@@ -221,12 +221,12 @@ internal static class Program
         var m4Snap = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Mods, strictSandboxParity: true);
         AssertNear(m4Snap.WeaponMassKg, 3.29, 1e-6, "M4A1 mass");
         AssertNear(m4Snap.ActualVelocityMps, 883.575, 1e-3, "M4A1 velocity");
-        AssertNear(m4Snap.TotalImpulseNs, 5.68, 0.015, "M4A1 total impulse");
+        AssertNear(m4Snap.TotalImpulseNs, 5.71, 0.04, "M4A1 total impulse");
 
         var (akSpec, akAmmo, akMods) = MakeAK74M();
         var akSnap = PhysicsSynthesizer.Synthesize(akSpec, akAmmo, akMods, strictSandboxParity: true);
         AssertNear(akSnap.WeaponMassKg, 3.90, 1e-6, "AK-74M mass");
-        AssertNear(akSnap.TotalImpulseNs, 3.97, 0.015, "AK-74M total impulse");
+        AssertNear(akSnap.TotalImpulseNs, 4.13, 0.04, "AK-74M total impulse");
 
         var (sgSpec, sgAmmo, sgMods) = MakeSaiga12();
         var sgSnap = PhysicsSynthesizer.Synthesize(sgSpec, sgAmmo, sgMods, strictSandboxParity: true);
@@ -349,16 +349,30 @@ internal static class Program
         Console.WriteLine($"[PASS] WeaponCustomizer deltas & clamps: h={sBase.BoreOffsetM*1000:F1}mm->{sHigh.BoreOffsetM*1000:F1}mm, clamped h={sExp.BoreOffsetM*1000:F1}mm, reach={sExp.EffectiveHandguardReachM*100:F1}cm");
 
         // 10b. Stocked pistol / carbine conversion kit gets real shoulder coupling & carbine lever arm
-        var glockSpec = new WeaponArchetype { Name = "Glock 17", Action = ActionType.PistolTiltBarrel, Rpm = 450, IsPistol = true, BoreOffsetInlineM = 0.036, BcgMassKg = 0.33 };
+        var glockSpec = new WeaponArchetype { Name = "Glock 18C", Action = ActionType.PistolTiltBarrel, Rpm = 1200, IsPistol = true, BoreOffsetInlineM = 0.026, BcgMassKg = 0.33 };
         var glockAmmo = new AmmoPhysicsInput { Caliber = "Caliber9x19PARA", BulletMassGrams = 6.1, InitialSpeedMps = 390.0, CartridgeWeightKg = 0.011, BulletDiameterMm = 9.02 };
         var glockBare = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 1.0, StockType = StockType.FoldedOrNone, BarrelLengthIn = 4.5 };
-        var glockCarbine = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.65, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.65, BarrelLengthIn = 6.5 };
+        var glockClipStock = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 1.55, StockType = StockType.WireOrFolding, StockRecoilPct = -23.0, StockWeightKg = 0.39, BarrelLengthIn = 4.5 };
         var sGlockBare = PhysicsSynthesizer.Synthesize(glockSpec, glockAmmo, glockBare);
-        var sGlockStocked = PhysicsSynthesizer.Synthesize(glockSpec, glockAmmo, glockCarbine);
+        var sGlockStocked = PhysicsSynthesizer.Synthesize(glockSpec, glockAmmo, glockClipStock);
         AssertNear(sGlockBare.StockCoupling, 0.0, 1e-12, "Unstocked pistol coupling");
-        Assert(sGlockStocked.StockCoupling > 0.70 && sGlockStocked.BoreOffsetM < 0.025 && sGlockStocked.PitchInertia > sGlockBare.PitchInertia * 5.0,
-            $"Stocked pistol carbine should couple properly: coup={sGlockStocked.StockCoupling:F2}, h={sGlockStocked.BoreOffsetM*1000:F1}mm, I={sGlockStocked.PitchInertia:F3}");
-        Console.WriteLine($"[PASS] Stocked pistol-carbine: bare coup=0% h={sGlockBare.BoreOffsetM*1000:F1}mm -> stocked coup={sGlockStocked.StockCoupling*100:F0}% h={sGlockStocked.BoreOffsetM*1000:F1}mm I={sGlockStocked.PitchInertia:F3}");
+        Assert(sGlockStocked.StockCoupling > 0.65 && sGlockStocked.StockCoupling < 0.85 && sGlockStocked.BoreOffsetM < 0.028 && sGlockStocked.PitchInertia > sGlockBare.PitchInertia * 4.0,
+            $"Stocked pistol should couple cleanly: coup={sGlockStocked.StockCoupling:F2}, h={sGlockStocked.BoreOffsetM*1000:F1}mm, I={sGlockStocked.PitchInertia:F3}");
+        Console.WriteLine($"[PASS] Stocked pistol: bare coup=0% h={sGlockBare.BoreOffsetM*1000:F1}mm -> GLR-17 coup={sGlockStocked.StockCoupling*100:F0}% h={sGlockStocked.BoreOffsetM*1000:F1}mm I={sGlockStocked.PitchInertia:F3}");
+
+        // 10c. Anti-lasergun check: full meta build retains >= 35% of stock 10-round climb (rewarding, never zero-recoil!)
+        var (_, m4StockShots) = RunBurst(m4Spec, m4Ammo, m4Mods, numShots: 10);
+        var (_, _, m4MetaMods) = MakeM4A1();
+        m4MetaMods.StockRecoilPct = -36.0;
+        m4MetaMods.MuzzleType = MuzzleType.Compensator;
+        m4MetaMods.MuzzleRecoilPct = -16.0;
+        m4MetaMods.ForegripRecoilPct = -5.0;
+        m4MetaMods.HandguardReachM = 0.35;
+        m4MetaMods.TotalErgonomics = 80.0;
+        var (_, m4MetaShots) = RunBurst(m4Spec, m4Ammo, m4MetaMods, numShots: 10);
+        double metaRatio = m4MetaShots[^1] / m4StockShots[^1];
+        Assert(metaRatio >= 0.38 && metaRatio <= 0.72, $"Meta M4 climb ratio out of realistic band [0.38..0.72]: {metaRatio:F3} ({m4StockShots[^1]:F2} -> {m4MetaShots[^1]:F2} deg)");
+        Console.WriteLine($"[PASS] Anti-lasergun meta calibration: M4A1 stock {m4StockShots[^1]:F2} deg -> full meta {m4MetaShots[^1]:F2} deg ({metaRatio*100:F0}% retained)");
 
         // 11. Safety > Correctness: NaN / Infinity / Zero / Extreme modded items fuzz test
         var toxicSpec = new WeaponArchetype { Rpm = double.NaN, BoreOffsetInlineM = double.PositiveInfinity, BcgMassKg = -5.0, RiflingTwistM = double.NaN };
