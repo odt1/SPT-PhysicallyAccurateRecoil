@@ -79,7 +79,49 @@ internal static class RecoilController
     private static bool _latchedOffByErrors;
     private const int MaxConsecutiveErrors = 5;
 
-    // Zero-allocation burst summary telemetry (emits 1 clean [Burst] line after firing settles when VerboseLogging=ON)
+    public readonly struct BurstSummary
+    {
+        public readonly string WeaponName;
+        public readonly int Shots;
+        public readonly double PeakFlipDeg;
+        public readonly double PeakYawDeg;
+        public readonly double PeakKickBackMm;
+        public readonly double PeakPunchDeg;
+        public readonly double TotalClimbDeg;
+        public readonly double TotalYawDriftDeg;
+        public readonly Stance Stance;
+        public readonly bool Ads;
+        public readonly bool IsLive;
+
+        public BurstSummary(
+            string weaponName,
+            int shots,
+            double peakFlipDeg,
+            double peakYawDeg,
+            double peakKickBackMm,
+            double peakPunchDeg,
+            double totalClimbDeg,
+            double totalYawDriftDeg,
+            Stance stance,
+            bool ads,
+            bool isLive)
+        {
+            WeaponName = weaponName;
+            Shots = shots;
+            PeakFlipDeg = peakFlipDeg;
+            PeakYawDeg = peakYawDeg;
+            PeakKickBackMm = peakKickBackMm;
+            PeakPunchDeg = peakPunchDeg;
+            TotalClimbDeg = totalClimbDeg;
+            TotalYawDriftDeg = totalYawDriftDeg;
+            Stance = stance;
+            Ads = ads;
+            IsLive = isLive;
+        }
+    }
+
+    // Zero-allocation burst summary telemetry (emits 1 clean [Burst] line after firing settles when VerboseLogging=ON,
+    // and keeps the last two bursts readable on the F8 Physics HUD for instant A/B build comparison)
     private static int _burstShots;
     private static double _burstIdleTimer;
     private static double _burstPeakHandP;
@@ -90,6 +132,9 @@ internal static class RecoilController
     private static double _burstTotalCamY;
     private static Stance _burstStance;
     private static bool _burstAds;
+    private static BurstSummary _lastSettledBurst;
+    private static BurstSummary _prevSettledBurst;
+    private static float _lastRibcageScale = 1.0f;
 
     // Public read-only accessors for Debug HUD
     public static bool IsActive => RecoilSettings.Enabled.Value && !_latchedOffByErrors && !_bypassActive && _localEffect != null;
@@ -100,8 +145,18 @@ internal static class RecoilController
     public static SimOutput LastOutput => _lastOutput;
     public static EftWeaponSynthesizer.SynthesisDiagnostics LastDiag => _lastDiag;
     public static AxisMapping Axes => _axes;
+    public static float LastRibcageScale => _lastRibcageScale;
     public static string ActiveWeaponName => Simulator.Archetype.Name;
     public static string ActiveAmmoName => Simulator.Ammo.Name;
+
+    public static BurstSummary CurrentOrLastBurst => _burstShots > 0
+        ? new BurstSummary(
+            Simulator.Archetype.Name, _burstShots, _burstPeakHandP, _burstPeakHandYAbs,
+            _burstPeakZmm, _burstPeakShockDeg, _burstTotalCamP, _burstTotalCamY,
+            _burstStance, _burstAds, isLive: true)
+        : _lastSettledBurst;
+
+    public static BurstSummary PreviousBurst => _burstShots > 0 ? _lastSettledBurst : _prevSettledBurst;
 
     public static void Init()
     {
@@ -139,6 +194,9 @@ internal static class RecoilController
         _consecutiveErrors = 0;
         _latchedOffByErrors = false;
         _lastOutput = default;
+        _lastSettledBurst = default;
+        _prevSettledBurst = default;
+        _lastRibcageScale = 1.0f;
         ResetBurstStats();
         Simulator.ClearTransientState();
     }
@@ -460,6 +518,14 @@ internal static class RecoilController
                 // Wait for heavy low-ergo rifles to finish settling (up to 1.2s) before printing EndSplit
                 if (_burstIdleTimer >= 0.35 && (Math.Abs(output.HandPitchDeg) < 0.05 || _burstIdleTimer >= 1.2))
                 {
+                    if (_lastSettledBurst.Shots > 0)
+                        _prevSettledBurst = _lastSettledBurst;
+
+                    _lastSettledBurst = new BurstSummary(
+                        Simulator.Archetype.Name, _burstShots, _burstPeakHandP, _burstPeakHandYAbs,
+                        _burstPeakZmm, _burstPeakShockDeg, _burstTotalCamP, _burstTotalCamY,
+                        _burstStance, _burstAds, isLive: false);
+
                     if (RecoilSettings.VerboseLogging.Value)
                     {
                         Plugin.Log.LogInfo(
@@ -476,9 +542,8 @@ internal static class RecoilController
             // Normalize rearward HandPositionRecoil by live RibcageScaleCurrent so visual Z kickback is identical
             // across ANY FOV setting (50..75) and third-party FOV mods (like FOVFix).
             float ribcageScale = player.RibcageScaleCurrent;
-            float zScaleComp = (!float.IsNaN(ribcageScale) && ribcageScale > 0.1f)
-                ? (1.0f / Mathf.Clamp(ribcageScale, 0.35f, 2.0f))
-                : 1.0f;
+            _lastRibcageScale = (!float.IsNaN(ribcageScale) && ribcageScale > 0.1f) ? ribcageScale : 1.0f;
+            float zScaleComp = 1.0f / Mathf.Clamp(_lastRibcageScale, 0.35f, 2.0f);
             WriteRecoilVectors(effect, in output, zScaleComp);
 
             // Apply incremental plastic torso yield to MovementContext.Rotation (Pitch < 0 is UP, Yaw > 0 is RIGHT)

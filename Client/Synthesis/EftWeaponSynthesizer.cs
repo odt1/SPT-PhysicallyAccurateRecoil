@@ -31,6 +31,13 @@ internal static class EftWeaponSynthesizer
         public readonly bool UsedWeaponCustomizerStock;
         public readonly bool UsedWeaponCustomizerGrip;
 
+        // Clean player-facing labels for the F8 Physics HUD
+        public readonly string MuzzleItemName;
+        public readonly string StockItemName;
+        public readonly string ForegripItemName;
+        public readonly bool HasAdjustableGasBlock;
+        public readonly int MuzzleWeightGrams;
+
         // Detailed attachment snapshot for extended debug logs
         public readonly string BarrelDetail;
         public readonly string MuzzleDetail;
@@ -46,6 +53,11 @@ internal static class EftWeaponSynthesizer
             string geometrySource,
             bool usedWcStock,
             bool usedWcGrip,
+            string muzzleItemName,
+            string stockItemName,
+            string foregripItemName,
+            bool hasAdjustableGasBlock,
+            int muzzleWeightGrams,
             string barrelDetail,
             string muzzleDetail,
             string stockDetail,
@@ -59,6 +71,11 @@ internal static class EftWeaponSynthesizer
             GeometrySource = geometrySource;
             UsedWeaponCustomizerStock = usedWcStock;
             UsedWeaponCustomizerGrip = usedWcGrip;
+            MuzzleItemName = muzzleItemName;
+            StockItemName = stockItemName;
+            ForegripItemName = foregripItemName;
+            HasAdjustableGasBlock = hasAdjustableGasBlock;
+            MuzzleWeightGrams = muzzleWeightGrams;
             BarrelDetail = barrelDetail;
             MuzzleDetail = muzzleDetail;
             StockDetail = stockDetail;
@@ -236,6 +253,7 @@ internal static class EftWeaponSynthesizer
         }
 
         string muzzleLabel = "Bare";
+        string muzzleItemName = "Bare Muzzle";
         string muzzleDetail = "None";
         mods.MuzzleWeightKg = totalMuzzleTreeWeight;
 
@@ -247,6 +265,7 @@ internal static class EftWeaponSynthesizer
             double dburn = SafeMath.FiniteClamp(mmt.DurabilityBurnModificator, 0.5, 2.5, 1.0);
             double heat = SafeMath.FiniteClamp(mmt.HeatFactor, 0.5, 2.0, 1.0);
             string mName = WeaponArchetypeDatabase.GetLocalizedName(mmt);
+            muzzleItemName = mName;
             string innerName = innerAdapterMuzzle?.Template != null ? $" over [{WeaponArchetypeDatabase.GetLocalizedName(innerAdapterMuzzle.Template)}]" : "";
 
             if (outermostMuzzle is Silencer || mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms)
@@ -281,6 +300,7 @@ internal static class EftWeaponSynthesizer
             mods.MuzzleRecoilPct = -12.0;
             mods.MuzzleBackpressure = SafeMath.Clamp((barrelDurabBurn - 1.05) * 0.45 + (barrelHeat - 1.0) * 0.5, 0.12, 0.40);
             muzzleLabel = "IntegralSuppressor";
+            muzzleItemName = "Integral Suppressor";
             muzzleDetail = $"Integral (burn={barrelDurabBurn:F2} heat={barrelHeat:F2})";
         }
         else
@@ -635,6 +655,13 @@ internal static class EftWeaponSynthesizer
             mods.AmmoMassKg = 0.0;
         }
 
+        string stockItemName = !hasEffectiveStock
+            ? (isFolded ? "Folded" : (arch.IsPistol ? "No Stock (Handgun)" : "No Stock"))
+            : (stockSubtreeMods.Count > 0 ? stockNames : "Integral Stock");
+        string foregripItemName = foregripMod?.Template != null
+            ? WeaponArchetypeDatabase.GetLocalizedName(foregripMod.Template)
+            : "None";
+
         var diag = new SynthesisDiagnostics(
             weaponTemplateId: wt?._id.ToString() ?? string.Empty,
             weaponClass: wt?.weapClass ?? string.Empty,
@@ -643,6 +670,11 @@ internal static class EftWeaponSynthesizer
             geometrySource: geoSource,
             usedWcStock: usedWcStock,
             usedWcGrip: usedWcGrip,
+            muzzleItemName: muzzleItemName,
+            stockItemName: stockItemName,
+            foregripItemName: foregripItemName,
+            hasAdjustableGasBlock: gasBlockRec < -0.1,
+            muzzleWeightGrams: (int)Math.Round(totalMuzzleTreeWeight * 1000.0),
             barrelDetail: barrelDetail,
             muzzleDetail: muzzleDetail,
             stockDetail: stockDetail,

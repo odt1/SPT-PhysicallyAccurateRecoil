@@ -85,7 +85,7 @@ internal static class RecoilSettings
             null, new ConfigurationManagerAttributes { Order = 90 }));
 
         ShowDebugHud = config.Bind(secGen, "Show Physics Debug HUD", false, new ConfigDescription(
-            "[Visual Only] Shows live gun physics on screen (mass, inertia, bullet/gas impulse, muzzle/stock breakdown, WeaponCustomizer offsets). Handy while testing builds in the Hideout.",
+            "[Visual Only] Shows a live gun-physics card on screen (kick energy, muzzle flip, stock lock, attachment effects, WeaponCustomizer offsets, and A/B last-burst comparison). Handy in the Hideout.",
             null, new ConfigurationManagerAttributes { Order = 80 }));
 
         DebugHudHotkey = config.Bind(secGen, "Debug HUD Toggle Hotkey", new KeyboardShortcut(KeyCode.F8), new ConfigDescription(
