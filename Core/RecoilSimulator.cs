@@ -68,6 +68,7 @@ public sealed class RecoilSimulator
     // Clamped neuromuscular readiness state
     private double _firingActiveTime;
     private double _timeSinceLastShot = 999.0;
+    private int _burstShotCount;
     private double _activePitchEffort;
     private double _activeYawEffort;
 
@@ -124,15 +125,59 @@ public sealed class RecoilSimulator
             Reset();
     }
 
-    public void UpdateAmmoAndWeight(AmmoPhysicsInput? ammo, double liveTotalWeightKg, double liveErgonomics)
+    public void UpdateAmmoAndWeight(AmmoPhysicsInput? ammo, double liveTotalWeightKg, double liveErgonomics, double liveAmmoMassKg = -1.0)
     {
         if (ammo != null)
             Ammo = ammo;
         if (Mods.UseDirectLiveTotals && SafeMath.IsFinite(liveTotalWeightKg) && liveTotalWeightKg > 0.25)
+        {
+            double prevWeight = Mods.TotalWeaponWeightKg;
             Mods.TotalWeaponWeightKg = liveTotalWeightKg;
+            if (liveAmmoMassKg >= 0.0 && SafeMath.IsFinite(liveAmmoMassKg))
+            {
+                Mods.AmmoMassKg = SafeMath.Clamp(liveAmmoMassKg, 0.0, 5.0);
+            }
+            else if (liveTotalWeightKg < prevWeight)
+            {
+                Mods.AmmoMassKg = Math.Max(0.0, Mods.AmmoMassKg - (prevWeight - liveTotalWeightKg));
+            }
+        }
+        else if (liveAmmoMassKg >= 0.0 && SafeMath.IsFinite(liveAmmoMassKg))
+        {
+            Mods.AmmoMassKg = SafeMath.Clamp(liveAmmoMassKg, 0.0, 5.0);
+        }
         if (SafeMath.IsFinite(liveErgonomics))
             Mods.TotalErgonomics = SafeMath.Clamp(liveErgonomics, 0.0, 100.0);
         RecomputeSnapshot();
+    }
+
+    /// <summary>
+    /// Removes pitch/yaw climb that EFT's MovementContext.Rotation limits (prone, mounted, vertical pitch cap)
+    /// clipped away so phantom climb never causes downward camera dives or eats pull-down input.
+    /// </summary>
+    public void ClipAppliedCameraDelta(double clippedPitchUpDeg, double clippedYawRightDeg)
+    {
+        if (SafeMath.IsFinite(clippedPitchUpDeg) && Math.Abs(clippedPitchUpDeg) > 1e-6)
+        {
+            double rad = clippedPitchUpDeg * SafeMath.DegToRad;
+            _torsoPitch = AdjustTowardZero(_torsoPitch, rad);
+            _uncompPitch = AdjustTowardZero(_uncompPitch, rad);
+        }
+        if (SafeMath.IsFinite(clippedYawRightDeg) && Math.Abs(clippedYawRightDeg) > 1e-6)
+        {
+            double rad = clippedYawRightDeg * SafeMath.DegToRad;
+            _torsoYaw = AdjustTowardZero(_torsoYaw, rad);
+            _uncompYaw = AdjustTowardZero(_uncompYaw, rad);
+        }
+    }
+
+    private static double AdjustTowardZero(double state, double clippedDelta)
+    {
+        if (clippedDelta > 0.0 && state > 0.0)
+            return Math.Max(0.0, state - clippedDelta);
+        if (clippedDelta < 0.0 && state < 0.0)
+            return Math.Min(0.0, state - clippedDelta);
+        return state;
     }
 
     public void RecomputeSnapshot()
@@ -159,6 +204,7 @@ public sealed class RecoilSimulator
 
         _firingActiveTime = 0.0;
         _timeSinceLastShot = 999.0;
+        _burstShotCount = 0;
         _activePitchEffort = 0.0;
         _activeYawEffort = 0.0;
         LastForceZ = 0.0;
@@ -185,6 +231,7 @@ public sealed class RecoilSimulator
         _uncompPitch = 0.0; _uncompYaw = 0.0;
         _firingActiveTime = 0.0;
         _timeSinceLastShot = 999.0;
+        _burstShotCount = 0;
         _activePitchEffort = 0.0;
         _activeYawEffort = 0.0;
     }
@@ -461,6 +508,10 @@ public sealed class RecoilSimulator
     {
         double strength = SafeMath.FiniteClamp(externalStrengthScale, 0.1, 3.0, 1.0);
         ShotCount++;
+        if (_timeSinceLastShot > 0.22)
+            _burstShotCount = 1;
+        else
+            _burstShotCount++;
         _timeSinceLastShot = 0.0;
 
         WeaponPhysicsSnapshot s = Snapshot;
@@ -568,6 +619,39 @@ public sealed class RecoilSimulator
     public SimOutput Step(double dt, bool isTriggerHeld)
     {
         double clampedDt = SafeMath.FiniteClamp(dt, 0.0, 0.10, 0.0);
+
+        // Zero-work fast exit when completely settled and idle
+        if (!isTriggerHeld && IsIdle() && _firingActiveTime <= 0.0
+            && Math.Abs(_activePitchEffort) < 1e-7 && Math.Abs(_activeYawEffort) < 1e-7)
+        {
+            SimTime += clampedDt;
+            _timeSinceLastShot = Math.Min(999.0, _timeSinceLastShot + clampedDt);
+            if (_timeSinceLastShot > 0.18)
+                _burstShotCount = 0;
+            _accumDt = 0.0;
+            LastForceZ = 0.0;
+            LastStage1N = 0.0;
+            LastStage2N = 0.0;
+            LastStage3N = 0.0;
+            return new SimOutput(
+                handPosZMeters: 0.0,
+                handPitchDeg: 0.0,
+                handYawDeg: 0.0,
+                handRollDeg: 0.0,
+                deltaCamPitchDeg: 0.0,
+                deltaCamYawDeg: 0.0,
+                cheekShockDeg: 0.0,
+                torsoPitchDeg: 0.0,
+                torsoYawDeg: 0.0,
+                elasticPitchDeg: 0.0,
+                uncompPitchDeg: 0.0,
+                totalMuzzlePitchDeg: _aimPitch * SafeMath.RadToDeg,
+                totalMuzzleYawDeg: _aimYaw * SafeMath.RadToDeg,
+                camPitchViewDeg: _aimPitch * SafeMath.RadToDeg,
+                camYawViewDeg: _aimYaw * SafeMath.RadToDeg,
+                activeTorqueNm: 0.0);
+        }
+
         _accumDt += clampedDt;
 
         double camScale = SafeMath.Clamp(Assists.CameraClimbScale, 0.0, 1.0);
@@ -584,9 +668,15 @@ public sealed class RecoilSimulator
             steps++;
         }
 
-        // Guard against any pathological numeric overflow
-        if (!SafeMath.IsFinite(_z) || !SafeMath.IsFinite(_pitch) || !SafeMath.IsFinite(_yaw)
-            || !SafeMath.IsFinite(_roll) || !SafeMath.IsFinite(_torsoPitch) || !SafeMath.IsFinite(_torsoYaw))
+        // Guard against any pathological numeric overflow across ALL dynamic state variables
+        if (!SafeMath.IsFinite(_z) || !SafeMath.IsFinite(_vz)
+            || !SafeMath.IsFinite(_pitch) || !SafeMath.IsFinite(_vpitch)
+            || !SafeMath.IsFinite(_yaw) || !SafeMath.IsFinite(_vyaw)
+            || !SafeMath.IsFinite(_roll) || !SafeMath.IsFinite(_vroll)
+            || !SafeMath.IsFinite(_shock) || !SafeMath.IsFinite(_vshock)
+            || !SafeMath.IsFinite(_torsoPitch) || !SafeMath.IsFinite(_torsoYaw)
+            || !SafeMath.IsFinite(_uncompPitch) || !SafeMath.IsFinite(_uncompYaw)
+            || !SafeMath.IsFinite(_activePitchEffort) || !SafeMath.IsFinite(_activeYawEffort))
         {
             ClearTransientState();
             return default;
@@ -632,9 +722,12 @@ public sealed class RecoilSimulator
 
         GetSkillFactors(out double yawDisc, out double delayS, out double torsoBrace, out double gripLock, out double ergoBonus, out double sightRec);
 
-        // Clamped reaction readiness timer (never leaks across pauses!)
+        // Clamped reaction readiness timer (strictly immune on lone Shot 1 and never leaks across pauses)
         double maxReady = delayS + 0.14;
-        if (isTriggerHeld || _timeSinceLastShot < 0.16)
+        if (!isTriggerHeld && _timeSinceLastShot > 0.18)
+            _burstShotCount = 0;
+
+        if (isTriggerHeld || (_burstShotCount >= 2 && _timeSinceLastShot < 0.16))
             _firingActiveTime = Math.Min(maxReady, _firingActiveTime + h);
         else
             _firingActiveTime = Math.Max(0.0, _firingActiveTime - h * 2.5);
@@ -682,7 +775,8 @@ public sealed class RecoilSimulator
         GetStanceFactors(out double mM, out double kM, out double cM, out double yM);
 
         double ergoHalf = SafeMath.FiniteClamp(Multipliers.ErgoInfluenceHalfSpan, 0.0, 0.40, 0.12);
-        double effErgo = SafeMath.Clamp(Mods.TotalErgonomics + ergoBonus, 0.0, 100.0);
+        double baseErgo = SafeMath.FiniteClamp(Mods.TotalErgonomics, 0.0, 100.0, 50.0);
+        double effErgo = SafeMath.Clamp(baseErgo + ergoBonus, 0.0, 100.0);
         double effErgoFactor = (1.0 - ergoHalf) + (effErgo / 100.0) * (2.0 * ergoHalf);
 
         bool unstockedPistol = Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
@@ -695,16 +789,16 @@ public sealed class RecoilSimulator
         double iR = s.RollInertia + 0.015 * mM;
 
         double kZ0 = (620.0 + 1150.0 * s.StockCoupling) * kM * torsoBrace;
-        double kZ = kZ0 * (1.0 + 3200.0 * _z * _z);
+        double kZ = kZ0 * (1.0 + Math.Min(12.0, 3200.0 * _z * _z));
         double cZ = 2.0 * 0.76 * Math.Sqrt(kZ0 * mEff) * cM;
 
         double ctrl = s.HandLeverage * effErgoFactor * kM * gripLock;
         double kP0 = (26.0 + 50.0 * s.StockCoupling) * ctrl;
-        double kP = kP0 * (1.0 + 18.0 * _pitch * _pitch);
+        double kP = kP0 * (1.0 + Math.Min(15.0, 18.0 * _pitch * _pitch));
         double cP = 2.0 * 0.68 * Math.Sqrt(kP0 * iP) * cM * (0.88 + 0.12 * effErgoFactor);
 
         double kY0 = (24.0 + 46.0 * s.StockCoupling) * ctrl;
-        double kY = kY0 * (1.0 + 20.0 * _yaw * _yaw);
+        double kY = kY0 * (1.0 + Math.Min(15.0, 20.0 * _yaw * _yaw));
         double cY = 2.0 * 0.70 * Math.Sqrt(kY0 * iY) * cM;
 
         double kR0 = 8.0 * ctrl;
@@ -767,7 +861,8 @@ public sealed class RecoilSimulator
         // PART B: STRICTLY UNCOUPLED GAMEPLAY / CONTROL ASSISTS
         // =========================================================================
         double autoComp = SafeMath.Clamp(Assists.InBurstAutoComp, 0.0, 1.0);
-        if (activeGain > 0.0 && autoComp > 0.001)
+        bool inActiveBurst = isTriggerHeld || (_burstShotCount >= 2 && _timeSinceLastShot <= 0.12);
+        if (inActiveBurst && activeGain > 0.0 && autoComp > 0.001)
         {
             double compRate = 4.2 * autoComp * activeGain * torsoBrace * effErgoFactor;
             double decayP = 1.0 - Math.Exp(-compRate * h);
@@ -787,7 +882,6 @@ public sealed class RecoilSimulator
         }
 
         double autoRec = SafeMath.Clamp(Assists.AutoRecovery, 0.0, 1.0);
-        double camScale = SafeMath.Clamp(Assists.CameraClimbScale, 0.0, 1.0);
         if (!isTriggerHeld && _timeSinceLastShot > 0.12)
         {
             if (autoRec > 0.001)
@@ -808,18 +902,22 @@ public sealed class RecoilSimulator
                     _uncompYaw -= sy;
                 }
             }
-            else if (camScale < 0.999)
+            else
             {
-                // Pure CS mode with Cam Climb Scale < 100%: realign eye to final rifle angle on release
-                // Total muzzle pitch stays 100% invariant (camera shifts by +(1-s)*f while hand shifts by -(1-s)*f).
+                // Pure CS mode (AutoRecovery == 0): absorb settled torso climb into _aimPitch/_aimYaw
+                // while keeping _torsoPitch == _uncompPitch invariant. At CamScale == 1.0, camera delta is
+                // identically (-fp)*1.0 + fp == 0.0 (zero camera motion, zero hand motion), while cleanly
+                // returning _torsoPitch/_uncompPitch to 0 so live preset switches never yank aim.
                 double alignDecay = 1.0 - Math.Exp(-6.0 * h);
                 double fp = _torsoPitch * alignDecay;
                 double fy = _torsoYaw * alignDecay;
                 _aimPitch += fp;
                 _torsoPitch -= fp;
+                _uncompPitch -= _uncompPitch * alignDecay;
                 alignCamP += fp;
                 _aimYaw += fy;
                 _torsoYaw -= fy;
+                _uncompYaw -= _uncompYaw * alignDecay;
                 alignCamY += fy;
             }
         }

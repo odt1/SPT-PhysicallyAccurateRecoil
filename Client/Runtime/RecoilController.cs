@@ -18,6 +18,7 @@ namespace PhysicallyAccurateRecoil.Client.Runtime;
 /// Key invariants:
 /// - Keeps NewRecoilShotEffect in place so ODT-EngineFixes ViewmodelInterpolation blends our recoil
 ///   at 144+ FPS automatically and vanilla's unchecked NewRotationRecoilProcess downcast never NREs.
+/// - Leaves HandRotationRecoil.Offset owned by BreathEffector / HandShakeEffector (sway, tremor, concussion).
 /// - AI bots and non-local players exit in a single ReferenceEquals check (zero allocations).
 /// - Safety > correctness: every external boundary catches errors and falls back cleanly to vanilla.
 /// </summary>
@@ -52,32 +53,6 @@ internal static class RecoilController
             DerivedFromPrefab = false,
         };
     }
-
-    private static readonly RecoilSimulator Simulator = new(seed: 1337, strictSandboxParity: false);
-
-    private static Player? _localPlayer;
-    private static ProceduralWeaponAnimation? _localPwa;
-    private static Player.FirearmController? _localFirearmController;
-    private static NewRecoilShotEffect? _localEffect;
-    private static Weapon? _activeWeapon;
-    private static bool _bypassActive = true;
-    private static string _bypassReason = "No weapon";
-    private static bool _savedWeaponRecoilEnable = true;
-    private static bool _weaponRecoilSuppressed;
-    private static int _deferredResynthRetries;
-
-    // Shot handoff from FirearmController.Shot / InitiateShot -> NewRecoilShotEffect.AddRecoilForce
-    private static AmmoTemplate? _pendingShotAmmo;
-    private static bool _pendingShotBypass;
-    private static bool _pendingShotMulti;
-    private static bool _hasPendingShot;
-
-    private static AxisMapping _axes = AxisMapping.CreateDefault();
-    private static EftWeaponSynthesizer.SynthesisDiagnostics _lastDiag;
-    private static SimOutput _lastOutput;
-    private static int _consecutiveErrors;
-    private static bool _latchedOffByErrors;
-    private const int MaxConsecutiveErrors = 5;
 
     public readonly struct BurstSummary
     {
@@ -120,6 +95,41 @@ internal static class RecoilController
         }
     }
 
+    private static readonly RecoilSimulator Simulator = new(seed: 1337, strictSandboxParity: false);
+
+    private static Player? _localPlayer;
+    private static ProceduralWeaponAnimation? _localPwa;
+    private static Player.FirearmController? _localFirearmController;
+    private static NewRecoilShotEffect? _localEffect;
+    private static Weapon? _activeWeapon;
+    private static AmmoTemplate? _lastAmmoTemplate;
+    private static bool _bypassActive = true;
+    private static string _bypassReason = "No firearm";
+
+    // Track exact WeaponRecoil instance suppressed so live toggles & weapon swaps never leak stale Enable/Offset
+    private static WeaponRecoil? _suppressedWeaponRecoil;
+    private static bool _savedWeaponRecoilEnable = true;
+
+    private static int _deferredResynthRetries;
+    private static int _lastSubscribeFrame = -1;
+
+    // Shot handoff from FirearmController.Shot / LauncherShot -> NewRecoilShotEffect.AddRecoilForce
+    private static AmmoTemplate? _pendingShotAmmo;
+    private static bool _pendingShotBypass;
+    private static bool _pendingShotMulti;
+    private static bool _hasPendingShot;
+
+    private static AxisMapping _axes = AxisMapping.CreateDefault();
+    private static EftWeaponSynthesizer.SynthesisDiagnostics _lastDiag;
+    private static SimOutput _lastOutput;
+    private static int _consecutiveErrors;
+    private static bool _latchedOffByErrors;
+    private const int MaxConsecutiveErrors = 5;
+
+    // Non-ActiveHealthController fallback throttle (zero-alloc path handles real ActiveHealthController directly)
+    private static float _fallbackFractureTimer;
+    private static bool _cachedFallbackArmBroken;
+
     // Zero-allocation burst summary telemetry (emits 1 clean [Burst] line after firing settles when VerboseLogging=ON,
     // and keeps the last two bursts readable on the F8 Physics HUD for instant A/B build comparison)
     private static int _burstShots;
@@ -136,8 +146,21 @@ internal static class RecoilController
     private static BurstSummary _prevSettledBurst;
     private static float _lastRibcageScale = 1.0f;
 
-    // Public read-only accessors for Debug HUD
-    public static bool IsActive => RecoilSettings.Enabled.Value && !_latchedOffByErrors && !_bypassActive && _localEffect != null;
+    // Monotonic cache-invalidation counters for PhysicsDebugHud (zero per-frame static string allocations)
+    public static int SnapshotVersion { get; private set; }
+    public static int BurstVersion { get; private set; }
+
+    // Public read-only accessors for Debug HUD (uses Unity != null checks on UnityEngine.Object subclasses!)
+    public static bool IsActive =>
+        RecoilSettings.Enabled.Value
+        && !_latchedOffByErrors
+        && !_bypassActive
+        && _localEffect != null
+        && _localPlayer != null
+        && _localPwa != null
+        && _localFirearmController != null
+        && ReferenceEquals(_localPlayer.HandsController, _localFirearmController);
+
     public static bool IsLatchedOff => _latchedOffByErrors;
     public static bool IsBypassed => _bypassActive;
     public static string BypassReason => _bypassReason;
@@ -174,6 +197,13 @@ internal static class RecoilController
             RestoreVanillaWeaponRecoil();
             Simulator.ClearTransientState();
         }
+        else if (Simulator.ActivePulseCount == 0 && _burstShots == 0)
+        {
+            // Clear any residual settled assist state when tweaking F12 presets/sliders while idle
+            Simulator.ClearTransientState();
+        }
+
+        SnapshotVersion++;
     }
 
     public static void ResetSession(string reason)
@@ -184,21 +214,53 @@ internal static class RecoilController
         _localFirearmController = null;
         _localEffect = null;
         _activeWeapon = null;
+        _lastAmmoTemplate = null;
         _bypassActive = true;
         _bypassReason = reason;
         _deferredResynthRetries = 0;
+        _lastSubscribeFrame = -1;
         _hasPendingShot = false;
         _pendingShotAmmo = null;
         _pendingShotBypass = false;
         _pendingShotMulti = false;
         _consecutiveErrors = 0;
         _latchedOffByErrors = false;
+        _fallbackFractureTimer = 0f;
+        _cachedFallbackArmBroken = false;
         _lastOutput = default;
         _lastSettledBurst = default;
         _prevSettledBurst = default;
         _lastRibcageScale = 1.0f;
         ResetBurstStats();
         Simulator.ClearTransientState();
+        SnapshotVersion++;
+        BurstVersion++;
+    }
+
+    /// <summary>
+    /// Called on ProceduralWeaponAnimation.ClearPreviousWeapon() when switching from a firearm
+    /// to melee, grenades, meds, empty hands, or leaving the Hideout Shooting Range.
+    /// </summary>
+    public static void OnClearPreviousWeapon(ProceduralWeaponAnimation pwa)
+    {
+        if (!ReferenceEquals(pwa, _localPwa))
+            return;
+
+        FlushActiveBurstIfAny(emitLog: false);
+        RestoreVanillaWeaponRecoil();
+        _localFirearmController = null;
+        _activeWeapon = null;
+        _lastAmmoTemplate = null;
+        _deferredResynthRetries = 0;
+        _hasPendingShot = false;
+        _pendingShotAmmo = null;
+        _pendingShotBypass = false;
+        _pendingShotMulti = false;
+        _bypassActive = true;
+        _bypassReason = "No firearm";
+        _lastOutput = default;
+        Simulator.ClearTransientState();
+        SnapshotVersion++;
     }
 
     private static void ResetBurstStats()
@@ -213,6 +275,31 @@ internal static class RecoilController
         _burstTotalCamY = 0.0;
     }
 
+    private static void FlushActiveBurstIfAny(bool emitLog)
+    {
+        if (_burstShots <= 0)
+            return;
+
+        if (_lastSettledBurst.Shots > 0)
+            _prevSettledBurst = _lastSettledBurst;
+
+        _lastSettledBurst = new BurstSummary(
+            Simulator.Archetype.Name, _burstShots, _burstPeakHandP, _burstPeakHandYAbs,
+            _burstPeakZmm, _burstPeakShockDeg, _burstTotalCamP, _burstTotalCamY,
+            _burstStance, _burstAds, isLive: false);
+
+        if (emitLog && RecoilSettings.VerboseLogging.Value)
+        {
+            Plugin.Log.LogInfo(
+                $"[Burst] {Simulator.Archetype.Name} | {_burstShots} rd ({_burstStance}, {(_burstAds ? "ADS" : "Hip")}) | " +
+                $"Peak HandP={_burstPeakHandP:+0.00;-0.00}deg HandY=+-{_burstPeakHandYAbs:0.00}deg HandZ={_burstPeakZmm:F1}mm Shock={_burstPeakShockDeg:+0.00;-0.00}deg | " +
+                $"Net CamClimb={_burstTotalCamP:+0.00;-0.00}deg CamYaw={_burstTotalCamY:+0.00;-0.00}deg | EndSplit={_lastOutput.HandPitchDeg:+0.00;-0.00}deg");
+        }
+
+        ResetBurstStats();
+        BurstVersion++;
+    }
+
     /// <summary>
     /// Called once per Unity Update frame from Plugin.Update to wait until HandsContainer.Fireport
     /// is attached to the new HandsContainer.Weapon prefab (plus WeaponCustomizer bones), then
@@ -225,14 +312,23 @@ internal static class RecoilController
 
         try
         {
-            if (_localPlayer == null || _activeWeapon == null || _bypassActive)
+            if (_localPlayer == null || _localPwa == null || _localFirearmController == null
+                || _activeWeapon == null || _bypassActive
+                || !ReferenceEquals(_localPlayer.HandsController, _localFirearmController))
             {
                 _deferredResynthRetries = 0;
                 return;
             }
 
-            Transform? weaponTf = _localPwa?.HandsContainer?.Weapon;
-            Transform? fireport = _localFirearmController?.CurrentFireport?.Original ?? _localPwa?.HandsContainer?.Fireport;
+            PlayerSpring? hc = _localPwa.HandsContainer;
+            Transform? weaponTf = hc != null ? hc.Weapon : null;
+
+            Transform? fireport = null;
+            if (_localFirearmController.CurrentFireport != null && _localFirearmController.CurrentFireport.Original != null)
+                fireport = _localFirearmController.CurrentFireport.Original;
+            else if (hc != null && hc.Fireport != null)
+                fireport = hc.Fireport;
+
             bool rigidReady = weaponTf != null && fireport != null && fireport.IsChildOf(weaponTf);
             _deferredResynthRetries--;
 
@@ -261,6 +357,9 @@ internal static class RecoilController
             if (firearms == null || firearms._player == null || !firearms._player.IsYourPlayer)
                 return;
 
+            // Flush any in-flight burst from the previous gun before switching Simulator.Archetype
+            FlushActiveBurstIfAny(emitLog: false);
+
             Player player = firearms._player;
             ProceduralWeaponAnimation? pwa = player.ProceduralWeaponAnimation;
             NewRecoilShotEffect? newEffect = shotEffector.CurrentRecoilEffect as NewRecoilShotEffect
@@ -268,8 +367,10 @@ internal static class RecoilController
 
             if (pwa == null || newEffect == null)
             {
+                RestoreVanillaWeaponRecoil();
                 _bypassActive = true;
                 _bypassReason = "No NewRecoilShotEffect";
+                SnapshotVersion++;
                 return;
             }
 
@@ -277,25 +378,35 @@ internal static class RecoilController
             {
                 RestoreVanillaWeaponRecoil();
                 _localEffect = newEffect;
-                _savedWeaponRecoilEnable = newEffect.WeaponRecoil != null && newEffect.WeaponRecoil.Enable;
-                _weaponRecoilSuppressed = false;
             }
 
             _localPlayer = player;
             _localPwa = pwa;
             _localFirearmController = firearms;
             _axes = DeriveAxisMapping(newEffect);
+            _lastSubscribeFrame = Time.frameCount;
 
             Weapon? weaponObj = activeWeapon?.Item as Weapon ?? mainWeaponInHands;
             bool isUnderbarrel = activeWeapon != null && activeWeapon.IsUnderbarrelWeapon;
-            if (weaponObj == null || WeaponArchetypeDatabase.ShouldBypassToVanilla(weaponObj.Template, isUnderbarrel))
+            bool isStationary = firearms.IsStationaryWeapon;
+            if (weaponObj == null || isStationary || WeaponArchetypeDatabase.ShouldBypassToVanilla(weaponObj.Template, isUnderbarrel))
             {
                 RestoreVanillaWeaponRecoil();
                 _activeWeapon = weaponObj;
+                _lastAmmoTemplate = null;
                 _bypassActive = true;
-                _bypassReason = isUnderbarrel ? "Underbarrel GL" : (weaponObj?.Template?.weapClass ?? "Special/Bypass");
+                _bypassReason = isUnderbarrel
+                    ? "Underbarrel GL"
+                    : (isStationary ? "Stationary" : (weaponObj?.Template?.weapClass ?? "Special/Bypass"));
                 Simulator.ClearTransientState();
+                SnapshotVersion++;
                 return;
+            }
+
+            // Recover from a previous safety latch when switching to a genuinely different weapon
+            if (_latchedOffByErrors && !ReferenceEquals(weaponObj, _activeWeapon))
+            {
+                _latchedOffByErrors = false;
             }
 
             _activeWeapon = weaponObj;
@@ -324,6 +435,15 @@ internal static class RecoilController
                 && !ReferenceEquals(shotEffector.NewShotRecoil, _localEffect))
                 return;
 
+            // Ignore callbacks fired for a different weapon (e.g. UpdateAttributes inside SubscribeToWeapon before Postfix)
+            // and skip duplicate resynthesis during the initial equip frame.
+            Weapon? effWeapon = shotEffector._weapon?.Item as Weapon ?? shotEffector._mainWeaponInHands;
+            if (effWeapon != null && !ReferenceEquals(effWeapon, _activeWeapon))
+                return;
+
+            if (Time.frameCount == _lastSubscribeFrame)
+                return;
+
             // e.g. stock folded/unfolded, suppressor attached/detached, mag swapped mid-raid!
             ResynthesizeActiveWeapon(resetSimState: false);
             _deferredResynthRetries = 6;
@@ -342,7 +462,9 @@ internal static class RecoilController
         RecoilSettings.SyncTo(Simulator);
         var (arch, ammo, mods, diag) = EftWeaponSynthesizer.SynthesizeWeapon(_activeWeapon, _localFirearmController, _localPwa);
         _lastDiag = diag;
+        _lastAmmoTemplate = _activeWeapon.CurrentAmmoTemplate;
         Simulator.SetWeapon(arch, ammo, mods, resetState: resetSimState);
+        SnapshotVersion++;
 
         if (RecoilSettings.VerboseLogging.Value)
         {
@@ -373,8 +495,10 @@ internal static class RecoilController
             if (!ReferenceEquals(controller, _localFirearmController))
                 return;
 
-            bool isBypassWeapon = weapon?.Template == null
-                || WeaponArchetypeDatabase.ShouldBypassToVanilla(weapon.Template, isUnderbarrel: false);
+            // Zero-alloc fast path when firing the active verified weapon (avoids Mono OrdinalIgnoreCase scans per shot)
+            bool isBypassWeapon = ReferenceEquals(weapon, _activeWeapon)
+                ? _bypassActive
+                : (weapon?.Template == null || WeaponArchetypeDatabase.ShouldBypassToVanilla(weapon.Template, isUnderbarrel: false));
 
             _pendingShotBypass = isBypassWeapon || ammo?.AmmoTemplate == null;
             _pendingShotAmmo = ammo?.AmmoTemplate;
@@ -404,10 +528,7 @@ internal static class RecoilController
     /// </summary>
     public static bool TryHandleAddRecoilForce(NewRecoilShotEffect effect, float incomingForce)
     {
-        if (!ReferenceEquals(effect, _localEffect))
-            return false;
-
-        if (!RecoilSettings.Enabled.Value || _latchedOffByErrors || _bypassActive)
+        if (!ReferenceEquals(effect, _localEffect) || !IsActive)
             return false;
 
         try
@@ -427,13 +548,22 @@ internal static class RecoilController
             if (_activeWeapon != null)
             {
                 AmmoPhysicsInput? updatedAmmo = null;
-                if (firedAmmo != null && !string.Equals(firedAmmo._id.ToString(), Simulator.Ammo.TemplateId, StringComparison.OrdinalIgnoreCase))
+                if (firedAmmo != null && !ReferenceEquals(firedAmmo, _lastAmmoTemplate))
                 {
-                    updatedAmmo = EftWeaponSynthesizer.SynthesizeAmmo(firedAmmo, _activeWeapon.Template?.ammoCaliber);
+                    _lastAmmoTemplate = firedAmmo;
+                    if (!string.Equals(firedAmmo._id.ToString(), Simulator.Ammo.TemplateId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        updatedAmmo = EftWeaponSynthesizer.SynthesizeAmmo(firedAmmo, _activeWeapon.Template?.ammoCaliber);
+                        SnapshotVersion++;
+                    }
                 }
 
-                // Refresh live TotalWeight (automatic per-shot magazine depletion!) and ErgonomicsTotal
-                Simulator.UpdateAmmoAndWeight(updatedAmmo, _activeWeapon.TotalWeight, _activeWeapon.ErgonomicsTotal);
+                // Zero-allocation per-shot magazine depletion (avoids EFT's LINQ ErgonomicsTotal/TotalWeight tree walk
+                // on every shot; equip/reload/mod swaps resync exact live weights via OnWeaponParametersChanged).
+                double firedCartridgeKg = (updatedAmmo ?? Simulator.Ammo).CartridgeWeightKg * (isDuplet ? 2.0 : 1.0);
+                double nextTotalKg = Math.Max(0.35, Simulator.Mods.TotalWeaponWeightKg - firedCartridgeKg);
+                double nextAmmoKg = Math.Max(0.0, Simulator.Mods.AmmoMassKg - firedCartridgeKg);
+                Simulator.UpdateAmmoAndWeight(updatedAmmo, nextTotalKg, Simulator.Mods.TotalErgonomics, nextAmmoKg);
             }
 
             // Double-barrel duplet fires both barrels together (~1.85x impulse); normal shots use pure physics 1.0x
@@ -446,6 +576,7 @@ internal static class RecoilController
             }
             _burstShots++;
             _burstIdleTimer = 0.0;
+            BurstVersion++;
             _consecutiveErrors = 0;
             return true;
         }
@@ -462,10 +593,7 @@ internal static class RecoilController
     /// </summary>
     public static bool TryHandleFixedUpdate(NewRecoilShotEffect effect, float deltaTime)
     {
-        if (!ReferenceEquals(effect, _localEffect))
-            return false;
-
-        if (!RecoilSettings.Enabled.Value || _latchedOffByErrors || _bypassActive)
+        if (!ReferenceEquals(effect, _localEffect) || !IsActive)
             return false;
 
         Player? player = _localPlayer;
@@ -475,16 +603,9 @@ internal static class RecoilController
 
         try
         {
-            // Suppress EFT's secondary animation-curve WeaponRecoil while our physics engine owns recoil
-            if (effect.WeaponRecoil != null && effect.WeaponRecoil.Enable)
-            {
-                if (!_weaponRecoilSuppressed)
-                {
-                    _savedWeaponRecoilEnable = true;
-                    _weaponRecoilSuppressed = true;
-                }
-                effect.WeaponRecoil.Enable = false;
-            }
+            // Suppress EFT's secondary animation-curve WeaponRecoil on the exact live instance
+            // and zero any residual curve offsets so live Enable toggles never freeze viewmodel offsets.
+            SuppressVanillaWeaponRecoil(effect.WeaponRecoil);
 
             // Bypass if player is dead, in third person, or in buffer zone
             if (pwa.PointOfView != EPointOfView.FirstPerson
@@ -492,50 +613,11 @@ internal static class RecoilController
                 || (player.HealthController != null && !player.HealthController.IsAlive))
                 return false;
 
-            PollOperatorState(player, pwa);
+            PollOperatorState(player, pwa, deltaTime);
 
             bool triggerHeld = _localFirearmController != null && _localFirearmController.autoFireOn;
             SimOutput output = Simulator.Step(deltaTime, triggerHeld);
             _lastOutput = output;
-
-            // Track live burst peaks (zero allocations; logs 1 summary line once burst settles when VerboseLogging=ON)
-            if (_burstShots > 0)
-            {
-                if (output.HandPitchDeg > _burstPeakHandP) _burstPeakHandP = output.HandPitchDeg;
-                double absY = Math.Abs(output.HandYawDeg);
-                if (absY > _burstPeakHandYAbs) _burstPeakHandYAbs = absY;
-                double zMm = output.HandPosZMeters * 1000.0;
-                if (zMm > _burstPeakZmm) _burstPeakZmm = zMm;
-                if (output.CheekShockDeg > _burstPeakShockDeg) _burstPeakShockDeg = output.CheekShockDeg;
-                _burstTotalCamP += output.DeltaCamPitchDeg;
-                _burstTotalCamY += output.DeltaCamYawDeg;
-
-                if (!triggerHeld)
-                    _burstIdleTimer += deltaTime;
-                else
-                    _burstIdleTimer = 0.0;
-
-                // Wait for heavy low-ergo rifles to finish settling (up to 1.2s) before printing EndSplit
-                if (_burstIdleTimer >= 0.35 && (Math.Abs(output.HandPitchDeg) < 0.05 || _burstIdleTimer >= 1.2))
-                {
-                    if (_lastSettledBurst.Shots > 0)
-                        _prevSettledBurst = _lastSettledBurst;
-
-                    _lastSettledBurst = new BurstSummary(
-                        Simulator.Archetype.Name, _burstShots, _burstPeakHandP, _burstPeakHandYAbs,
-                        _burstPeakZmm, _burstPeakShockDeg, _burstTotalCamP, _burstTotalCamY,
-                        _burstStance, _burstAds, isLive: false);
-
-                    if (RecoilSettings.VerboseLogging.Value)
-                    {
-                        Plugin.Log.LogInfo(
-                            $"[Burst] {Simulator.Archetype.Name} | {_burstShots} rd ({_burstStance}, {(_burstAds ? "ADS" : "Hip")}) | " +
-                            $"Peak HandP={_burstPeakHandP:+0.00;-0.00}deg HandY=+-{_burstPeakHandYAbs:0.00}deg HandZ={_burstPeakZmm:F1}mm Shock={_burstPeakShockDeg:+0.00;-0.00}deg | " +
-                            $"Net CamClimb={_burstTotalCamP:+0.00;-0.00}deg CamYaw={_burstTotalCamY:+0.00;-0.00}deg | EndSplit={output.HandPitchDeg:+0.00;-0.00}deg");
-                    }
-                    ResetBurstStats();
-                }
-            }
 
             // Write straight into NewRecoilShotEffect's Current vectors so ODT-EngineFixes ViewmodelInterpolation
             // seamlessly blends between 50 Hz ticks at 144+ FPS!
@@ -547,16 +629,52 @@ internal static class RecoilController
             WriteRecoilVectors(effect, in output, zScaleComp);
 
             // Apply incremental plastic torso yield to MovementContext.Rotation (Pitch < 0 is UP, Yaw > 0 is RIGHT)
+            // and feed back any prone/mounted/vertical-pitch clamp excess so phantom climb never causes dive-back.
+            double appliedCamP = output.DeltaCamPitchDeg;
+            double appliedCamY = output.DeltaCamYawDeg;
             if ((Math.Abs(output.DeltaCamPitchDeg) > 1e-6 || Math.Abs(output.DeltaCamYawDeg) > 1e-6)
-                && player.MovementContext != null
-                && !player.MouseLookControl)
+                && player.MovementContext != null)
             {
-                Vector2 rot = player.MovementContext.Rotation;
-                float newYaw = rot.x + (float)output.DeltaCamYawDeg;
-                float newPitch = rot.y - (float)output.DeltaCamPitchDeg;
+                Vector2 rotBefore = player.MovementContext.Rotation;
+                float newYaw = rotBefore.x + (float)output.DeltaCamYawDeg;
+                float newPitch = rotBefore.y - (float)output.DeltaCamPitchDeg;
                 if (!float.IsNaN(newYaw) && !float.IsInfinity(newYaw) && !float.IsNaN(newPitch) && !float.IsInfinity(newPitch))
                 {
                     player.MovementContext.Rotation = new Vector2(newYaw, newPitch);
+                    Vector2 rotAfter = player.MovementContext.Rotation;
+                    appliedCamP = -(rotAfter.y - rotBefore.y);
+                    appliedCamY = Mathf.DeltaAngle(rotBefore.x, rotAfter.x);
+
+                    double clippedP = output.DeltaCamPitchDeg - appliedCamP;
+                    double clippedY = output.DeltaCamYawDeg - appliedCamY;
+                    if (Math.Abs(clippedP) > 1e-4 || Math.Abs(clippedY) > 1e-4)
+                    {
+                        Simulator.ClipAppliedCameraDelta(clippedP, clippedY);
+                    }
+                }
+            }
+
+            // Track live burst peaks (zero allocations; logs 1 summary line once burst settles when VerboseLogging=ON)
+            if (_burstShots > 0)
+            {
+                if (output.HandPitchDeg > _burstPeakHandP) _burstPeakHandP = output.HandPitchDeg;
+                double absY = Math.Abs(output.HandYawDeg);
+                if (absY > _burstPeakHandYAbs) _burstPeakHandYAbs = absY;
+                double zMm = output.HandPosZMeters * 1000.0;
+                if (zMm > _burstPeakZmm) _burstPeakZmm = zMm;
+                if (output.CheekShockDeg > _burstPeakShockDeg) _burstPeakShockDeg = output.CheekShockDeg;
+                _burstTotalCamP += appliedCamP;
+                _burstTotalCamY += appliedCamY;
+
+                if (!triggerHeld)
+                    _burstIdleTimer += deltaTime;
+                else
+                    _burstIdleTimer = 0.0;
+
+                // Wait for heavy low-ergo rifles to finish settling (up to 1.2s) before printing EndSplit
+                if (_burstIdleTimer >= 0.35 && (Math.Abs(output.HandPitchDeg) < 0.05 || _burstIdleTimer >= 1.2))
+                {
+                    FlushActiveBurstIfAny(emitLog: true);
                 }
             }
 
@@ -580,62 +698,64 @@ internal static class RecoilController
     }
 
     /// <summary>
-    /// Compensation-Aware mouse filter hooked on Player.Rotate(Vector2 deltaRotation, bool ignoreClamp).
-    /// Measures effective post-sensitivity/armor/scope-zoom rotation degrees so unwinding matches the exact
-    /// angle EFT applies at any sensitivity, armor penalty, or optic zoom.
-    /// When CameraClimbScale == 1.0 (default Pure Physics / CS), deltaRotation passes through 100% untouched.
+    /// Prefix of Player.Rotate: records exact pre-rotation angle while leaving deltaRotation 100% raw.
     /// </summary>
-    public static void FilterLocalPlayerRotate(Player player, ref Vector2 deltaRotation, bool ignoreClamp)
+    public static Vector2 BeginLocalPlayerRotate(Player player)
     {
         if (!ReferenceEquals(player, _localPlayer) || !IsActive)
+            return new Vector2(float.NaN, float.NaN);
+
+        if (player.MouseLookControl || !RecoilSettings.CompensationAware.Value || player.MovementContext == null)
+            return new Vector2(float.NaN, float.NaN);
+
+        return player.MovementContext.Rotation;
+    }
+
+    /// <summary>
+    /// Postfix of Player.Rotate: measures exact applied camera delta after EFT sensitivity, armor penalties,
+    /// FOVFix optic zoom sens, RotationSpeedClamp, and movement-state blocks (pickup/vault/prone/mount).
+    /// At CameraClimbScale == 1.0 (default PurePhysicsCS), MovementContext.Rotation is never touched!
+    /// </summary>
+    public static void EndLocalPlayerRotate(Player player, Vector2 rotBefore)
+    {
+        if (float.IsNaN(rotBefore.x))
             return;
 
-        if (player.MouseLookControl || !RecoilSettings.CompensationAware.Value)
+        if (!ReferenceEquals(player, _localPlayer) || !IsActive || player.MovementContext == null)
             return;
 
         try
         {
-            if (deltaRotation.sqrMagnitude < 1e-10f)
+            Vector2 rotAfter = player.MovementContext.Rotation;
+            float actualYaw = Mathf.DeltaAngle(rotBefore.x, rotAfter.x);
+            float actualPitchDown = rotAfter.y - rotBefore.y;
+
+            if (actualYaw * actualYaw + actualPitchDown * actualPitchDown < 1e-10f)
                 return;
 
-            // Compute exact post-armor/post-scope-zoom degrees that MovementState.Rotate will apply
-            Vector2 effDelta = deltaRotation;
-            if (!ignoreClamp && player.CurrentManagedState != null)
-            {
-                Vector3 clamped = player.CurrentManagedState.ClampRotation(deltaRotation);
-                if (!float.IsNaN(clamped.x) && !float.IsNaN(clamped.y))
-                    effDelta = new Vector2(clamped.x, clamped.y);
-            }
+            // EFT actualYaw = RIGHT (+), actualPitchDown = DOWN (+ -> pitch UP = -actualPitchDown)
+            Simulator.FilterExternalMouseInput(-actualPitchDown, actualYaw, out double camUpDeg, out double camRightDeg);
 
-            if (effDelta.sqrMagnitude < 1e-10f)
-                return;
-
-            // EFT effDelta.x = yaw RIGHT (+), effDelta.y = pitch DOWN (+ -> pitch UP = -y)
-            Simulator.FilterExternalMouseInput(-effDelta.y, effDelta.x, out double camUpDeg, out double camRightDeg);
-
-            // Only scale deltaRotation when CameraClimbScale < 1.0 changed the camera share;
-            // at CameraClimbScale == 1.0, ratio == 1.0 so deltaRotation stays 100% raw native EFT!
-            if (SafeMath.IsFinite(camUpDeg) && Math.Abs(effDelta.y) > 1e-7f)
+            // At CameraClimbScale == 1.0, camUpDeg == -actualPitchDown and camRightDeg == actualYaw,
+            // so diff == 0 and EFT's native rotation stays 100% untouched.
+            // At CameraClimbScale < 1.0, adjust camera by the exact difference transferred to hand unwind.
+            double diffPitchDown = (-camUpDeg) - actualPitchDown;
+            double diffYaw = camRightDeg - actualYaw;
+            if (SafeMath.IsFinite(diffPitchDown) && SafeMath.IsFinite(diffYaw)
+                && (Math.Abs(diffPitchDown) > 1e-5 || Math.Abs(diffYaw) > 1e-5))
             {
-                double desiredY = -camUpDeg;
-                double ratioY = desiredY / effDelta.y;
-                if (SafeMath.IsFinite(ratioY) && Math.Abs(ratioY - 1.0) > 1e-5)
-                    deltaRotation.y = (float)(deltaRotation.y * SafeMath.Clamp(ratioY, 0.0, 1.0));
-            }
-            if (SafeMath.IsFinite(camRightDeg) && Math.Abs(effDelta.x) > 1e-7f)
-            {
-                double ratioX = camRightDeg / effDelta.x;
-                if (SafeMath.IsFinite(ratioX) && Math.Abs(ratioX - 1.0) > 1e-5)
-                    deltaRotation.x = (float)(deltaRotation.x * SafeMath.Clamp(ratioX, 0.0, 1.0));
+                player.MovementContext.Rotation = new Vector2(
+                    rotAfter.x + (float)diffYaw,
+                    rotAfter.y + (float)diffPitchDown);
             }
         }
         catch (Exception ex)
         {
-            HandleSafeError("FilterLocalPlayerRotate", ex);
+            HandleSafeError("EndLocalPlayerRotate", ex);
         }
     }
 
-    private static void PollOperatorState(Player player, ProceduralWeaponAnimation pwa)
+    private static void PollOperatorState(Player player, ProceduralWeaponAnimation pwa, float deltaTime)
     {
         PhysicsOperatorState op = Simulator.Operator;
         MovementContext? mc = player.MovementContext;
@@ -668,14 +788,46 @@ internal static class RecoilController
         else
             op.Stamina = 1.0;
 
-        // 3. Injured / fractured / blacked arms
+        // 3. Injured / fractured / blacked arms (zero-allocation scan on ActiveHealthController.Effects;
+        // avoids EFT's BaseHealthController.IsBodyPartBroken LINQ closure storm at 50 Hz!)
         IHealthController? hc = player.HealthController;
         if (hc != null)
         {
-            op.ArmInjured = hc.IsBodyPartBroken(EBodyPart.LeftArm)
-                || hc.IsBodyPartBroken(EBodyPart.RightArm)
-                || hc.IsBodyPartDestroyed(EBodyPart.LeftArm)
+            bool destroyed = hc.IsBodyPartDestroyed(EBodyPart.LeftArm)
                 || hc.IsBodyPartDestroyed(EBodyPart.RightArm);
+            if (destroyed)
+            {
+                op.ArmInjured = true;
+            }
+            else if (hc is ActiveHealthController ahc)
+            {
+                bool broken = false;
+                var effects = ahc.Effects;
+                int count = effects.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    var eff = effects[i];
+                    if (eff is IFracture && eff.Active
+                        && (eff.BodyPart == EBodyPart.LeftArm || eff.BodyPart == EBodyPart.RightArm))
+                    {
+                        broken = true;
+                        break;
+                    }
+                }
+                op.ArmInjured = broken;
+            }
+            else
+            {
+                // Throttled 4 Hz fallback for any custom non-ActiveHealthController implementation
+                _fallbackFractureTimer += deltaTime;
+                if (_fallbackFractureTimer >= 0.25f)
+                {
+                    _fallbackFractureTimer = 0f;
+                    _cachedFallbackArmBroken = hc.IsBodyPartBroken(EBodyPart.LeftArm)
+                        || hc.IsBodyPartBroken(EBodyPart.RightArm);
+                }
+                op.ArmInjured = _cachedFallbackArmBroken;
+            }
         }
         else
         {
@@ -699,8 +851,8 @@ internal static class RecoilController
         try
         {
             Type type = weapon.GetType();
-            if (typeof(BaseAssault).IsAssignableFrom(type))
-                type = typeof(BaseAssault);
+            if (typeof(AssaultRifle).IsAssignableFrom(type))
+                type = typeof(AssaultRifle);
 
             if (skills.WeaponSkills != null && skills.WeaponSkills.TryGetValue(type, out WeaponSkill? ws) && ws != null)
                 return Math.Max(0, Math.Min(51, ws.Level));
@@ -736,7 +888,6 @@ internal static class RecoilController
             float scaledZ = Mathf.Clamp((float)o.HandPosZMeters * zScaleComp, -0.06f, 0.22f);
             pos[_axes.PosKickAxis] = scaledZ * _axes.PosKickSign;
             effect.HandPositionRecoil.Current = pos;
-            effect.HandPositionRecoil.Offset = Vector3.zero;
             effect.HandPositionRecoil.Velocity = Vector3.zero;
             effect.HandPositionRecoil.ForceAccumulatorLimitless = Vector3.zero;
             effect.HandPositionRecoil.NeedUpdate = false;
@@ -744,6 +895,8 @@ internal static class RecoilController
         }
 
         // 2. Hand Rotation (pitch, yaw, roll in degrees around RecoilPivot)
+        // NOTE: Intentionally do NOT zero HandRotationRecoil.Offset - EFT's BreathEffector and
+        // HandShakeEffector write hip-fire sway, fracture tremor, and concussion shake into Offset!
         if (effect.HandRotationRecoil != null)
         {
             Vector3 rot = Vector3.zero;
@@ -751,7 +904,6 @@ internal static class RecoilController
             rot[_axes.RotYawAxis] = (float)o.HandYawDeg * _axes.RotYawSign;
             rot[_axes.RotRollAxis] = (float)o.HandRollDeg * _axes.RotRollSign;
             effect.HandRotationRecoil.Current = rot;
-            effect.HandRotationRecoil.Offset = Vector3.zero;
             effect.HandRotationRecoil.Velocity = Vector3.zero;
             effect.HandRotationRecoil.ForceAccumulatorLimitless = Vector3.zero;
             effect.HandRotationRecoil.NeedUpdate = false;
@@ -765,7 +917,6 @@ internal static class RecoilController
             Vector3 cam = Vector3.zero;
             cam[_axes.CamShockAxis] = (float)o.CheekShockDeg * _axes.CamShockSign;
             effect.CameraRotationRecoil.Current = cam;
-            effect.CameraRotationRecoil.Offset = Vector3.zero;
             effect.CameraRotationRecoil.Velocity = Vector3.zero;
             effect.CameraRotationRecoil.ForceAccumulatorLimitless = Vector3.zero;
             effect.CameraRotationRecoil.NeedUpdate = false;
@@ -804,10 +955,6 @@ internal static class RecoilController
 
                 float sign = Math.Sign(v.IntensityMultiplicator);
 
-                // In NewRecoilShotEffect.CalculateRecoilDirection (angle=90 deg):
-                // FromAxis 0 (X) = -sin(90)*rotPower (NEGATIVE for upward pitch)
-                // FromAxis 1 (Y) = +cos(f)*rotPower  (POSITIVE for right-leaning recoil)
-                // FromAxis 2 (Z) = +posPower         (POSITIVE for rearward kick)
                 if (v.ProcessType == Target.HandsPosition && from == 2 && !foundPos)
                 {
                     map.PosKickAxis = to;
@@ -817,7 +964,7 @@ internal static class RecoilController
                 else if (v.ProcessType == Target.HandsRotation && from == 0 && !foundPitch)
                 {
                     map.RotPitchAxis = to;
-                    map.RotPitchSign = -sign; // -rotPower * IntensityMultiplicator -> upward pitch sign = -sign
+                    map.RotPitchSign = -sign;
                     foundPitch = true;
                 }
                 else if (v.ProcessType == Target.HandsRotation && from == 1 && !foundYaw)
@@ -834,7 +981,6 @@ internal static class RecoilController
                 }
             }
 
-            // Pick remaining unused axis of {0, 1, 2} for roll
             if (foundPitch && foundYaw && map.RotPitchAxis != map.RotYawAxis)
             {
                 map.RotRollAxis = 3 - map.RotPitchAxis - map.RotYawAxis;
@@ -848,17 +994,54 @@ internal static class RecoilController
         return map;
     }
 
+    private static void SuppressVanillaWeaponRecoil(WeaponRecoil? wr)
+    {
+        if (wr == null)
+            return;
+
+        if (!ReferenceEquals(_suppressedWeaponRecoil, wr))
+        {
+            RestoreVanillaWeaponRecoil();
+            _suppressedWeaponRecoil = wr;
+            _savedWeaponRecoilEnable = wr.Enable;
+            ZeroWeaponRecoilOffsets(wr);
+            wr.Enable = false;
+        }
+        else if (wr.Enable)
+        {
+            ZeroWeaponRecoilOffsets(wr);
+            wr.Enable = false;
+        }
+    }
+
+    private static void ZeroWeaponRecoilOffsets(WeaponRecoil wr)
+    {
+        WeaponRecoilValue[]? vals = wr.Values;
+        if (vals == null)
+            return;
+
+        for (int i = 0; i < vals.Length; i++)
+        {
+            WeaponRecoilProcessBase? proc = vals[i]?.Process;
+            if (proc != null)
+            {
+                proc._current = Vector3.zero;
+                proc._curveTime = 0f;
+            }
+        }
+    }
+
     private static void RestoreVanillaWeaponRecoil()
     {
         try
         {
-            if (_weaponRecoilSuppressed && _localEffect?.WeaponRecoil != null)
+            if (_suppressedWeaponRecoil != null)
             {
-                _localEffect.WeaponRecoil.Enable = _savedWeaponRecoilEnable;
+                _suppressedWeaponRecoil.Enable = _savedWeaponRecoilEnable;
             }
         }
         catch { }
-        _weaponRecoilSuppressed = false;
+        _suppressedWeaponRecoil = null;
     }
 
     private static void HandleSafeError(string context, Exception ex)
@@ -874,6 +1057,7 @@ internal static class RecoilController
             _latchedOffByErrors = true;
             RestoreVanillaWeaponRecoil();
             Simulator.ClearTransientState();
+            SnapshotVersion++;
             Plugin.Log.LogError("[Safety] Too many consecutive errors; latched off until next raid/weapon equip to keep shooting unaffected.");
         }
     }

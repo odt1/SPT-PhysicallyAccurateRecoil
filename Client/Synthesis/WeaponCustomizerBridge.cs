@@ -26,6 +26,18 @@ internal static class WeaponCustomizerBridge
         }
     }
 
+    /// <summary>
+    /// Re-runs reflection discovery once all BepInEx plugins have finished loading in Start().
+    /// Prevents permanent false-negative latching if our Awake() ran before Tyfon.WeaponCustomizer.
+    /// </summary>
+    public static void Reprobe()
+    {
+        if (_customizedModType != null && _customizationProp != null && _origPosField != null && _posField != null)
+            return;
+        _probed = false;
+        EnsureProbed();
+    }
+
     private static void EnsureProbed()
     {
         if (_probed)
@@ -93,7 +105,8 @@ internal static class WeaponCustomizerBridge
 
             Vector3 localDelta = cur.Value - orig.Value;
             if (localDelta.sqrMagnitude < 1e-8f
-                || float.IsNaN(localDelta.x) || float.IsNaN(localDelta.y) || float.IsNaN(localDelta.z))
+                || float.IsNaN(localDelta.x) || float.IsNaN(localDelta.y) || float.IsNaN(localDelta.z)
+                || float.IsInfinity(localDelta.x) || float.IsInfinity(localDelta.y) || float.IsInfinity(localDelta.z))
                 return false;
 
             localDeltaInParent = localDelta;

@@ -127,6 +127,22 @@ internal sealed class PwaSuppressCameraFollowPatch : ModulePatch
     }
 }
 
+internal sealed class PwaClearPreviousWeaponPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(ProceduralWeaponAnimation),
+            nameof(ProceduralWeaponAnimation.ClearPreviousWeapon));
+    }
+
+    [PatchPostfix]
+    private static void Postfix(ProceduralWeaponAnimation __instance)
+    {
+        RecoilController.OnClearPreviousWeapon(__instance);
+    }
+}
+
 internal sealed class PlayerRotatePatch : ModulePatch
 {
     protected override MethodBase GetTargetMethod()
@@ -138,9 +154,15 @@ internal sealed class PlayerRotatePatch : ModulePatch
     }
 
     [PatchPrefix]
-    private static void Prefix(Player __instance, ref Vector2 deltaRotation, bool ignoreClamp)
+    private static void Prefix(Player __instance, out Vector2 __state)
     {
-        RecoilController.FilterLocalPlayerRotate(__instance, ref deltaRotation, ignoreClamp);
+        __state = RecoilController.BeginLocalPlayerRotate(__instance);
+    }
+
+    [PatchPostfix]
+    private static void Postfix(Player __instance, Vector2 __state)
+    {
+        RecoilController.EndLocalPlayerRotate(__instance, __state);
     }
 }
 

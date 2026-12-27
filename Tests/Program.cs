@@ -421,6 +421,116 @@ internal static class Program
         }
         Console.WriteLine("[PASS] Safety > Correctness fuzz test: 100 shots with NaN/Inf/extreme modded inputs stayed 100% finite");
 
+        // 11b. Extreme modded ammo (120g @ 1800 m/s in 0.45kg pistol) Duffing stability + dt=0 / alt-tab dt=5.0
+        var extremeSpec = new WeaponArchetype { Name = "Modded Handcannon", Action = ActionType.PistolTiltBarrel, IsPistol = true, Rpm = 600, BoreOffsetInlineM = 0.030, BcgMassKg = 0.35 };
+        var extremeAmmo = new AmmoPhysicsInput { Caliber = "Modded", BulletMassGrams = 120.0, InitialSpeedMps = 1800.0, CartridgeWeightKg = 0.25 };
+        var extremeMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 0.45, StockType = StockType.FoldedOrNone };
+        var extremeSim = new RecoilSimulator(extremeSpec, extremeAmmo, extremeMods, multipliers: new AdvancedMultipliers { GlobalRecoilScale = 3.0 });
+        extremeSim.FireShot();
+        var oZero = extremeSim.Step(0.0, true);
+        var oSpike = extremeSim.Step(5.0, false);
+        Assert(SafeMath.IsFinite(oZero.HandPitchDeg) && SafeMath.IsFinite(oSpike.HandPitchDeg) && SafeMath.IsFinite(oSpike.CheekShockDeg),
+            "Extreme modded ammo / alt-tab spike produced non-finite output!");
+        for (int k = 0; k < 40; k++)
+        {
+            var ok = extremeSim.Step(0.02, false);
+            Assert(SafeMath.IsFinite(ok.HandPosZMeters) && SafeMath.IsFinite(ok.CheekShockDeg) && Math.Abs(ok.CheekShockDeg) <= 14.0,
+                $"Extreme modded ammo shock/Z exploded on step {k}: shock={ok.CheekShockDeg}, z={ok.HandPosZMeters}");
+        }
+        Console.WriteLine("[PASS] Extreme modded ammo (216 N*s @ 3x) + dt=0/5s alt-tab stayed 100% finite & bounded");
+
+        // 11c. PurePhysicsCS & Custom(AutoRec=0) post-settle cleanup -> IsIdle() + zero camera yank on live preset switch
+        var simSwitch = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, assists: new GameAssistConfig(), seed: 42);
+        for (int i = 0; i < 10; i++)
+        {
+            simSwitch.FireShot();
+            for (int k = 0; k < 4; k++) simSwitch.Step(0.02, true);
+        }
+        for (int k = 0; k < 150; k++) simSwitch.Step(0.02, false); // 3.0s settle
+        Assert(simSwitch.IsIdle(), $"PurePhysicsCS must reach IsIdle() after settling: torso={simSwitch.TorsoPitchRad:F5}, uncomp={simSwitch.UncompPitchRad:F5}");
+        simSwitch.Assists.AutoRecovery = 0.85;
+        simSwitch.Assists.CameraClimbScale = 0.75;
+        var postSwitch = simSwitch.Step(0.02, false);
+        AssertNear(postSwitch.DeltaCamPitchDeg, 0.0, 1e-4, "Switching PurePhysicsCS -> TarkovAssist after settle must not yank camera");
+
+        var simCustomSwitch = new RecoilSimulator(m4Spec, m4Ammo, m4Mods,
+            assists: new GameAssistConfig { AutoRecovery = 0.0, InBurstAutoComp = 0.0, CameraClimbScale = 0.50 }, seed: 42);
+        for (int i = 0; i < 6; i++)
+        {
+            simCustomSwitch.FireShot();
+            for (int k = 0; k < 4; k++) simCustomSwitch.Step(0.02, true);
+        }
+        for (int k = 0; k < 150; k++) simCustomSwitch.Step(0.02, false);
+        AssertNear(simCustomSwitch.TorsoPitchRad, 0.0, 1e-3, "Custom(AutoRec=0, CamScale=0.5) settled torsoPitch");
+        AssertNear(simCustomSwitch.UncompPitchRad, 0.0, 1e-3, "Custom(AutoRec=0, CamScale=0.5) settled uncompPitch (must match torsoPitch!)");
+        simCustomSwitch.Assists.AutoRecovery = 0.85;
+        simCustomSwitch.Assists.CameraClimbScale = 0.75;
+        var postCustom = simCustomSwitch.Step(0.02, false);
+        AssertNear(postCustom.DeltaCamPitchDeg, 0.0, 1e-3, "Switching Custom(AutoRec=0, CamScale=0.5) -> TarkovAssist must not yank or split");
+        Console.WriteLine("[PASS] PurePhysicsCS & Custom(AutoRec=0) reach IsIdle() with zero camera yank or split on live preset switch");
+
+        // 11d. Shot-1 InBurstAutoComp strict immunity even at RC Lv 51 (delayS = 0.110s)
+        var opRc51 = new PhysicsOperatorState { EnableRecoilControl = true, RecoilControlLevel = 51 };
+        var simNoComp1 = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, op: opRc51,
+            assists: new GameAssistConfig { AutoRecovery = 0.0, InBurstAutoComp = 0.0, CameraClimbScale = 1.0 }, seed: 42);
+        var simFullComp1 = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, op: opRc51,
+            assists: new GameAssistConfig { AutoRecovery = 0.0, InBurstAutoComp = 1.0, CameraClimbScale = 1.0 }, seed: 42);
+        simNoComp1.FireShot(); simFullComp1.FireShot();
+        for (int k = 0; k < 25; k++)
+        {
+            var oA = simNoComp1.Step(0.02, false);
+            var oB = simFullComp1.Step(0.02, false);
+            AssertNear(oA.TotalMuzzlePitchDeg, oB.TotalMuzzlePitchDeg, 1e-6, $"RC Lv51 Shot-1 must be immune to InBurstAutoComp at step {k}");
+        }
+        Console.WriteLine("[PASS] RC Lv 51 single shot is 100% immune to InBurstAutoComp");
+
+        // 11e. StockBaseQuality linear interpolation (fixes quadratic /0.84*0.84 collapse at 0.50)
+        var (_, _, m4Stock0) = MakeM4A1(); m4Stock0.StockRecoilPct = 0.0;
+        var (_, _, m4Stock36) = MakeM4A1(); m4Stock36.StockRecoilPct = -36.0;
+        var s50Base = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Stock0, new AdvancedMultipliers { StockBaseQuality = 0.50 });
+        var s50Meta = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Stock36, new AdvancedMultipliers { StockBaseQuality = 0.50 });
+        AssertNear(s50Base.StockCoupling, 0.50, 1e-3, "StockBaseQuality=0.50 at 0% stock");
+        Assert(s50Meta.StockCoupling > 0.85, $"StockBaseQuality=0.50 at -36% meta stock collapsed: {s50Meta.StockCoupling:F3}");
+        Console.WriteLine($"[PASS] StockBaseQuality linear curve: 0.50 -> 0%={s50Base.StockCoupling*100:F0}%, -36%={s50Meta.StockCoupling*100:F0}%");
+
+        // 11f. Glock 18C 1200 RPM slide timing (< 50ms cycle) & compensator cap (never negative pitch torque)
+        Assert(sGlockBare.BcgReturnTimeS < 0.049, $"Glock 18C slide return {sGlockBare.BcgReturnTimeS*1000:F1}ms must finish before 50ms next shot!");
+        var (_, _, m4HeavyComp) = MakeM4A1();
+        m4HeavyComp.MuzzleType = MuzzleType.Compensator;
+        m4HeavyComp.MuzzleRecoilPct = -25.0;
+        var sHeavyComp = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4HeavyComp,
+            new AdvancedMultipliers { CompensatorScale = 2.0, CompensatorMaxPortFrac = 0.050 });
+        Assert(sHeavyComp.CompTorqueNms <= 0.8501 * sHeavyComp.TotalImpulseNs * sHeavyComp.BoreOffsetM,
+            "Compensator torque must stay bounded below upward bore torque");
+        Console.WriteLine($"[PASS] Glock 18C slide return={sGlockBare.BcgReturnTimeS*1000:F1}ms (<50ms) & compensator torque safely capped");
+
+        // 11g. Live mag depletion updates AmmoMassKg & ClipAppliedCameraDelta trims clamped torso climb
+        var (_, _, m4Drum) = MakeM4A1();
+        m4Drum.UseDirectLiveTotals = true;
+        m4Drum.TotalWeaponWeightKg = 4.50;
+        m4Drum.AmmoMassKg = 1.20;
+        var simDepl = new RecoilSimulator(m4Spec, m4Ammo, m4Drum);
+        simDepl.UpdateAmmoAndWeight(null, 3.50, 50.0);
+        AssertNear(simDepl.Mods.AmmoMassKg, 0.20, 1e-6, "AmmoMassKg decays automatically as weapon total weight drops");
+
+        var simClamp = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, assists: new GameAssistConfig { AutoRecovery = 0.85, InBurstAutoComp = 0.75, CameraClimbScale = 0.75 });
+        simClamp.FireShot();
+        for (int k = 0; k < 4; k++) simClamp.Step(0.02, true);
+        double beforeClip = simClamp.TorsoPitchRad;
+        simClamp.ClipAppliedCameraDelta(beforeClip * SafeMath.RadToDeg, 0.0);
+        AssertNear(simClamp.TorsoPitchRad, 0.0, 1e-6, "ClipAppliedCameraDelta trims clamped torsoPitch");
+        AssertNear(simClamp.UncompPitchRad, 0.0, 1e-6, "ClipAppliedCameraDelta trims clamped uncompPitch");
+        Console.WriteLine("[PASS] Mag AmmoMassKg depletion & ClipAppliedCameraDelta pitch-clamp sync verified");
+
+        // 11h. BepInEx ConfigurationManager all-caps enum guard (AssistPreset must have [Description] attributes)
+        foreach (AssistPreset preset in Enum.GetValues<AssistPreset>())
+        {
+            var field = typeof(AssistPreset).GetField(preset.ToString());
+            var desc = field?.GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false);
+            Assert(desc != null && desc.Length > 0, $"AssistPreset.{preset} missing [Description] attribute for ConfigurationManager");
+        }
+        Console.WriteLine("[PASS] All AssistPreset members carry [Description] attributes (no F12 all-caps splitting)");
+
         // 12. Real Assembly-CSharp.dll Harmony target & parameter-name verification
         VerifyHarmonyTargets();
 
@@ -430,6 +540,10 @@ internal static class Program
 
     private static void VerifyHarmonyTargets()
     {
+#if !HAS_MONO_CECIL
+        Console.WriteLine("[SKIP] Mono.Cecil.dll not present at SptRoot; skipping live Assembly-CSharp Harmony verification.");
+        return;
+#else
         string sptRoot = Environment.GetEnvironmentVariable("SPT_PATH") ?? @"C:\Games\SPT";
         string asmPath = System.IO.Path.Combine(sptRoot, @"EscapeFromTarkov_Data\Managed\Assembly-CSharp.dll");
         if (!System.IO.File.Exists(asmPath))
@@ -505,11 +619,14 @@ internal static class Program
             new[] { "Single" }, new[] { "deltaTime" });
         CheckMethod("EFT.Animations.ProceduralWeaponAnimation", "AddHandRecoilRotateToCamera",
             new[] { "Single" }, Array.Empty<string>());
+        CheckMethod("EFT.Animations.ProceduralWeaponAnimation", "ClearPreviousWeapon",
+            Array.Empty<string>(), Array.Empty<string>());
         CheckMethod("EFT.Player", "Rotate",
-            new[] { "Vector2", "Boolean" }, new[] { "deltaRotation", "ignoreClamp" });
+            new[] { "Vector2", "Boolean" }, Array.Empty<string>());
         CheckMethod("EFT.GameWorld", "Dispose",
             Array.Empty<string>(), Array.Empty<string>());
 
-        Console.WriteLine("[PASS] All 9 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
+        Console.WriteLine("[PASS] All 10 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
+#endif
     }
 }

@@ -6,11 +6,14 @@
     <Nullable>enable</Nullable>
     <RootNamespace>PhysicallyAccurateRecoil.Tests</RootNamespace>
     <IsPackable>false</IsPackable>
-    <SptRoot Condition="'$(SptRoot)' == ''">C:\Games\SPT</SptRoot>
+    <_SptRootClean Condition="'$(SptRoot)' != ''">$(SptRoot.TrimEnd('\'))</_SptRootClean>
+    <_SptRootClean Condition="'$(_SptRootClean)' == ''">C:\Games\SPT</_SptRootClean>
+    <_MonoCecilPath>$(_SptRootClean)\BepInEx\core\Mono.Cecil.dll</_MonoCecilPath>
+    <DefineConstants Condition="Exists('$(_MonoCecilPath)')">$(DefineConstants);HAS_MONO_CECIL</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Core\PhysicallyAccurateRecoil.Core.csproj" />
-    <Reference Include="$(SptRoot)\BepInEx\core\Mono.Cecil.dll" Condition="Exists('$(SptRoot)\BepInEx\core\Mono.Cecil.dll')" />
+    <Reference Include="$(_MonoCecilPath)" Condition="Exists('$(_MonoCecilPath)')" />
   </ItemGroup>
 </Project>

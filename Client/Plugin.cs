@@ -6,14 +6,17 @@ using PhysicallyAccurateRecoil.Client.Runtime;
 using PhysicallyAccurateRecoil.Client.Synthesis;
 using PhysicallyAccurateRecoil.Client.UI;
 using SPT.Reflection.Patching;
+using UnityEngine;
 
 namespace PhysicallyAccurateRecoil.Client;
 
 [BepInPlugin(ModInfo.Guid, "Physically Accurate Recoil", ModInfo.Version)]
 [BepInDependency("com.SPT.core", "4.1.0")]
+[BepInDependency("com.tyfon.weaponcustomizer", BepInDependency.DependencyFlags.SoftDependency)]
 public class Plugin : BaseUnityPlugin
 {
     internal static ManualLogSource Log = null!;
+    private PhysicsDebugHudBehaviour? _hudBehaviour;
 
     private void Awake()
     {
@@ -22,9 +25,23 @@ public class Plugin : BaseUnityPlugin
         RecoilSettings.Init(Config);
         RecoilController.Init();
 
-        CheckCoexistingMods();
+        _hudBehaviour = gameObject.AddComponent<PhysicsDebugHudBehaviour>();
+        _hudBehaviour.enabled = RecoilSettings.ShowDebugHud.Value;
+        RecoilSettings.ShowDebugHud.SettingChanged += (_, _) =>
+        {
+            if (_hudBehaviour != null)
+                _hudBehaviour.enabled = RecoilSettings.ShowDebugHud.Value;
+        };
 
         new PatchManager(this, autoPatch: true).EnablePatches();
+    }
+
+    private void Start()
+    {
+        // Runs after BepInEx Chainloader has loaded ALL plugins so coexisting mod checks
+        // and WeaponCustomizer reflection never miss later-loaded assemblies.
+        WeaponCustomizerBridge.Reprobe();
+        CheckCoexistingMods();
 
         Log.LogInfo($"Physically Accurate Recoil {ModInfo.Version} loaded (Preset={RecoilSettings.AssistMode.Value}, WeaponCustomizer={(WeaponCustomizerBridge.IsAvailable ? "detected" : "not found")})");
     }
@@ -39,14 +56,10 @@ public class Plugin : BaseUnityPlugin
         RecoilController.OnUnityUpdate();
     }
 
-    private void OnGUI()
-    {
-        PhysicsDebugHud.Draw();
-    }
-
     private void OnDestroy()
     {
         RecoilController.ResetSession("Plugin unloaded");
+        PhysicsDebugHud.Dispose();
     }
 
     private static void CheckCoexistingMods()
@@ -65,5 +78,17 @@ public class Plugin : BaseUnityPlugin
                 Log.LogWarning($"Detected another recoil-modifying plugin ('{guid}'). Disable it or turn off its recoil module to avoid double recoil or hook conflicts.");
             }
         }
+    }
+}
+
+/// <summary>
+/// Dedicated MonoBehaviour owning OnGUI() so Unity skips native->managed OnGUI dispatch completely
+/// whenever the F8 Physics HUD is disabled.
+/// </summary>
+internal sealed class PhysicsDebugHudBehaviour : MonoBehaviour
+{
+    private void OnGUI()
+    {
+        PhysicsDebugHud.Draw();
     }
 }

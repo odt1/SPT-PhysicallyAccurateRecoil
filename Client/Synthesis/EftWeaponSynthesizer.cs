@@ -122,10 +122,28 @@ internal static class EftWeaponSynthesizer
             return new AmmoPhysicsInput { Name = ".338 LM Default", Caliber = cal, BulletMassGrams = 16.2, ProjectileCount = 1, InitialSpeedMps = 900.0, CartridgeWeightKg = 0.044, BulletDiameterMm = 8.60 };
         if (cal.IndexOf("127x99", StringComparison.OrdinalIgnoreCase) >= 0)
             return new AmmoPhysicsInput { Name = ".50 BMG Default", Caliber = cal, BulletMassGrams = 43.0, ProjectileCount = 1, InitialSpeedMps = 880.0, CartridgeWeightKg = 0.115, BulletDiameterMm = 12.95 };
+        if (cal.IndexOf("127x55", StringComparison.OrdinalIgnoreCase) >= 0)
+            return new AmmoPhysicsInput { Name = "12.7x55 Default", Caliber = cal, BulletMassGrams = 33.0, ProjectileCount = 1, InitialSpeedMps = 300.0, CartridgeWeightKg = 0.056, BulletDiameterMm = 12.70 };
+        if (cal.IndexOf("127x33", StringComparison.OrdinalIgnoreCase) >= 0)
+            return new AmmoPhysicsInput { Name = ".50 AE Default", Caliber = cal, BulletMassGrams = 19.4, ProjectileCount = 1, InitialSpeedMps = 450.0, CartridgeWeightKg = 0.029, BulletDiameterMm = 12.70 };
+        if (cal.IndexOf("9x33", StringComparison.OrdinalIgnoreCase) >= 0)
+            return new AmmoPhysicsInput { Name = ".357 Mag Default", Caliber = cal, BulletMassGrams = 10.2, ProjectileCount = 1, InitialSpeedMps = 420.0, CartridgeWeightKg = 0.017, BulletDiameterMm = 9.07 };
+        if (cal.IndexOf("68x51", StringComparison.OrdinalIgnoreCase) >= 0)
+            return new AmmoPhysicsInput { Name = "6.8x51 Default", Caliber = cal, BulletMassGrams = 8.7, ProjectileCount = 1, InitialSpeedMps = 890.0, CartridgeWeightKg = 0.022, BulletDiameterMm = 6.80 };
+        if (cal.IndexOf("762x35", StringComparison.OrdinalIgnoreCase) >= 0)
+            return new AmmoPhysicsInput { Name = ".300 BLK Default", Caliber = cal, BulletMassGrams = 9.5, ProjectileCount = 1, InitialSpeedMps = 620.0, CartridgeWeightKg = 0.015, BulletDiameterMm = 7.82 };
+        if (cal.IndexOf("366", StringComparison.OrdinalIgnoreCase) >= 0)
+            return new AmmoPhysicsInput { Name = ".366 TKM Default", Caliber = cal, BulletMassGrams = 13.5, ProjectileCount = 1, InitialSpeedMps = 600.0, CartridgeWeightKg = 0.022, BulletDiameterMm = 9.55 };
         if (cal.IndexOf("762x39", StringComparison.OrdinalIgnoreCase) >= 0)
             return new AmmoPhysicsInput { Name = "7.62x39 Default", Caliber = cal, BulletMassGrams = 7.9, ProjectileCount = 1, InitialSpeedMps = 715.0, CartridgeWeightKg = 0.016, BulletDiameterMm = 7.92 };
         if (cal.IndexOf("545", StringComparison.OrdinalIgnoreCase) >= 0)
             return new AmmoPhysicsInput { Name = "5.45x39 Default", Caliber = cal, BulletMassGrams = 3.4, ProjectileCount = 1, InitialSpeedMps = 890.0, CartridgeWeightKg = 0.010, BulletDiameterMm = 5.60 };
+        if (cal.IndexOf("46x30", StringComparison.OrdinalIgnoreCase) >= 0)
+            return new AmmoPhysicsInput { Name = "4.6x30 Default", Caliber = cal, BulletMassGrams = 2.0, ProjectileCount = 1, InitialSpeedMps = 680.0, CartridgeWeightKg = 0.007, BulletDiameterMm = 4.65 };
+        if (cal.IndexOf("57x28", StringComparison.OrdinalIgnoreCase) >= 0)
+            return new AmmoPhysicsInput { Name = "5.7x28 Default", Caliber = cal, BulletMassGrams = 2.0, ProjectileCount = 1, InitialSpeedMps = 650.0, CartridgeWeightKg = 0.006, BulletDiameterMm = 5.70 };
+        if (cal.IndexOf("762x25", StringComparison.OrdinalIgnoreCase) >= 0)
+            return new AmmoPhysicsInput { Name = "7.62x25 Default", Caliber = cal, BulletMassGrams = 5.5, ProjectileCount = 1, InitialSpeedMps = 430.0, CartridgeWeightKg = 0.011, BulletDiameterMm = 7.85 };
         if (cal.IndexOf("9x39", StringComparison.OrdinalIgnoreCase) >= 0)
             return new AmmoPhysicsInput { Name = "9x39 Default", Caliber = cal, BulletMassGrams = 16.0, ProjectileCount = 1, InitialSpeedMps = 290.0, CartridgeWeightKg = 0.023, BulletDiameterMm = 9.25 };
         if (cal.IndexOf("9x19", StringComparison.OrdinalIgnoreCase) >= 0 || cal.IndexOf("9x18", StringComparison.OrdinalIgnoreCase) >= 0 || cal.IndexOf("9x21", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -257,7 +275,24 @@ internal static class EftWeaponSynthesizer
         string muzzleDetail = "None";
         mods.MuzzleWeightKg = totalMuzzleTreeWeight;
 
-        if (outermostMuzzle != null && outermostMuzzle.Template is MuzzleModTemplate mmt)
+        bool outerIsSilencer = outermostMuzzle != null && bestMuzzlePriority >= 3;
+        bool barrelIsPortedComp = !barrelIsIntegralSilencer
+            && barrelMod?.Template is BarrelTemplate pbt
+            && (barrelMod.Slots == null || barrelMod.Slots.Length == 0)
+            && pbt.Recoil <= -4.0f
+            && (pbt._name?.IndexOf("comp", StringComparison.OrdinalIgnoreCase) >= 0
+                || pbt._name?.IndexOf("port", StringComparison.OrdinalIgnoreCase) >= 0);
+
+        if ((barrelIsIntegralSilencer || arch.IsIntegrallySuppressed) && !outerIsSilencer)
+        {
+            mods.MuzzleType = MuzzleType.Suppressor;
+            mods.MuzzleRecoilPct = -12.0;
+            mods.MuzzleBackpressure = SafeMath.Clamp((barrelDurabBurn - 1.05) * 0.45 + (barrelHeat - 1.0) * 0.5, 0.16, 0.42);
+            muzzleLabel = "IntegralSuppressor";
+            muzzleItemName = "Integral Suppressor";
+            muzzleDetail = $"Integral (burn={barrelDurabBurn:F2} heat={barrelHeat:F2})";
+        }
+        else if (outermostMuzzle != null && bestMuzzlePriority > 0 && outermostMuzzle.Template is MuzzleModTemplate mmt)
         {
             bool hasSealedInner = muzzleModCount > 1 && outermostMuzzle is Silencer;
             mods.MuzzleSealedAdapterPresent = hasSealedInner;
@@ -294,25 +329,28 @@ internal static class EftWeaponSynthesizer
 
             muzzleDetail = $"{mName}{innerName} (type={mmt.muzzleModType} rec={mmt.Recoil:0.#}% wt={totalMuzzleTreeWeight:F2}kg burn={dburn:F2} heat={heat:F2})";
         }
-        else if (barrelIsIntegralSilencer)
+        else if (barrelIsPortedComp && barrelMod?.Template is BarrelTemplate portedBt)
         {
-            mods.MuzzleType = MuzzleType.Suppressor;
-            mods.MuzzleRecoilPct = -12.0;
-            mods.MuzzleBackpressure = SafeMath.Clamp((barrelDurabBurn - 1.05) * 0.45 + (barrelHeat - 1.0) * 0.5, 0.12, 0.40);
-            muzzleLabel = "IntegralSuppressor";
-            muzzleItemName = "Integral Suppressor";
-            muzzleDetail = $"Integral (burn={barrelDurabBurn:F2} heat={barrelHeat:F2})";
+            mods.MuzzleType = MuzzleType.Compensator;
+            mods.MuzzleRecoilPct = SafeMath.FiniteClamp(portedBt.Recoil, -15.0, 0.0, -5.0);
+            muzzleLabel = "PortedBarrel";
+            muzzleItemName = WeaponArchetypeDatabase.GetLocalizedName(portedBt);
+            muzzleDetail = $"Ported Barrel ({muzzleItemName}, rec={portedBt.Recoil:0.#}%)";
         }
         else
         {
             mods.MuzzleType = MuzzleType.Bare;
             mods.MuzzleRecoilPct = 0.0;
+            if (outermostMuzzle?.Template != null)
+            {
+                muzzleDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(outermostMuzzle.Template)} (thread cap/adapter, 0% rec)";
+            }
         }
 
         // 3. Stock subtree (buffer tube + buttstock + buttpad ONLY; never swallow barrel/HG/sights mounted on a rifle chassis!)
         double stockWeight = 0.0;
         double stockRecoilSum = 0.0;
-        bool hasShoulderContactStock = false;
+        bool hasRealButtstock = false;
         bool hasBufferTubeAdapter = false;
         bool hasWireOrFoldingStock = false;
         List<Mod> stockSubtreeMods = new List<Mod>(4);
@@ -330,22 +368,26 @@ internal static class EftWeaponSynthesizer
 
             stockSubtreeMods.Add(m);
             double pieceWt = SafeMath.FiniteClamp(m.Template?.Weight ?? 0.0, 0.0, 3.0, 0.0);
-            // Full rifle chassis (e.g. AXMC, M700 Archangel) act as both receiver chassis and stock;
-            // cap the stock-end weight so the chassis body mass stays properly distributed in coreMassKg.
-            if (m is Stock stMod && IsChassisStock(stMod))
+            // Full rifle chassis / heavy full-length stocks (AXMC, M700 Archangel, SV-98 wood, M1A S.A.S.S., M14ALCS)
+            // span receiver + forend; cap stock-end weight so chassis body mass stays distributed in coreMassKg.
+            if (m is Stock stMod && (IsChassisStock(stMod) || pieceWt > 0.90))
                 pieceWt = Math.Min(pieceWt, 0.85);
             stockWeight += pieceWt;
             stockRecoilSum += SafeMath.FiniteClamp(m.Template?.Recoil ?? 0.0, -50.0, 20.0, 0.0);
 
-            if (m.Template != null && m.Template.HasShoulderContact)
-                hasShoulderContactStock = true;
-
             if (m is Stock st)
             {
-                string sname = ((st.Template?.Name ?? "") + " " + (st.Template?.ShortName ?? "")).ToLowerInvariant();
-                if (sname.Contains("tube") || sname.Contains("ar15") || sname.Contains("m4") || sname.Contains("buffer") || sname.Contains("pt-1") || sname.Contains("pt-3") || sname.Contains("zhukov"))
+                if (IsRealShoulderButtstock(st))
+                    hasRealButtstock = true;
+
+                // Match canonical _name + localized name (immune to BSG's stale copy-pasted Template.Name/ShortName!)
+                string sname = GetCanonicalSearchText(st.Template);
+                if (sname.Contains("tube") || sname.Contains("ar15") || sname.Contains("m4") || sname.Contains("buffer")
+                    || sname.Contains("pt-1") || sname.Contains("pt_1") || sname.Contains("pt-3") || sname.Contains("pt_3")
+                    || sname.Contains("zhukov") || sname.Contains("akts") || sname.Contains("lpt"))
                     hasBufferTubeAdapter = true;
-                if (sname.Contains("wire") || sname.Contains("triangle") || sname.Contains("akms") || sname.Contains("aks74") || sname.Contains("folding") || sname.Contains("skeleton"))
+                if (sname.Contains("wire") || sname.Contains("triangle") || sname.Contains("akms") || sname.Contains("aks74")
+                    || sname.Contains("folding") || sname.Contains("skeleton"))
                     hasWireOrFoldingStock = true;
             }
         }
@@ -353,29 +395,33 @@ internal static class EftWeaponSynthesizer
         bool isFolded = false;
         try { isFolded = weapon.Folded; } catch { isFolded = false; }
 
-        // Check for integral-stock rifles (bullpups AUG/MDR/RFB/P90, SKS, Mosin, M700 chassis, VSS, etc.)
-        bool hasIntegralStockSlot = HasSlotMatching(weapon, "mod_stock");
+        // Check ALL slots (including nested receiver/grip slots on MP5, MP5K-N, AXMC!) for mod_stock
+        bool hasStockSlot = HasSlotMatching(weapon, "mod_stock");
         bool hasEffectiveStock;
-        if (arch.IsPistol)
-        {
-            // Stocked pistol (e.g. APB / Glock stock / MP9-like) counts if stock attached and unfolded!
-            hasEffectiveStock = !isFolded && stockSubtreeMods.Count > 0 && (hasShoulderContactStock || stockRecoilSum <= -5.0);
-        }
-        else if (isFolded)
+        if (isFolded)
         {
             hasEffectiveStock = false;
         }
-        else if (stockSubtreeMods.Count > 0)
+        else if (arch.HasIntegralStock)
         {
-            // Reject bare buffer tube with no buttstock (Colt tube alone has Recoil=-1%)
-            hasEffectiveStock = (hasShoulderContactStock && stockRecoilSum <= -4.0) || stockRecoilSum <= -6.0;
+            // Weapons with an integral wood/polymer stock whose mod_stock slot holds only an optional buttpad (e.g. MP-43-1C)
+            hasEffectiveStock = true;
+            if (stockRecoilSum > -12.0)
+                stockRecoilSum = -22.0 + stockRecoilSum;
+        }
+        else if (hasRealButtstock)
+        {
+            hasEffectiveStock = true;
+        }
+        else if (stockSubtreeMods.Count == 0 && !hasStockSlot && !arch.IsPistol && arch.DefaultStockType != StockType.FoldedOrNone)
+        {
+            // Integral-stock bullpups/rifles with NO mod_stock slot anywhere (AUG, MDR, RFB, Ash-12, AVT, SVT, etc.)
+            hasEffectiveStock = true;
+            stockRecoilSum = -22.0;
         }
         else
         {
-            // If weapon has NO mod_stock slot at all (integral bullpup/chassis), it has an integral stock!
-            hasEffectiveStock = !hasIntegralStockSlot;
-            if (hasEffectiveStock)
-                stockRecoilSum = -22.0;
+            hasEffectiveStock = false;
         }
 
         string stockLabel;
@@ -447,8 +493,8 @@ internal static class EftWeaponSynthesizer
             else if (m is Gasblock gb)
             {
                 double gbWt = SafeMath.FiniteClamp(gb.Template?.Weight ?? 0.10, 0.01, 2.0, 0.10);
-                bool hasChildModSlots = gb.Slots != null && gb.Slots.Length > 0;
-                bool isAdj = gbWt < 0.20 && !hasChildModSlots;
+                bool hasHandguardRailSlots = HasHandguardComboSlots(gb.Slots);
+                bool isAdj = gbWt < 0.25 && !hasHandguardRailSlots;
                 if (isAdj)
                 {
                     gasBlockRec += SafeMath.FiniteClamp(gb.Template?.Recoil ?? 0.0, -10.0, 5.0, 0.0);
@@ -464,7 +510,7 @@ internal static class EftWeaponSynthesizer
         string stockNames = stockSubtreeMods.Count > 0
             ? string.Join(" + ", stockSubtreeMods.ConvertAll(sm => sm.Template != null ? WeaponArchetypeDatabase.GetLocalizedName(sm.Template) : "?"))
             : (hasEffectiveStock ? "Integral" : "None");
-        string stockDetail = $"{stockNames} (folded={isFolded} hasSC={hasShoulderContactStock} rec={stockRecoilSum:0.#}% wt={stockWeight:F2}kg -> {stockLabel})";
+        string stockDetail = $"{stockNames} (folded={isFolded} hasButt={hasRealButtstock} rec={stockRecoilSum:0.#}% wt={stockWeight:F2}kg -> {stockLabel})";
         string gripHgGbDetail = $"FG={fgDetail} | HG={hgDetail} | GB={gbDetail}";
 
         // Default support-hand reach from handguard/barrel before 3D bone measurement
@@ -489,14 +535,19 @@ internal static class EftWeaponSynthesizer
 
         try
         {
-            Transform? weaponTf = pwa?.HandsContainer?.Weapon;
-            Transform? activeFireport = firearmController?.CurrentFireport?.Original ?? pwa?.HandsContainer?.Fireport;
-            ContainerCollectionView? ccv = firearmController?.CCV;
+            PlayerSpring? hc = pwa != null ? pwa.HandsContainer : null;
+            Transform? weaponTf = hc != null ? hc.Weapon : null;
 
-            bool fireportMatchesController = firearmController?.CurrentFireport?.Original == null
-                || ReferenceEquals(activeFireport, firearmController.CurrentFireport.Original);
+            // Explicit Unity != null checks (never use C# ?. or ?? on UnityEngine.Object subclasses!)
+            Transform? activeFireport = null;
+            if (firearmController != null && firearmController.CurrentFireport != null && firearmController.CurrentFireport.Original != null)
+                activeFireport = firearmController.CurrentFireport.Original;
+            else if (hc != null && hc.Fireport != null)
+                activeFireport = hc.Fireport;
 
-            if (weaponTf != null && activeFireport != null && fireportMatchesController
+            ContainerCollectionView? ccv = firearmController != null ? firearmController.CCV : null;
+
+            if (weaponTf != null && activeFireport != null
                 && TryGetRigidTransformRelativeTo(activeFireport, weaponTf, out Vector3 fireportRigidPos, out Quaternion fireportRigidRot))
             {
                 // Verify this is the live weapon prefab (not the empty-hands 34.9cm dummy Fireport!)
@@ -594,7 +645,8 @@ internal static class EftWeaponSynthesizer
                                     double maxReach = Math.Max(0.22, Math.Min(0.46, measuredMuzzleDist - 0.10));
                                     double liveReachM = SafeMath.Clamp(gripAheadM, 0.14, maxReach);
                                     mods.HandguardReachM = liveReachM;
-                                    usedWcGrip = WeaponCustomizerBridge.TryGetLocalDelta(gripBone, out Vector3 gripWcLocal);
+                                    // Check both foregrip bone AND parent mod_mount rail ancestors (WeaponCustomizer moves mounts too!)
+                                    usedWcGrip = TryGetAnyAncestorWcDelta(gripBone, weaponTf, out Vector3 gripWcLocal);
                                     mods.HasCustomForegripReach = usedWcGrip;
                                     gripGeoInfo = usedWcGrip
                                         ? $"handSpan={gripAheadM * 100:F1}cm (WC d={gripWcLocal.magnitude * 100:F1}cm)"
@@ -640,14 +692,14 @@ internal static class EftWeaponSynthesizer
             geoSource = "Template(Fallback)";
         }
 
-        // 6. Live magazine ammo weight (optional inertia split; TotalWeaponWeightKg already includes it!)
+        // 6. Live magazine ammo weight (sums exact mixed-mag cartridge weights with zero LINQ; TotalWeaponWeightKg includes it!)
         try
         {
             Magazine? mag = weapon.GetCurrentMagazine();
             if (mag != null)
             {
-                int rounds = mag.Count;
-                mods.AmmoMassKg = SafeMath.Clamp(rounds * ammo.CartridgeWeightKg, 0.0, 4.5);
+                double liveAmmoKg = ComputeLoadedMagAmmoWeightKg(mag, ammo.CartridgeWeightKg);
+                mods.AmmoMassKg = SafeMath.Clamp(liveAmmoKg, 0.0, 5.0);
             }
         }
         catch
@@ -688,13 +740,16 @@ internal static class EftWeaponSynthesizer
     /// strictly ignoring all intermediate localScale transforms (100% immune to EFT RibcageScaleCurrent FOV compression).
     /// </summary>
     private static bool TryGetRigidTransformRelativeTo(
-        Transform child,
-        Transform ancestor,
+        Transform? child,
+        Transform? ancestor,
         out Vector3 rigidLocalPos,
         out Quaternion rigidLocalRot)
     {
         rigidLocalPos = Vector3.zero;
         rigidLocalRot = Quaternion.identity;
+
+        if (child == null || ancestor == null)
+            return false;
 
         Transform? cur = child;
         int guard = 0;
@@ -709,9 +764,69 @@ internal static class EftWeaponSynthesizer
         return cur == ancestor;
     }
 
+    private static bool TryGetAnyAncestorWcDelta(Transform startBone, Transform stopAncestor, out Vector3 totalDelta)
+    {
+        totalDelta = Vector3.zero;
+        bool found = false;
+        Transform? cur = startBone;
+        int guard = 0;
+        while (cur != null && cur != stopAncestor && guard < 16)
+        {
+            if (WeaponCustomizerBridge.TryGetLocalDelta(cur, out Vector3 delta))
+            {
+                totalDelta += delta;
+                found = true;
+            }
+            cur = cur.parent;
+            guard++;
+        }
+        return found;
+    }
+
+    private static double ComputeLoadedMagAmmoWeightKg(Magazine mag, double fallbackRoundKg)
+    {
+        double sumKg = 0.0;
+        if (mag is CylinderMagazine cyl && cyl.Camoras != null)
+        {
+            for (int i = 0; i < cyl.Camoras.Length; i++)
+            {
+                Item? round = cyl.Camoras[i]?.ContainedItem;
+                if (round != null)
+                    sumKg += SafeMath.FiniteClamp(round.TotalWeight, 0.0, 0.5, fallbackRoundKg);
+            }
+            if (sumKg > 0.0)
+                return sumKg;
+        }
+
+        var items = mag.Cartridges?._items;
+        if (items != null && items.Count > 0)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                Item stack = items[i];
+                if (stack?.Template != null)
+                {
+                    double perRound = SafeMath.FiniteClamp(stack.Template.Weight, 0.001, 0.400, fallbackRoundKg);
+                    sumKg += perRound * Math.Max(0, stack.StackObjectsCount);
+                }
+            }
+            return sumKg;
+        }
+
+        return mag.Count * fallbackRoundKg;
+    }
+
+    private static string GetCanonicalSearchText(ItemTemplate? tpl)
+    {
+        if (tpl == null)
+            return string.Empty;
+        return ((tpl._name ?? "") + " " + WeaponArchetypeDatabase.GetLocalizedName(tpl)).ToLowerInvariant();
+    }
+
     private static bool IsFlowThroughSuppressor(MuzzleModTemplate mmt)
     {
-        string text = ((mmt.Name ?? "") + " " + (mmt.ShortName ?? "")).ToLowerInvariant();
+        // Use canonical _name + localized name (not BSG's stale copy-pasted Template.Name/ShortName!)
+        string text = GetCanonicalSearchText(mmt);
         for (int i = 0; i < FlowThroughKeywords.Length; i++)
         {
             if (text.Contains(FlowThroughKeywords[i]))
@@ -747,12 +862,63 @@ internal static class EftWeaponSynthesizer
         {
             if (mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms)
                 return 3;
+            // Demote 0%-recoil thread protectors/adapters/collars to priority 0 so they never override
+            // active brakes underneath or grant free gas reduction when mounted bare!
+            if (Math.Abs(mmt.Recoil) <= 0.5f)
+                return 0;
             if (mmt.muzzleModType == EMuzzleType.brake || mmt.muzzleModType == EMuzzleType.conpensator)
                 return 2;
-            if (Math.Abs(mmt.Recoil) > 0.5f)
-                return 1;
+            return 1;
         }
-        return 0; // 0% thread adapter / collar (should never override an active brake underneath!)
+        return 0;
+    }
+
+    private static bool IsRealShoulderButtstock(Stock st)
+    {
+        ModTemplate? tpl = st.Template;
+        if (tpl == null || !tpl.HasShoulderContact)
+            return false;
+
+        string cname = (tpl._name ?? string.Empty).ToLowerInvariant();
+        if (cname.Contains("sling_adapter") || cname.Contains("sawn_off")
+            || cname.Contains("_cheek") || cname.Contains("butt_pad") || cname.Contains("buttpad"))
+            return false;
+
+        // Reject bare buffer tubes, adapters, and stripped chassis whose child buttstock slot is empty
+        // (verified across all 244 vanilla Stock templates; P90/PS90 use mod_stock_000 only for optional buttpad).
+        if (tpl.Recoil > -10.0f && !cname.Contains("p90") && st.Slots != null)
+        {
+            for (int i = 0; i < st.Slots.Length; i++)
+            {
+                Slot slot = st.Slots[i];
+                string sid = slot?.ID ?? string.Empty;
+                bool isButtstockChildSlot = sid.Equals("mod_stock", StringComparison.OrdinalIgnoreCase)
+                    || sid.Equals("mod_stock_000", StringComparison.OrdinalIgnoreCase)
+                    || sid.Equals("mod_stock_axis", StringComparison.OrdinalIgnoreCase);
+                if (isButtstockChildSlot && slot!.ContainedItem == null)
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool HasHandguardComboSlots(Slot[]? slots)
+    {
+        if (slots == null) return false;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            string id = slots[i]?.ID ?? string.Empty;
+            if (id.IndexOf("foregrip", StringComparison.OrdinalIgnoreCase) >= 0
+                || id.IndexOf("mount", StringComparison.OrdinalIgnoreCase) >= 0
+                || id.IndexOf("tactical", StringComparison.OrdinalIgnoreCase) >= 0
+                || id.IndexOf("scope", StringComparison.OrdinalIgnoreCase) >= 0
+                || id.IndexOf("handguard", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static bool IsDirectChildOfType<T>(Item item, Weapon rootWeapon) where T : Item
@@ -770,7 +936,7 @@ internal static class EftWeaponSynthesizer
         if (m.Template.HasShoulderContact)
             return true;
         string slotId = (m.CurrentAddress?.Container as Slot)?.ID ?? string.Empty;
-        string name = ((m.Template.Name ?? "") + " " + (m.Template.ShortName ?? "")).ToLowerInvariant();
+        string name = GetCanonicalSearchText(m.Template);
         return slotId.IndexOf("stock", StringComparison.OrdinalIgnoreCase) >= 0
             || slotId.IndexOf("pad", StringComparison.OrdinalIgnoreCase) >= 0
             || name.Contains("butt") || name.Contains("pad") || name.Contains("rubber")
@@ -788,7 +954,10 @@ internal static class EftWeaponSynthesizer
                 string id = slots[i]?.ID ?? string.Empty;
                 if (id.IndexOf("barrel", StringComparison.OrdinalIgnoreCase) >= 0
                     || id.IndexOf("handguard", StringComparison.OrdinalIgnoreCase) >= 0
-                    || id.IndexOf("pistol_grip", StringComparison.OrdinalIgnoreCase) >= 0)
+                    || id.IndexOf("pistol_grip", StringComparison.OrdinalIgnoreCase) >= 0
+                    || id.IndexOf("pistolgrip", StringComparison.OrdinalIgnoreCase) >= 0
+                    || id.IndexOf("bipod", StringComparison.OrdinalIgnoreCase) >= 0
+                    || id.IndexOf("foregrip", StringComparison.OrdinalIgnoreCase) >= 0)
                     return true;
             }
         }
@@ -800,11 +969,9 @@ internal static class EftWeaponSynthesizer
     {
         try
         {
-            Slot[]? slots = weapon.Slots;
-            if (slots == null) return false;
-            for (int i = 0; i < slots.Length; i++)
+            foreach (Slot slot in weapon.AllSlots)
             {
-                if (slots[i]?.ID != null && slots[i].ID.IndexOf(slotSubstr, StringComparison.OrdinalIgnoreCase) >= 0)
+                if (slot?.ID != null && slot.ID.IndexOf(slotSubstr, StringComparison.OrdinalIgnoreCase) >= 0)
                     return true;
             }
         }
@@ -817,14 +984,14 @@ internal static class EftWeaponSynthesizer
         bone = null;
         try
         {
-            if (mod.CurrentAddress?.Container is Slot parentSlot)
+            // Direct dictionary lookup avoids ContainerCollectionView.GetViewForSlot() Debug.Log spam & LINQ allocs!
+            if (mod.CurrentAddress?.Container is Slot parentSlot
+                && ccv.ContainerBones != null
+                && ccv.ContainerBones.TryGetValue(parentSlot, out ContainerCollectionView.SlotView? sv)
+                && sv != null && sv.Bone != null)
             {
-                ContainerCollectionView.SlotView? sv = ccv.GetViewForSlot(parentSlot);
-                if (sv != null && sv.Bone != null)
-                {
-                    bone = sv.Bone;
-                    return true;
-                }
+                bone = sv.Bone;
+                return true;
             }
         }
         catch { }

@@ -84,7 +84,7 @@ public static class PhysicsSynthesizer
         else
         {
             double baseVelMult = 1.0 + SafeMath.FiniteClamp(mods.BarrelVelocityPct, -50.0, 60.0, 0.0) / 100.0;
-            actualV = Math.Max(120.0, baseAmmoVel * baseVelMult * Math.Pow(sliderRatio, 0.14));
+            actualV = SafeMath.Clamp(baseAmmoVel * baseVelMult * Math.Pow(sliderRatio, 0.14), 60.0, 1800.0);
         }
 
         // 3. Bullet + Propellant Gas Momentum
@@ -176,14 +176,14 @@ public static class PhysicsSynthesizer
             case MuzzleType.Suppressor:
                 brakeGasEff = Math.Min(suppMaxCut, 0.16 + muzzleMag * 1.4);
                 if (mods.MuzzleSealedAdapterPresent)
-                    brakeGasEff = Math.Min(suppMaxCut + 0.04, brakeGasEff + 0.03); // Small sacrificial-baffle bonus only (no double-dip!)
+                    brakeGasEff = Math.Min(suppMaxCut, brakeGasEff + 0.03);
                 backpressure = Math.Max(backpressure, 0.30);
                 blastConcussion *= 0.22;
                 break;
             case MuzzleType.FlowSuppressor:
-                brakeGasEff = Math.Min(suppMaxCut + 0.04, 0.18 + muzzleMag * 1.5);
+                brakeGasEff = Math.Min(suppMaxCut, 0.18 + muzzleMag * 1.5);
                 if (mods.MuzzleSealedAdapterPresent)
-                    brakeGasEff = Math.Min(suppMaxCut + 0.08, brakeGasEff + 0.03);
+                    brakeGasEff = Math.Min(suppMaxCut, brakeGasEff + 0.03);
                 backpressure = Math.Max(backpressure, 0.08);
                 blastConcussion *= 0.28;
                 break;
@@ -229,9 +229,11 @@ public static class PhysicsSynthesizer
         {
             // Stocked pistol / carbine conversion kit drops wrist bore offset toward shoulder-pocket inline level
             double effInlineOffset = spec.IsPistol ? Math.Min(baseInlineOffset, 0.022) : baseInlineOffset;
-            // Realistic diminishing returns on buttstock upgrades: any solid stock couples strongly (~80-94%)
-            double stockQuality = Math.Min(stockBaseQ + 0.28, stockBaseQ + stockMag * 0.72);
-            stockCoupling = Math.Min(1.0, stockBaseQ * stockQuality / 0.84 * 0.84);
+            // Realistic diminishing returns on buttstock upgrades: interpolate linearly from stockBaseQ at 0%
+            // up to ceiling (0.95) at -40% stock recoil so lowering StockBaseQuality widens the mod gap cleanly.
+            double stockCeiling = Math.Max(stockBaseQ, 0.95);
+            stockCoupling = Math.Min(1.0, stockBaseQ + (stockCeiling - stockBaseQ) * Math.Min(1.0, stockMag / 0.40));
+            double stockQuality = Math.Max(0.5, stockCoupling / 0.84);
             double dropAdd;
             if (mods.StockType == StockType.Inline)
             {
@@ -256,6 +258,9 @@ public static class PhysicsSynthesizer
             shoulderLateralM = mods.StockType == StockType.Inline ? 0.0045 : 0.0065;
         }
         stockCoupling = SafeMath.Clamp(stockCoupling * stockScale, 0.0, 1.0);
+
+        // Keep compensator downward torque bounded below upward bore torque so extreme comps/sliders never dive muzzle downward
+        compTorqueNms = Math.Min(compTorqueNms, 0.85 * pTotal * boreOffsetM);
 
         // 7. Handguard Reach & Foregrip Leverage (diminishing returns prevents meta builds becoming zero-recoil lasers)
         double foregripMag = Math.Max(0.0, -SafeMath.FiniteClamp(mods.ForegripRecoilPct, -25.0, 15.0, 0.0)) / 100.0;
@@ -348,7 +353,7 @@ public static class PhysicsSynthesizer
             default: // PistolTiltBarrel
                 bcgImp = Math.Min(0.68 * pTotal, bcgMass * 4.5 * globalScale * bcgScale);
                 bcgRet = 0.32 * bcgImp;
-                tBottom = 0.016; durBottom = 0.007; tReturn = 0.052;
+                tBottom = Math.Min(0.016, cyclePeriod * 0.32); durBottom = 0.007; tReturn = Math.Min(0.052, cyclePeriod * 0.82);
                 bcgPitchLever = boreOffsetM + bcgHeight;
                 break;
         }

@@ -7,6 +7,7 @@ namespace PhysicallyAccurateRecoil.Client.Config;
 
 internal static class RecoilSettings
 {
+    private static ConfigFile? _config;
     private static bool _suppressPresetCallback;
 
     // 01. General
@@ -68,6 +69,7 @@ internal static class RecoilSettings
 
     public static void Init(ConfigFile config)
     {
+        _config = config;
         const string secGen = "01. General";
         const string secAssist = "02. Game Assists (Uncoupled)";
         const string secOp = "03. Operator & Skills";
@@ -181,8 +183,8 @@ internal static class RecoilSettings
             new AcceptableValueRange<float>(0.0f, 0.40f), new ConfigurationManagerAttributes { Order = 160, IsAdvanced = true }));
 
         MuzzleBrakeMaxGasCut = config.Bind(secTune, "Muzzle Brake Max Gas Redirection", 0.62f, new ConfigDescription(
-            "[Approximation] Ceiling on how much propellant gas the strongest muzzle brake can redirect (never reduces bullet momentum). Real top brakes cap around 55-65% of gas.",
-            new AcceptableValueRange<float>(0.10f, 0.85f), new ConfigurationManagerAttributes { Order = 150, IsAdvanced = true, ShowRangeAsPercent = true }));
+            "[Approximation] Ceiling on how much propellant gas the strongest muzzle brake can redirect (never reduces bullet momentum). Real top brakes cap around 0.55-0.65 (55-65% of gas).",
+            new AcceptableValueRange<float>(0.10f, 0.85f), new ConfigurationManagerAttributes { Order = 150, IsAdvanced = true }));
 
         CompensatorMaxPortFrac = config.Bind(secTune, "Compensator Max Upward Port Fraction", 0.018f, new ConfigDescription(
             "[Approximation] Ceiling on upward-vented gas fraction for top compensators. Higher lets meta comps push the muzzle down harder; too high can make 5.56 feel like a laser.",
@@ -190,11 +192,11 @@ internal static class RecoilSettings
 
         SuppressorMaxGasCut = config.Bind(secTune, "Suppressor Max Gas Reduction", 0.38f, new ConfigDescription(
             "[Approximation] Ceiling on gas slowdown inside a baffle suppressor (suppressors mainly tame recoil via heavy weight at the muzzle tip, plus moderate gas trapping).",
-            new AcceptableValueRange<float>(0.05f, 0.70f), new ConfigurationManagerAttributes { Order = 130, IsAdvanced = true, ShowRangeAsPercent = true }));
+            new AcceptableValueRange<float>(0.05f, 0.70f), new ConfigurationManagerAttributes { Order = 130, IsAdvanced = true }));
 
         StockBaseQuality = config.Bind(secTune, "Stock Baseline Coupling Quality", 0.84f, new ConfigDescription(
             "[Magic Number] How good a basic unfolded stock already is before meta -Recoil% upgrades. Higher = smaller gap between cheap stocks and meta stocks (more realistic); lower = bigger RPG mod gap.",
-            new AcceptableValueRange<float>(0.50f, 1.00f), new ConfigurationManagerAttributes { Order = 120, IsAdvanced = true, ShowRangeAsPercent = true }));
+            new AcceptableValueRange<float>(0.50f, 1.00f), new ConfigurationManagerAttributes { Order = 120, IsAdvanced = true }));
 
         StockBoreTrimGain = config.Bind(secTune, "Stock Bore-Offset Trim Gain", 0.24f, new ConfigDescription(
             "[Magic Number] How much a stock's -Recoil% stat reduces the vertical bore-to-shoulder lever arm. Raise if you want high-tier stocks to flatten climb more aggressively.",
@@ -209,8 +211,8 @@ internal static class RecoilSettings
             new AcceptableValueRange<float>(0.0f, 0.40f), new ConfigurationManagerAttributes { Order = 90, IsAdvanced = true }));
 
         GasBlockMaxBcgCut = config.Bind(secTune, "Adjustable Gas Block Max BCG Cut", 0.32f, new ConfigDescription(
-            "[Approximation] Max bolt-carrier impulse reduction from lightweight adjustable gas blocks (like AR-15 JPGS5B). Heavy AK gas-tube handguards are ignored automatically.",
-            new AcceptableValueRange<float>(0.0f, 0.55f), new ConfigurationManagerAttributes { Order = 80, IsAdvanced = true, ShowRangeAsPercent = true }));
+            "[Approximation] Max bolt-carrier impulse reduction from lightweight adjustable gas blocks (like AR-15 JPGS5B / JPGS-6). Heavy AK gas-tube handguards are ignored automatically.",
+            new AcceptableValueRange<float>(0.0f, 0.55f), new ConfigurationManagerAttributes { Order = 80, IsAdvanced = true }));
 
         TorsoPitchYieldRate = config.Bind(secTune, "Torso Pitch Climb Rate (1/s)", 3.6f, new ConfigDescription(
             "[Approximation] Main dial for how fast unmanaged full-auto sprays climb upward. Higher = steeper climb requiring more mouse pull-down; lower = flatter sprays.",
@@ -253,7 +255,79 @@ internal static class RecoilSettings
             "[Diagnostics] Logs full weapon build breakdowns on equip and a 1-line summary after each burst to BepInEx LogOutput.log. Useful for tuning or bug reports; leave OFF for normal play.",
             null, new ConfigurationManagerAttributes { Order = 10, IsAdvanced = true }));
 
+        ReconcileStartupPreset();
         WireEvents();
+    }
+
+    private static AssistPreset MatchPreset(float autoRec, float autoComp, float camScale)
+    {
+        if (Math.Abs(autoRec - 0.0f) < 1e-3f && Math.Abs(autoComp - 0.0f) < 1e-3f && Math.Abs(camScale - 1.0f) < 1e-3f)
+            return AssistPreset.PurePhysicsCS;
+        if (Math.Abs(autoRec - 0.50f) < 1e-3f && Math.Abs(autoComp - 0.30f) < 1e-3f && Math.Abs(camScale - 1.0f) < 1e-3f)
+            return AssistPreset.Hybrid;
+        if (Math.Abs(autoRec - 0.85f) < 1e-3f && Math.Abs(autoComp - 0.75f) < 1e-3f && Math.Abs(camScale - 0.75f) < 1e-3f)
+            return AssistPreset.TarkovAssist;
+        return AssistPreset.Custom;
+    }
+
+    private static void ApplyPresetToSliders(AssistPreset preset)
+    {
+        bool prevSave = _config != null && _config.SaveOnConfigSet;
+        if (_config != null) _config.SaveOnConfigSet = false;
+        try
+        {
+            switch (preset)
+            {
+                case AssistPreset.PurePhysicsCS:
+                    AutoRecovery.Value = 0.0f;
+                    InBurstAutoComp.Value = 0.0f;
+                    CameraClimbScale.Value = 1.0f;
+                    break;
+                case AssistPreset.Hybrid:
+                    AutoRecovery.Value = 0.50f;
+                    InBurstAutoComp.Value = 0.30f;
+                    CameraClimbScale.Value = 1.0f;
+                    break;
+                case AssistPreset.TarkovAssist:
+                    AutoRecovery.Value = 0.85f;
+                    InBurstAutoComp.Value = 0.75f;
+                    CameraClimbScale.Value = 0.75f;
+                    break;
+            }
+        }
+        finally
+        {
+            if (_config != null)
+            {
+                _config.SaveOnConfigSet = prevSave;
+                if (prevSave) _config.Save();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ensures disk-edited .cfg presets and sliders stay consistent on boot:
+    /// if the user changed Control Preset on disk while leaving default sliders untouched, apply that preset;
+    /// if the user edited custom sliders on disk, update Control Preset to match so F12 and HUD never lie.
+    /// </summary>
+    private static void ReconcileStartupPreset()
+    {
+        AssistPreset sliderMatch = MatchPreset(AutoRecovery.Value, InBurstAutoComp.Value, CameraClimbScale.Value);
+        if (AssistMode.Value == sliderMatch)
+            return;
+
+        _suppressPresetCallback = true;
+        try
+        {
+            if (AssistMode.Value != AssistPreset.Custom && sliderMatch == AssistPreset.PurePhysicsCS)
+                ApplyPresetToSliders(AssistMode.Value);
+            else
+                AssistMode.Value = sliderMatch;
+        }
+        finally
+        {
+            _suppressPresetCallback = false;
+        }
     }
 
     private static void WireEvents()
@@ -264,24 +338,7 @@ internal static class RecoilSettings
             _suppressPresetCallback = true;
             try
             {
-                switch (AssistMode.Value)
-                {
-                    case AssistPreset.PurePhysicsCS:
-                        AutoRecovery.Value = 0.0f;
-                        InBurstAutoComp.Value = 0.0f;
-                        CameraClimbScale.Value = 1.0f;
-                        break;
-                    case AssistPreset.Hybrid:
-                        AutoRecovery.Value = 0.50f;
-                        InBurstAutoComp.Value = 0.30f;
-                        CameraClimbScale.Value = 1.0f;
-                        break;
-                    case AssistPreset.TarkovAssist:
-                        AutoRecovery.Value = 0.85f;
-                        InBurstAutoComp.Value = 0.75f;
-                        CameraClimbScale.Value = 0.75f;
-                        break;
-                }
+                ApplyPresetToSliders(AssistMode.Value);
             }
             finally
             {
@@ -292,11 +349,15 @@ internal static class RecoilSettings
 
         void OnAssistSliderChanged(object sender, EventArgs e)
         {
-            if (!_suppressPresetCallback)
+            if (_suppressPresetCallback) return;
+            _suppressPresetCallback = true;
+            try
             {
-                _suppressPresetCallback = true;
-                try { AssistMode.Value = AssistPreset.Custom; }
-                finally { _suppressPresetCallback = false; }
+                AssistMode.Value = MatchPreset(AutoRecovery.Value, InBurstAutoComp.Value, CameraClimbScale.Value);
+            }
+            finally
+            {
+                _suppressPresetCallback = false;
             }
             NotifyChanged();
         }

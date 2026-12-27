@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 
 namespace PhysicallyAccurateRecoil.Core;
 
@@ -45,9 +46,13 @@ public enum Stance
 
 public enum AssistPreset
 {
+    [Description("Pure Physics (CS)")]
     PurePhysicsCS,
+    [Description("Hybrid")]
     Hybrid,
+    [Description("Tarkov Assist")]
     TarkovAssist,
+    [Description("Custom")]
     Custom,
 }
 
@@ -145,7 +150,9 @@ public sealed class AmmoPhysicsInput
                 }
             }
 
-            double wad = WadMassGrams > 0.0 && SafeMath.IsFinite(WadMassGrams) ? WadMassGrams : 2.5;
+            double wad = WadMassGrams > 0.0 && SafeMath.IsFinite(WadMassGrams)
+                ? SafeMath.Clamp(WadMassGrams, 0.0, 10.0)
+                : 2.5;
             return SafeMath.Clamp((rawG + wad) * 1e-3, 0.005, 0.120);
         }
 
@@ -234,6 +241,8 @@ public sealed class WeaponArchetype
     public bool RiflingTwistRight { get; set; } = true;
     public StockType DefaultStockType { get; set; } = StockType.Inline;
     public double RefBarrelLengthIn { get; set; } = 16.0;
+    public bool IsIntegrallySuppressed { get; set; } = false;
+    public bool HasIntegralStock { get; set; } = false;
     public bool IsFallbackArchetype { get; set; } = false;
 }
 

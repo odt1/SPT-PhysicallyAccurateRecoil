@@ -24,6 +24,8 @@ internal static class WeaponArchetypeDatabase
         public readonly double RiflingTwistM;
         public readonly StockType DefaultStock;
         public readonly double RefBarrelIn;
+        public readonly bool IsIntegrallySuppressed;
+        public readonly bool HasIntegralStock;
 
         public ArchetypeEntry(
             ActionType action,
@@ -34,7 +36,9 @@ internal static class WeaponArchetypeDatabase
             bool isSmoothbore,
             double riflingTwistM,
             StockType defaultStock,
-            double refBarrelIn)
+            double refBarrelIn,
+            bool isIntegrallySuppressed = false,
+            bool hasIntegralStock = false)
         {
             Action = action;
             BoreOffsetInlineM = boreOffsetInlineM;
@@ -45,6 +49,8 @@ internal static class WeaponArchetypeDatabase
             RiflingTwistM = riflingTwistM;
             DefaultStock = defaultStock;
             RefBarrelIn = refBarrelIn;
+            IsIntegrallySuppressed = isIntegrallySuppressed;
+            HasIntegralStock = hasIntegralStock;
         }
     }
 
@@ -155,7 +161,7 @@ internal static class WeaponArchetypeDatabase
         ["5ac66d725acfc43b321d4b60"] = Ak762, // AK-104
         ["628a60ae6b1d481ff772e9c8"] = AkInline, // RD-704
         ["5c501a4d2e221602b412b540"] = Ak762, // VPO-101 Hunter
-        ["674d6121c09f69dfb201a888"] = AkInline, // Velociraptor .300
+        ["674d6121c09f69dfb201a888"] = new(ActionType.LongStrokePiston, 0.020, 0.47, 0.015, 0.112, false, 0.200, StockType.Inline, 16.3, isIntegrallySuppressed: true), // Velociraptor .300 (integrally suppressed)
         ["57c44b372459772d2b39b8ce"] = Val9x39, // AS VAL
         ["57838ad32459774a17445cd2"] = Val9x39, // VSS Vintorez
         ["651450ce0e00edc794068371"] = Val9x39, // SR-3M
@@ -201,8 +207,8 @@ internal static class WeaponArchetypeDatabase
         ["5e870397991fd70db46995c8"] = ShotgunPump, // 590A1
         ["5e848cc2988a8701445df1e8"] = ShotgunPump, // KS-23M
         ["5a38e6bac4a2826c6e06d79b"] = ShotgunPump, // TOZ-106
-        ["5580223e4bdc2d1c128b457f"] = ShotgunPump, // MP-43-1C double-barrel
-        ["64748cb8de82c85eaf0a273a"] = ShotgunPump, // Sawed-off MP-43
+        ["5580223e4bdc2d1c128b457f"] = new(ActionType.BoltAction, 0.023, 0.0, 0.0, 0.0, true, 0.0, StockType.DropComb, 18.5, hasIntegralStock: true), // MP-43-1C double-barrel (integral wood stock; mod_stock is rubber pad only)
+        ["64748cb8de82c85eaf0a273a"] = new(ActionType.BoltAction, 0.026, 0.0, 0.0, 0.0, true, 0.0, StockType.FoldedOrNone, 12.0), // Sawed-off MP-43 (stockless pistol grip)
         ["60db29ce99594040e04c4a27"] = ShotgunPump, // MTs-255 revolver shotgun
         ["56dee2bdd2720bc8328b4567"] = ShotgunSemi, // MP-153
         ["606dae0ab0e443224b421bb7"] = ShotgunSemi, // MP-155
@@ -253,6 +259,9 @@ internal static class WeaponArchetypeDatabase
         if (isUnderbarrel || template == null)
             return true;
 
+        if (template.IsStationaryWeapon || template.IsFlareGun || template.IsOneoff || template.IsGrenadeLauncher)
+            return true;
+
         string id = template._id;
         if (!string.IsNullOrEmpty(id) && BypassTemplateIds.Contains(id))
             return true;
@@ -301,6 +310,8 @@ internal static class WeaponArchetypeDatabase
                 RiflingTwistM = e.RiflingTwistM,
                 DefaultStockType = e.DefaultStock,
                 RefBarrelLengthIn = e.RefBarrelIn,
+                IsIntegrallySuppressed = e.IsIntegrallySuppressed,
+                HasIntegralStock = e.HasIntegralStock,
                 IsFallbackArchetype = false,
             };
         }
@@ -334,7 +345,8 @@ internal static class WeaponArchetypeDatabase
         string wc = template?.weapClass ?? string.Empty;
         string cal = template?.ammoCaliber ?? string.Empty;
         string name = template != null ? GetLocalizedName(template) : "Modded Weapon";
-        string search = (name + " " + (template?.Name ?? "") + " " + (template?.ShortName ?? "")).ToLowerInvariant();
+        // Use localized name + canonical template._name (not BSG copy-pasted template.Name/ShortName!)
+        string search = (name + " " + (template?._name ?? "")).ToLowerInvariant();
         double rpm = template != null && template.bFirerate > 0 ? SafeMath.Clamp(template.bFirerate, 20, 2000) : 650.0;
         bool bolt = template != null && template.BoltAction;
 
@@ -350,20 +362,33 @@ internal static class WeaponArchetypeDatabase
         }
         else if (isShotgun)
         {
-            e = rpm >= 150 ? ShotgunSemi : ShotgunPump;
+            bool hasFullAuto = HasFireMode(template, Weapon.EFireMode.fullauto);
+            bool looksPumpOrBreak = ContainsToken(search, "pump") || ContainsToken(search, "870")
+                || ContainsToken(search, "590") || ContainsToken(search, "133") || ContainsToken(search, "ks23")
+                || ContainsToken(search, "ks-23") || ContainsToken(search, "mp43") || ContainsToken(search, "mp-43")
+                || ContainsToken(search, "toz") || ContainsToken(search, "double");
+            bool extMag = template != null && template.ReloadMode == Weapon.EReloadMode.ExternalMagazine;
+            if (hasFullAuto)
+                e = ShotgunAuto;
+            else if (!looksPumpOrBreak && (extMag || rpm >= 150 || HasFireMode(template, Weapon.EFireMode.single)))
+                e = ShotgunSemi;
+            else
+                e = ShotgunPump;
         }
-        else if (search.Contains("vector") || search.Contains("kriss"))
+        else if (ContainsToken(search, "vector") || ContainsToken(search, "kriss"))
         {
             e = VectorSuperV;
         }
-        else if (search.Contains("mp5") || search.Contains("mp9"))
+        else if (ContainsToken(search, "mp5") || ContainsToken(search, "mp9"))
         {
             e = RollerSmg;
         }
-        else if (search.Contains("416") || search.Contains("scar") || search.Contains("mcx") || search.Contains("spear")
-              || search.Contains("aug") || search.Contains("g36") || search.Contains("mdr") || search.Contains("fal")
-              || search.Contains("sa58") || search.Contains("sa-58") || search.Contains("svds") || search.Contains("sks")
-              || search.Contains("g28") || search.Contains("mpx") || search.Contains("mp7"))
+        else if (ContainsToken(search, "416") || ContainsToken(search, "hk416") || ContainsToken(search, "scar")
+              || ContainsToken(search, "mcx") || ContainsToken(search, "spear") || ContainsToken(search, "aug")
+              || ContainsToken(search, "g36") || ContainsToken(search, "mdr") || ContainsToken(search, "fal")
+              || ContainsToken(search, "sa58") || ContainsToken(search, "sa-58") || ContainsToken(search, "svds")
+              || ContainsToken(search, "sks") || ContainsToken(search, "g28") || ContainsToken(search, "mpx")
+              || ContainsToken(search, "mp7"))
         {
             bool heavyCal = cal.IndexOf("762x51", StringComparison.OrdinalIgnoreCase) >= 0
                 || cal.IndexOf("762x54", StringComparison.OrdinalIgnoreCase) >= 0
@@ -372,14 +397,18 @@ internal static class WeaponArchetypeDatabase
                 ? ShortPistonSmg
                 : (heavyCal ? ShortPiston308 : ShortPiston556);
         }
-        else if (search.Contains("ak") || search.Contains("rpk") || search.Contains("pkm") || search.Contains("pkp")
-              || search.Contains("rpd") || search.Contains("val") || search.Contains("vss") || search.Contains("vepr")
-              || search.Contains("galil") || search.Contains("sig 55"))
+        else if (ContainsToken(search, "ak") || ContainsPrefixToken(search, "ak-") || ContainsPrefixToken(search, "akm")
+              || ContainsPrefixToken(search, "aks") || ContainsPrefixToken(search, "ak74") || ContainsPrefixToken(search, "ak10")
+              || ContainsPrefixToken(search, "ak12") || ContainsToken(search, "rpk") || ContainsToken(search, "pkm")
+              || ContainsToken(search, "pkp") || ContainsToken(search, "rpd") || ContainsToken(search, "val")
+              || ContainsToken(search, "vss") || ContainsToken(search, "vepr") || ContainsToken(search, "galil")
+              || search.Contains("sig 55"))
         {
             e = wc.Equals("machinegun", StringComparison.OrdinalIgnoreCase) ? LmgLongPiston : Ak545;
         }
-        else if (search.Contains("m4") || search.Contains("ar15") || search.Contains("ar-15") || search.Contains("mk18")
-              || search.Contains("sr-25") || search.Contains("rsass") || search.Contains("mk47"))
+        else if (ContainsToken(search, "m4") || ContainsToken(search, "m4a1") || ContainsToken(search, "ar15")
+              || ContainsToken(search, "ar-15") || ContainsToken(search, "mk18") || ContainsToken(search, "sr-25")
+              || ContainsToken(search, "sr25") || ContainsToken(search, "rsass") || ContainsToken(search, "mk47"))
         {
             bool heavyCal = cal.IndexOf("762x51", StringComparison.OrdinalIgnoreCase) >= 0;
             e = heavyCal ? Ar10Di : Ar15Di;
@@ -424,21 +453,69 @@ internal static class WeaponArchetypeDatabase
         };
     }
 
+    private static bool HasFireMode(WeaponTemplate? template, Weapon.EFireMode mode)
+    {
+        Weapon.EFireMode[]? modes = template?.weapFireType;
+        if (modes == null) return false;
+        for (int i = 0; i < modes.Length; i++)
+        {
+            if (modes[i] == mode)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool ContainsToken(string text, string token)
+    {
+        int start = 0;
+        while (start < text.Length)
+        {
+            int idx = text.IndexOf(token, start, StringComparison.Ordinal);
+            if (idx < 0) return false;
+            bool leftOk = idx == 0 || !char.IsLetterOrDigit(text[idx - 1]);
+            int after = idx + token.Length;
+            bool rightOk = after >= text.Length || !char.IsLetterOrDigit(text[after]);
+            if (leftOk && rightOk) return true;
+            start = idx + 1;
+        }
+        return false;
+    }
+
+    private static bool ContainsPrefixToken(string text, string prefix)
+    {
+        int start = 0;
+        while (start < text.Length)
+        {
+            int idx = text.IndexOf(prefix, start, StringComparison.Ordinal);
+            if (idx < 0) return false;
+            if (idx == 0 || !char.IsLetterOrDigit(text[idx - 1]))
+                return true;
+            start = idx + 1;
+        }
+        return false;
+    }
+
     internal static string GetLocalizedName(ItemTemplate template)
     {
         try
         {
+            string id = template._id.ToString();
             string loc = template._id.LocalizedShortName();
-            if (!string.IsNullOrEmpty(loc) && !string.Equals(loc, template._id.ToString(), StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrEmpty(loc)
+                && !string.Equals(loc, id, StringComparison.OrdinalIgnoreCase)
+                && !loc.StartsWith(id, StringComparison.OrdinalIgnoreCase))
+            {
                 return StripRichTextTags(loc);
+            }
         }
         catch { }
-        string raw = !string.IsNullOrEmpty(template.ShortName) ? template.ShortName : (template.Name ?? "Item");
+        string raw = !string.IsNullOrEmpty(template.ShortName) ? template.ShortName : (template._name ?? template.Name ?? "Item");
         return StripRichTextTags(raw);
     }
 
     /// <summary>
     /// Strips Unity rich-text tags (such as &lt;color=#FFFFFF&gt;...&lt;/color&gt; injected by item-coloring mods).
+    /// Preserves literal text if an unmatched '&lt;' has no closing '&gt;'.
     /// </summary>
     internal static string StripRichTextTags(string s)
     {
@@ -447,13 +524,19 @@ internal static class WeaponArchetypeDatabase
 
         var buf = new char[s.Length];
         int len = 0;
-        bool inTag = false;
         for (int i = 0; i < s.Length; i++)
         {
             char c = s[i];
-            if (c == '<') { inTag = true; continue; }
-            if (c == '>' && inTag) { inTag = false; continue; }
-            if (!inTag) buf[len++] = c;
+            if (c == '<')
+            {
+                int close = s.IndexOf('>', i + 1);
+                if (close > i)
+                {
+                    i = close;
+                    continue;
+                }
+            }
+            buf[len++] = c;
         }
         return new string(buf, 0, len).Trim();
     }
