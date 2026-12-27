@@ -30,9 +30,13 @@ public static class PhysicsSynthesizer
         double stockScale = SafeMath.FiniteClamp(mult.StockCouplingScale, 0.2, 2.0, 1.0);
         double gripScale = SafeMath.FiniteClamp(mult.ForegripLeverageScale, 0.2, 2.5, 1.0);
         double wcInfluence = SafeMath.FiniteClamp(mult.WeaponCustomizerInfluence, 0.0, 1.5, 1.0);
-        double brakeMaxCut = SafeMath.FiniteClamp(mult.MuzzleBrakeMaxGasCut, 0.10, 0.85, 0.62);
+        double brakeMaxCut = strictSandboxParity
+            ? 0.62
+            : SafeMath.FiniteClamp(mult.MuzzleBrakeMaxGasCut, 0.10, 1.30, 0.95);
         double compMaxPort = SafeMath.FiniteClamp(mult.CompensatorMaxPortFrac, 0.002, 0.050, 0.018);
-        double suppMaxCut = SafeMath.FiniteClamp(mult.SuppressorMaxGasCut, 0.05, 0.70, 0.38);
+        double suppMaxCut = strictSandboxParity
+            ? 0.38
+            : SafeMath.FiniteClamp(mult.SuppressorMaxGasCut, 0.05, 0.80, 0.55);
         double stockBaseQ = SafeMath.FiniteClamp(mult.StockBaseQuality, 0.50, 1.00, 0.84);
         double stockBoreTrim = SafeMath.FiniteClamp(mult.StockBoreTrimGain, 0.0, 0.60, 0.24);
         double foregripGain = SafeMath.FiniteClamp(mult.ForegripRecoilGain, 0.0, 3.50, 1.45);
@@ -49,7 +53,7 @@ public static class PhysicsSynthesizer
         double sliderRatio = barrelIn / Math.Max(1.0, presetBarrelIn);
         double uncorkRatio = barrelIn / Math.Max(1.0, refBarrelIn);
 
-        double baseBarrelWt = SafeMath.FiniteClamp(mods.BarrelWeightKg, 0.05, 6.0, 0.50);
+        double baseBarrelWt = SafeMath.FiniteClamp(mods.BarrelWeightKg, 0.05, 8.0, 0.50);
         double effBarrelWt = mods.UseDirectLiveTotals
             ? baseBarrelWt
             : Math.Max(0.08, baseBarrelWt * Math.Pow(sliderRatio, 0.85));
@@ -87,12 +91,28 @@ public static class PhysicsSynthesizer
             actualV = SafeMath.Clamp(baseAmmoVel * baseVelMult * Math.Pow(sliderRatio, 0.14), 60.0, 1800.0);
         }
 
-        // 3. Bullet + Propellant Gas Momentum
-        double mB = ammo.ComputeTotalEjectaKg(strictSandboxParity);
-        double mP = ammo.ComputePowderMassKg(strictSandboxParity);
+        // 3. Bullet + Propellant Gas Momentum (condition-gated sanitizer + smooth gas velocity ramp)
+        SanitizedAmmoResult san = ammo.EvaluateSanitized(strictSandboxParity);
+        double mB = san.EjectaKg;
+        double mP = san.PowderKg;
         double pBullet = mB * actualV;
 
-        double baseVGas = baseAmmoVel > 650.0 ? 1480.0 : (baseAmmoVel > 380.0 ? 1220.0 : 960.0);
+        double baseVGas;
+        if (strictSandboxParity)
+        {
+            baseVGas = baseAmmoVel > 650.0 ? 1480.0 : (baseAmmoVel > 380.0 ? 1220.0 : 960.0);
+        }
+        else if (ammo.IsShotgunCaliber() || spec.IsSmoothbore)
+        {
+            // SAAMI smoothbore shotgun gas exit velocity (~4,000 fps = 1,220 m/s), immune to 320 m/s flechette cliffs.
+            baseVGas = 1220.0;
+        }
+        else
+        {
+            // Continuous linear gas velocity ramp across 320..850 m/s (zero step discontinuities).
+            double velT = SafeMath.Clamp((baseAmmoVel - 320.0) / 530.0, 0.0, 1.0);
+            baseVGas = 1080.0 + 400.0 * velT;
+        }
         double uncorkMult = SafeMath.Clamp(Math.Pow(uncorkRatio, -0.28), 0.84, 1.38);
         double pGasRaw = mP * baseVGas * uncorkMult;
         double pRawTotal = Math.Max(1e-6, pBullet + pGasRaw);
@@ -133,11 +153,13 @@ public static class PhysicsSynthesizer
         {
             // Extending stock rearward shifts shoulder pivot back by stockAxialDeltaM,
             // increasing moment arms of receiver, magazine, barrel, and muzzle.
+            // Bullpups concentrate receiver + magazine mass much closer to the shoulder pocket.
             double pivotShift = stockAxialDeltaM;
+            bool bullpupRig = !strictSandboxParity && spec.IsBullpup && hasStock;
             double rStock = Math.Max(0.03, (hasStock ? 0.10 : 0.04) + pivotShift * 0.35);
-            double rCore = Math.Max(0.08, (hasStock ? 0.30 : 0.13) + pivotShift);
-            double rMag = Math.Max(0.10, (hasStock ? 0.34 : 0.16) + pivotShift);
-            double rBarrel = Math.Max(0.12, (hasStock ? (0.36 + barrelLenM * 0.5) : (0.18 + barrelLenM * 0.5)) + pivotShift);
+            double rCore = Math.Max(0.08, (bullpupRig ? 0.20 : (hasStock ? 0.30 : 0.13)) + pivotShift);
+            double rMag = Math.Max(0.08, (bullpupRig ? 0.15 : (hasStock ? 0.34 : 0.16)) + pivotShift);
+            double rBarrel = Math.Max(0.12, (bullpupRig ? (0.25 + barrelLenM * 0.45) : (hasStock ? (0.36 + barrelLenM * 0.5) : (0.18 + barrelLenM * 0.5))) + pivotShift);
             iPitch = stockWt * (rStock * rStock + 0.005)
                    + coreMassKg * (rCore * rCore + 0.014)
                    + ammoMassKg * (rMag * rMag)
@@ -157,45 +179,93 @@ public static class PhysicsSynthesizer
         double backpressure = SafeMath.FiniteClamp(mods.MuzzleBackpressure, 0.0, 0.80, 0.0);
         double blastConcussion = uncorkMult * (pGasRaw / Math.Max(0.5, pRawTotal));
 
-        switch (mods.MuzzleType)
+        if (strictSandboxParity)
         {
-            case MuzzleType.FlashHider:
-                brakeGasEff = Math.Min(0.15, muzzleMag * 1.2);
-                blastConcussion *= 0.90;
-                break;
-            case MuzzleType.MuzzleBrake:
-                brakeGasEff = Math.Min(brakeMaxCut, 0.22 + muzzleMag * 2.4);
-                compPortFrac = Math.Min(compMaxPort * 0.45, muzzleMag * 0.06);
-                blastConcussion *= 1.45;
-                break;
-            case MuzzleType.Compensator:
-                brakeGasEff = Math.Min(Math.Min(0.45, brakeMaxCut * 0.65), 0.12 + muzzleMag * 1.8);
-                compPortFrac = Math.Min(compMaxPort, compMaxPort * 0.28 + muzzleMag * (compMaxPort * 5.5));
-                blastConcussion *= 1.25;
-                break;
-            case MuzzleType.Suppressor:
-                brakeGasEff = Math.Min(suppMaxCut, 0.16 + muzzleMag * 1.4);
-                if (mods.MuzzleSealedAdapterPresent)
-                    brakeGasEff = Math.Min(suppMaxCut, brakeGasEff + 0.03);
-                backpressure = Math.Max(backpressure, 0.30);
-                blastConcussion *= 0.22;
-                break;
-            case MuzzleType.FlowSuppressor:
-                brakeGasEff = Math.Min(suppMaxCut, 0.18 + muzzleMag * 1.5);
-                if (mods.MuzzleSealedAdapterPresent)
-                    brakeGasEff = Math.Min(suppMaxCut, brakeGasEff + 0.03);
-                backpressure = Math.Max(backpressure, 0.08);
-                blastConcussion *= 0.28;
-                break;
-            default: // Bare
-                break;
+            switch (mods.MuzzleType)
+            {
+                case MuzzleType.FlashHider:
+                    brakeGasEff = Math.Min(0.15, muzzleMag * 1.2);
+                    blastConcussion *= 0.90;
+                    break;
+                case MuzzleType.MuzzleBrake:
+                    brakeGasEff = Math.Min(brakeMaxCut, 0.22 + muzzleMag * 2.4);
+                    compPortFrac = Math.Min(compMaxPort * 0.45, muzzleMag * 0.06);
+                    blastConcussion *= 1.45;
+                    break;
+                case MuzzleType.Compensator:
+                    brakeGasEff = Math.Min(Math.Min(0.45, brakeMaxCut * 0.65), 0.12 + muzzleMag * 1.8);
+                    compPortFrac = Math.Min(compMaxPort, compMaxPort * 0.28 + muzzleMag * (compMaxPort * 5.5));
+                    blastConcussion *= 1.25;
+                    break;
+                case MuzzleType.Suppressor:
+                    brakeGasEff = Math.Min(suppMaxCut, 0.16 + muzzleMag * 1.4);
+                    if (mods.MuzzleSealedAdapterPresent)
+                        brakeGasEff = Math.Min(suppMaxCut, brakeGasEff + 0.03);
+                    backpressure = Math.Max(backpressure, 0.30);
+                    blastConcussion *= 0.22;
+                    break;
+                case MuzzleType.FlowSuppressor:
+                    brakeGasEff = Math.Min(suppMaxCut, 0.18 + muzzleMag * 1.5);
+                    if (mods.MuzzleSealedAdapterPresent)
+                        brakeGasEff = Math.Min(suppMaxCut, brakeGasEff + 0.03);
+                    backpressure = Math.Max(backpressure, 0.08);
+                    blastConcussion *= 0.28;
+                    break;
+                default: // Bare
+                    break;
+            }
+
+            brakeGasEff = SafeMath.Clamp(brakeGasEff * brakeScale, 0.0, 0.85);
+        }
+        else
+        {
+            // Physically calibrated muzzle physics:
+            // - Multi-chamber rearward-angled brakes deflect gas past 90 deg (eta up to ~0.95-1.25 -> 25-40% total rifle impulse cut).
+            // - Conventional baffle suppressors trap/cool more gas than flow-through cans, at the cost of higher backpressure.
+            // - Pure flash hiders have minimal recoil reduction (only modest blast diffusion).
+            switch (mods.MuzzleType)
+            {
+                case MuzzleType.FlashHider:
+                    brakeGasEff = Math.Min(0.10, muzzleMag * 0.80);
+                    blastConcussion *= 0.88;
+                    break;
+                case MuzzleType.MuzzleBrake:
+                    brakeGasEff = Math.Min(brakeMaxCut, 0.32 + muzzleMag * 4.2);
+                    compPortFrac = Math.Min(compMaxPort * 0.50, muzzleMag * 0.07);
+                    blastConcussion *= 1.45;
+                    break;
+                case MuzzleType.Compensator:
+                    brakeGasEff = Math.Min(Math.Min(0.68, brakeMaxCut * 0.72), 0.18 + muzzleMag * 2.6);
+                    compPortFrac = Math.Min(compMaxPort, compMaxPort * 0.30 + muzzleMag * (compMaxPort * 5.8));
+                    blastConcussion *= 1.25;
+                    break;
+                case MuzzleType.Suppressor:
+                    brakeGasEff = Math.Min(suppMaxCut, 0.28 + muzzleMag * 2.2);
+                    if (mods.MuzzleSealedAdapterPresent)
+                        brakeGasEff = Math.Min(suppMaxCut, brakeGasEff + 0.04);
+                    backpressure = Math.Max(backpressure, 0.28);
+                    blastConcussion *= 0.22;
+                    break;
+                case MuzzleType.FlowSuppressor:
+                    // Flow-through cans vent gas forward faster -> less recoil reduction than baffled cans, much less blowback.
+                    double flowCap = suppMaxCut * 0.72;
+                    brakeGasEff = Math.Min(flowCap, 0.18 + muzzleMag * 1.4);
+                    if (mods.MuzzleSealedAdapterPresent)
+                        brakeGasEff = Math.Min(flowCap, brakeGasEff + 0.03);
+                    backpressure = Math.Max(backpressure, 0.07);
+                    blastConcussion *= 0.28;
+                    break;
+                default: // Bare
+                    break;
+            }
+
+            brakeGasEff = SafeMath.Clamp(brakeGasEff * brakeScale, 0.0, 1.30);
         }
 
-        brakeGasEff = SafeMath.Clamp(brakeGasEff * brakeScale, 0.0, 0.85);
         backpressure = SafeMath.Clamp(backpressure * bpScale, 0.0, 0.95);
 
         double pGasEff = pGasRaw * (1.0 - brakeGasEff);
-        double pTotalUnscaled = pBullet + pGasEff;
+        double pTotalUnscaled = Math.Max(0.45 * pBullet, pBullet + pGasEff);
         double gasFraction = pGasRaw / pRawTotal;
         double brakeReductionPct = (1.0 - pTotalUnscaled / pRawTotal) * 100.0;
 
@@ -214,7 +284,8 @@ public static class PhysicsSynthesizer
         if (unstockedPistol)
         {
             stockCoupling = 0.0;
-            boreOffsetM = baseInlineOffset;
+            // Real unstocked handguns pivot around the wrist joint (~26mm below the web-of-hand HOB).
+            boreOffsetM = strictSandboxParity ? baseInlineOffset : (baseInlineOffset + 0.026);
             shoulderLateralM = 0.0;
             cheekShockFactor = 0.12;
         }
@@ -286,7 +357,7 @@ public static class PhysicsSynthesizer
         double ergoClamped = SafeMath.FiniteClamp(mods.TotalErgonomics, 0.0, 100.0, 50.0);
         double ergoFactor = (1.0 - ergoHalf) + (ergoClamped / 100.0) * (2.0 * ergoHalf);
 
-        // 8. Operating Action & Reciprocating BCG Profile (shared Stage 2/3 lever arm, zero phantom spring torque)
+        // 8. Operating Action & Reciprocating BCG Profile (strictly conserved angular momentum in live mode!)
         double gasBlockCut = Math.Min(gbMaxCut, Math.Max(0.0, -SafeMath.FiniteClamp(mods.GasBlockRecoilPct, -20.0, 10.0, 0.0)) / 100.0 * 3.5);
         double bpMult = (1.0 + backpressure * 0.75) * (1.0 - gasBlockCut);
         double rpm = SafeMath.FiniteClamp(spec.Rpm, 20.0, 2000.0, 650.0);
@@ -294,6 +365,11 @@ public static class PhysicsSynthesizer
         double safeCap = 0.76 * pTotal;
         double bcgMass = SafeMath.FiniteClamp(spec.BcgMassKg, 0.0, 2.5, 0.35);
         double bcgHeight = SafeMath.FiniteClamp(spec.BcgHeightOffsetM, -0.04, 0.05, 0.005);
+
+        // Gently couple BCG velocity to cartridge impulse in live mode so weak/subsonic rounds cycle softer
+        // than magnum loads (instead of slamming the rear trunnion at identical fixed speed).
+        double pDriveRifle = strictSandboxParity ? 1.0 : SafeMath.Clamp(Math.Sqrt(pTotalUnscaled / 6.0), 0.60, 1.35);
+        double pDriveSmg = strictSandboxParity ? 1.0 : SafeMath.Clamp(Math.Sqrt(pTotalUnscaled / 3.2), 0.58, 1.35);
 
         double bcgImp;
         double bcgRet;
@@ -309,51 +385,63 @@ public static class PhysicsSynthesizer
                 bcgPitchLever = 0.0;
                 break;
             case ActionType.BalancedAction:
-                bcgImp = Math.Min(0.12 * pTotal, bcgMass * 1.0 * globalScale * bcgScale);
+                bcgImp = Math.Min(0.10 * pTotal, bcgMass * 0.9 * pDriveRifle * globalScale * bcgScale);
                 bcgRet = 0.15 * bcgImp;
                 tBottom = Math.Min(0.028, cyclePeriod * 0.36); durBottom = 0.014; tReturn = Math.Min(0.068, cyclePeriod * 0.85);
-                bcgPitchLever = (boreOffsetM + bcgHeight) * 0.15;
+                bcgPitchLever = strictSandboxParity ? ((boreOffsetM + bcgHeight) * 0.15) : (boreOffsetM + bcgHeight);
                 break;
             case ActionType.DirectImpingement:
-                bcgImp = Math.Min(safeCap, bcgMass * 3.4 * bpMult * globalScale * bcgScale);
+                bcgImp = Math.Min(safeCap, bcgMass * 3.4 * pDriveRifle * bpMult * globalScale * bcgScale);
                 bcgRet = 0.28 * bcgImp;
                 tBottom = Math.Min(0.028, cyclePeriod * 0.38); durBottom = 0.017; tReturn = Math.Min(0.068, cyclePeriod * 0.88);
-                bcgPitchLever = (boreOffsetM + bcgHeight) * 0.92;
+                bcgPitchLever = strictSandboxParity ? ((boreOffsetM + bcgHeight) * 0.92) : (boreOffsetM + bcgHeight);
                 break;
             case ActionType.ShortStrokePiston:
-                bcgImp = Math.Min(safeCap, bcgMass * 3.9 * bpMult * globalScale * bcgScale);
+                bcgImp = Math.Min(safeCap, bcgMass * 3.9 * pDriveRifle * bpMult * globalScale * bcgScale);
                 bcgRet = 0.30 * bcgImp;
                 tBottom = Math.Min(0.024, cyclePeriod * 0.34); durBottom = 0.011; tReturn = Math.Min(0.062, cyclePeriod * 0.84);
                 bcgPitchLever = boreOffsetM + bcgHeight;
                 break;
             case ActionType.LongStrokePiston:
-                bcgImp = Math.Min(safeCap, bcgMass * 3.9 * bpMult * globalScale * bcgScale);
+                bcgImp = Math.Min(safeCap, bcgMass * 3.9 * pDriveRifle * bpMult * globalScale * bcgScale);
                 bcgRet = 0.34 * bcgImp;
                 tBottom = Math.Min(0.030, cyclePeriod * 0.36); durBottom = 0.0085; tReturn = Math.Min(0.078, cyclePeriod * 0.85);
                 bcgPitchLever = boreOffsetM + bcgHeight;
                 break;
             case ActionType.StraightBlowback:
-                bcgImp = Math.Min(0.78 * pTotal, bcgMass * 3.4 * (1.0 + 0.55 * backpressure) * globalScale * bcgScale);
+                // Unlocked breech: ~80% of cartridge impulse accelerates the bolt directly rearward.
+                bcgImp = strictSandboxParity
+                    ? Math.Min(0.78 * pTotal, bcgMass * 3.4 * (1.0 + 0.55 * backpressure) * globalScale * bcgScale)
+                    : SafeMath.Clamp(0.80 * pTotal * (1.0 + 0.15 * backpressure) * bcgScale, 0.0, 0.88 * pTotal);
                 bcgRet = 0.42 * bcgImp;
                 tBottom = Math.Min(0.020, cyclePeriod * 0.28); durBottom = 0.0060; tReturn = Math.Min(0.060, cyclePeriod * 0.80);
                 bcgPitchLever = boreOffsetM + bcgHeight;
                 break;
             case ActionType.DelayedBlowback:
-                bcgImp = Math.Min(0.65 * pTotal, bcgMass * 2.2 * (1.0 + 0.45 * backpressure) * globalScale * bcgScale);
+                bcgImp = Math.Min(0.65 * pTotal, bcgMass * 2.2 * pDriveSmg * (1.0 + 0.45 * backpressure) * globalScale * bcgScale);
                 bcgRet = 0.24 * bcgImp;
                 tBottom = Math.Min(0.026, cyclePeriod * 0.36); durBottom = 0.016; tReturn = Math.Min(0.066, cyclePeriod * 0.86);
-                bcgPitchLever = (boreOffsetM + bcgHeight) * 0.82;
+                bcgPitchLever = strictSandboxParity ? ((boreOffsetM + bcgHeight) * 0.82) : (boreOffsetM + bcgHeight);
                 break;
             case ActionType.RedirectedBolt:
-                bcgImp = Math.Min(0.62 * pTotal, bcgMass * 4.2 * globalScale * bcgScale);
+                bcgImp = Math.Min(0.62 * pTotal, bcgMass * 4.2 * pDriveSmg * globalScale * bcgScale);
                 bcgRet = 0.25 * bcgImp;
                 tBottom = Math.Min(0.017, cyclePeriod * 0.32); durBottom = 0.010; tReturn = Math.Min(0.046, cyclePeriod * 0.84);
                 bcgPitchLever = -0.0055;
                 break;
             default: // PistolTiltBarrel
-                bcgImp = Math.Min(0.68 * pTotal, bcgMass * 4.5 * globalScale * bcgScale);
+                bcgImp = Math.Min(0.68 * pTotal, bcgMass * 4.3 * pDriveSmg * globalScale * bcgScale);
                 bcgRet = 0.32 * bcgImp;
-                tBottom = Math.Min(0.016, cyclePeriod * 0.32); durBottom = 0.007; tReturn = Math.Min(0.052, cyclePeriod * 0.82);
+                if (strictSandboxParity)
+                {
+                    tBottom = Math.Min(0.016, cyclePeriod * 0.32); durBottom = 0.007; tReturn = Math.Min(0.052, cyclePeriod * 0.82);
+                }
+                else
+                {
+                    // Real 9mm pistol slide bottoms out in ~9-11 ms and returns in ~38-42 ms (not 52 ms from EFT bFirerate=30).
+                    double pistolCycle = Math.Min(cyclePeriod, 0.050);
+                    tBottom = Math.Min(0.011, pistolCycle * 0.24); durBottom = 0.0065; tReturn = Math.Min(0.042, pistolCycle * 0.84);
+                }
                 bcgPitchLever = boreOffsetM + bcgHeight;
                 break;
         }
@@ -412,7 +500,8 @@ public static class PhysicsSynthesizer
             effectiveBackpressure: backpressure,
             effectiveHandguardReachM: effReachM,
             appliedStockAxialDeltaM: stockAxialDeltaM,
-            appliedStockVerticalDeltaM: stockVerticalDeltaM
+            appliedStockVerticalDeltaM: stockVerticalDeltaM,
+            ammoSanitizerTag: san.RuleTag
         );
     }
 }

@@ -15,12 +15,6 @@ namespace PhysicallyAccurateRecoil.Client.Synthesis;
 /// </summary>
 internal static class EftWeaponSynthesizer
 {
-    // Known low-backpressure / flow-through suppressors (supplemented continuously by DurabilityBurnModificator!)
-    private static readonly string[] FlowThroughKeywords =
-    {
-        "hux", "oss", "hx-qd", "hx_qd", "flow", "srd", "slx", "rotex", "vent", "banish", "rad"
-    };
-
     public readonly struct SynthesisDiagnostics
     {
         public readonly string WeaponTemplateId;
@@ -99,59 +93,17 @@ internal static class EftWeaponSynthesizer
             TemplateId = template._id.ToString(),
             Name = name,
             Caliber = cal,
-            BulletMassGrams = SafeMath.FiniteClamp(template.BulletMassGram, 0.0, 200.0, 0.0),
+            BulletMassGrams = SafeMath.FiniteClamp(template.BulletMassGram, 0.0, 300.0, 0.0),
             ProjectileCount = Math.Max(1, Math.Min(64, template.ProjectileCount)),
             InitialSpeedMps = SafeMath.FiniteClamp(template.InitialSpeed, 40.0, 1800.0, 500.0),
             CartridgeWeightKg = SafeMath.FiniteClamp(template.Weight, 0.001, 0.400, 0.012),
-            BulletDiameterMm = SafeMath.FiniteClamp(template.BulletDiameterMilimeters, 2.0, 25.0, 7.62),
+            BulletDiameterMm = SafeMath.FiniteClamp(template.BulletDiameterMilimeters, 0.0, 40.0, 7.62),
         };
     }
 
     public static AmmoPhysicsInput BuildFallbackAmmo(string? caliber)
     {
-        string cal = caliber ?? string.Empty;
-        if (cal.IndexOf("12g", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "12ga Default", Caliber = cal, BulletMassGrams = 32.0, ProjectileCount = 1, InitialSpeedMps = 400.0, CartridgeWeightKg = 0.050, BulletDiameterMm = 18.5 };
-        if (cal.IndexOf("20g", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "20ga Default", Caliber = cal, BulletMassGrams = 24.0, ProjectileCount = 1, InitialSpeedMps = 410.0, CartridgeWeightKg = 0.036, BulletDiameterMm = 15.6 };
-        if (cal.IndexOf("23x75", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "23x75 Default", Caliber = cal, BulletMassGrams = 50.0, ProjectileCount = 1, InitialSpeedMps = 350.0, CartridgeWeightKg = 0.080, BulletDiameterMm = 23.0 };
-        if (cal.IndexOf("762x51", StringComparison.OrdinalIgnoreCase) >= 0 || cal.IndexOf("762x54", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "Full-Power Rifle", Caliber = cal, BulletMassGrams = 9.6, ProjectileCount = 1, InitialSpeedMps = 830.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 };
-        if (cal.IndexOf("86x70", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = ".338 LM Default", Caliber = cal, BulletMassGrams = 16.2, ProjectileCount = 1, InitialSpeedMps = 900.0, CartridgeWeightKg = 0.044, BulletDiameterMm = 8.60 };
-        if (cal.IndexOf("127x99", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = ".50 BMG Default", Caliber = cal, BulletMassGrams = 43.0, ProjectileCount = 1, InitialSpeedMps = 880.0, CartridgeWeightKg = 0.115, BulletDiameterMm = 12.95 };
-        if (cal.IndexOf("127x55", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "12.7x55 Default", Caliber = cal, BulletMassGrams = 33.0, ProjectileCount = 1, InitialSpeedMps = 300.0, CartridgeWeightKg = 0.056, BulletDiameterMm = 12.70 };
-        if (cal.IndexOf("127x33", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = ".50 AE Default", Caliber = cal, BulletMassGrams = 19.4, ProjectileCount = 1, InitialSpeedMps = 450.0, CartridgeWeightKg = 0.029, BulletDiameterMm = 12.70 };
-        if (cal.IndexOf("9x33", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = ".357 Mag Default", Caliber = cal, BulletMassGrams = 10.2, ProjectileCount = 1, InitialSpeedMps = 420.0, CartridgeWeightKg = 0.017, BulletDiameterMm = 9.07 };
-        if (cal.IndexOf("68x51", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "6.8x51 Default", Caliber = cal, BulletMassGrams = 8.7, ProjectileCount = 1, InitialSpeedMps = 890.0, CartridgeWeightKg = 0.022, BulletDiameterMm = 6.80 };
-        if (cal.IndexOf("762x35", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = ".300 BLK Default", Caliber = cal, BulletMassGrams = 9.5, ProjectileCount = 1, InitialSpeedMps = 620.0, CartridgeWeightKg = 0.015, BulletDiameterMm = 7.82 };
-        if (cal.IndexOf("366", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = ".366 TKM Default", Caliber = cal, BulletMassGrams = 13.5, ProjectileCount = 1, InitialSpeedMps = 600.0, CartridgeWeightKg = 0.022, BulletDiameterMm = 9.55 };
-        if (cal.IndexOf("762x39", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "7.62x39 Default", Caliber = cal, BulletMassGrams = 7.9, ProjectileCount = 1, InitialSpeedMps = 715.0, CartridgeWeightKg = 0.016, BulletDiameterMm = 7.92 };
-        if (cal.IndexOf("545", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "5.45x39 Default", Caliber = cal, BulletMassGrams = 3.4, ProjectileCount = 1, InitialSpeedMps = 890.0, CartridgeWeightKg = 0.010, BulletDiameterMm = 5.60 };
-        if (cal.IndexOf("46x30", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "4.6x30 Default", Caliber = cal, BulletMassGrams = 2.0, ProjectileCount = 1, InitialSpeedMps = 680.0, CartridgeWeightKg = 0.007, BulletDiameterMm = 4.65 };
-        if (cal.IndexOf("57x28", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "5.7x28 Default", Caliber = cal, BulletMassGrams = 2.0, ProjectileCount = 1, InitialSpeedMps = 650.0, CartridgeWeightKg = 0.006, BulletDiameterMm = 5.70 };
-        if (cal.IndexOf("762x25", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "7.62x25 Default", Caliber = cal, BulletMassGrams = 5.5, ProjectileCount = 1, InitialSpeedMps = 430.0, CartridgeWeightKg = 0.011, BulletDiameterMm = 7.85 };
-        if (cal.IndexOf("9x39", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "9x39 Default", Caliber = cal, BulletMassGrams = 16.0, ProjectileCount = 1, InitialSpeedMps = 290.0, CartridgeWeightKg = 0.023, BulletDiameterMm = 9.25 };
-        if (cal.IndexOf("9x19", StringComparison.OrdinalIgnoreCase) >= 0 || cal.IndexOf("9x18", StringComparison.OrdinalIgnoreCase) >= 0 || cal.IndexOf("9x21", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = "9mm Default", Caliber = cal, BulletMassGrams = 7.5, ProjectileCount = 1, InitialSpeedMps = 380.0, CartridgeWeightKg = 0.011, BulletDiameterMm = 9.02 };
-        if (cal.IndexOf("1143", StringComparison.OrdinalIgnoreCase) >= 0)
-            return new AmmoPhysicsInput { Name = ".45 ACP Default", Caliber = cal, BulletMassGrams = 14.9, ProjectileCount = 1, InitialSpeedMps = 270.0, CartridgeWeightKg = 0.021, BulletDiameterMm = 11.43 };
-
-        return new AmmoPhysicsInput { Name = "5.56 Default", Caliber = string.IsNullOrEmpty(cal) ? "Caliber556x45NATO" : cal, BulletMassGrams = 4.0, ProjectileCount = 1, InitialSpeedMps = 900.0, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 };
+        return BallisticCatalog.CreateFallbackAmmo(caliber);
     }
 
     public static (WeaponArchetype archetype, AmmoPhysicsInput ammo, WeaponModInput mods, SynthesisDiagnostics diag) SynthesizeWeapon(
@@ -163,6 +115,13 @@ internal static class EftWeaponSynthesizer
         WeaponArchetype arch = WeaponArchetypeDatabase.Resolve(wt);
 
         AmmoTemplate? chamberAmmo = weapon.CurrentAmmoTemplate;
+        // Guard against cross-caliber STANAG magazines (e.g. .300 BLK mag seated in HK 416A5 or 5.56 mag in MCX):
+        // if CurrentAmmoTemplate came from an incompatible mag, fall back to the weapon's own caliber.
+        if (chamberAmmo != null && !string.IsNullOrEmpty(wt?.ammoCaliber) && !string.IsNullOrEmpty(chamberAmmo.Caliber)
+            && !string.Equals(chamberAmmo.Caliber, wt!.ammoCaliber, StringComparison.OrdinalIgnoreCase))
+        {
+            chamberAmmo = null;
+        }
         AmmoPhysicsInput ammo = SynthesizeAmmo(chamberAmmo, wt?.ammoCaliber);
 
         var mods = new WeaponModInput
@@ -189,8 +148,9 @@ internal static class EftWeaponSynthesizer
             // Safe partial list fallback
         }
 
-        // 1. Barrel inspection
+        // 1. Barrel inspection (also catches modded barrels erroneously parented as Silencer, e.g. Colt RO991 13.8")
         Barrel? barrelMod = null;
+        Mod? pseudoBarrelMod = null;
         double barrelWeight = 0.0;
         bool barrelIsIntegralSilencer = false;
         double barrelDurabBurn = 1.0;
@@ -201,7 +161,7 @@ internal static class EftWeaponSynthesizer
             if (m is Barrel b)
             {
                 barrelMod = b;
-                barrelWeight = SafeMath.FiniteClamp(b.Template?.Weight ?? 0.5, 0.08, 5.0, 0.5);
+                barrelWeight = SafeMath.FiniteClamp(b.Template?.Weight ?? 0.5, 0.08, 7.5, 0.5);
                 if (b.Template is BarrelTemplate bt)
                 {
                     barrelIsIntegralSilencer = bt.IsSilencer;
@@ -211,10 +171,19 @@ internal static class EftWeaponSynthesizer
                 }
                 break;
             }
+            if (pseudoBarrelMod == null && m is Silencer silBar && PartClassificationRules.IsSilencerParentedBarrel(GetCanonicalSearchText(silBar.Template)))
+            {
+                pseudoBarrelMod = silBar;
+            }
+        }
+        if (barrelMod == null && pseudoBarrelMod?.Template != null)
+        {
+            barrelWeight = SafeMath.FiniteClamp(pseudoBarrelMod.Template.Weight, 0.08, 7.5, 0.5);
+            barrelDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(pseudoBarrelMod.Template)} (wt={barrelWeight:F2}kg, mod-barrel)";
         }
         mods.BarrelWeightKg = barrelWeight > 0.0 ? barrelWeight : (arch.IsPistol ? 0.14 : 0.52);
 
-        // Estimate barrel length from Barrel ExtraSizeLeft / Weight / Velocity (refined by 3D geometry below!)
+        // Estimate barrel length from Barrel ExtraSizeLeft / Weight / Velocity (refined by 3D rigid geometry below!)
         double estBarrelIn = arch.RefBarrelLengthIn;
         if (barrelMod?.Template != null)
         {
@@ -222,10 +191,9 @@ internal static class EftWeaponSynthesizer
             double velPct = SafeMath.FiniteClamp(barrelMod.Template.Velocity, -35.0, 35.0, 0.0);
             if (!arch.IsPistol)
             {
-                // Rough EFT cell scale: each ExtraSizeLeft cell ~ 3.2-3.8" beyond receiver, modulated by Velocity%
                 double byCells = 6.5 + extraLeft * 3.4;
                 double byVel = arch.RefBarrelLengthIn * Math.Pow(Math.Max(0.5, 1.0 + velPct / 100.0), 1.8);
-                estBarrelIn = SafeMath.Clamp(0.55 * byCells + 0.45 * byVel, 4.5, 30.0);
+                estBarrelIn = SafeMath.Clamp(0.55 * byCells + 0.45 * byVel, 4.5, 32.0);
             }
             else
             {
@@ -236,7 +204,7 @@ internal static class EftWeaponSynthesizer
         mods.PresetBarrelLengthIn = estBarrelIn;
 
         // 2. Muzzle device tree (OUTERMOST-DEVICE RULE: QD suppressor seals inner brake/comp;
-        //    if no suppressor is mounted, prefer an active brake/compensator over a 0% thread collar/adapter!)
+        //    excludes Silencer-parented barrels and guards FlashHider brakes tagged muzzleModType=silencer!)
         MuzzleMod? outermostMuzzle = null;
         MuzzleMod? innerAdapterMuzzle = null;
         int bestMuzzlePriority = -1;
@@ -248,6 +216,9 @@ internal static class EftWeaponSynthesizer
         {
             if (m is MuzzleMod mm)
             {
+                if (ReferenceEquals(mm, pseudoBarrelMod))
+                    continue;
+
                 muzzleModCount++;
                 totalMuzzleTreeWeight += SafeMath.FiniteClamp(mm.Template?.Weight ?? 0.05, 0.0, 2.0, 0.05);
                 int depth = ComputeParentDepth(mm, weapon);
@@ -276,12 +247,12 @@ internal static class EftWeaponSynthesizer
         mods.MuzzleWeightKg = totalMuzzleTreeWeight;
 
         bool outerIsSilencer = outermostMuzzle != null && bestMuzzlePriority >= 3;
-        bool barrelIsPortedComp = !barrelIsIntegralSilencer
-            && barrelMod?.Template is BarrelTemplate pbt
-            && (barrelMod.Slots == null || barrelMod.Slots.Length == 0)
-            && pbt.Recoil <= -4.0f
-            && (pbt._name?.IndexOf("comp", StringComparison.OrdinalIgnoreCase) >= 0
-                || pbt._name?.IndexOf("port", StringComparison.OrdinalIgnoreCase) >= 0);
+        bool barrelIsPortedComp = barrelMod?.Template is BarrelTemplate pbt
+            && PartClassificationRules.IsPortedCompensatedBarrel(
+                barrelIsIntegralSilencer,
+                barrelMod.Slots != null && barrelMod.Slots.Length > 0,
+                pbt.Recoil,
+                GetCanonicalSearchText(pbt));
 
         if ((barrelIsIntegralSilencer || arch.IsIntegrallySuppressed) && !outerIsSilencer)
         {
@@ -294,7 +265,15 @@ internal static class EftWeaponSynthesizer
         }
         else if (outermostMuzzle != null && bestMuzzlePriority > 0 && outermostMuzzle.Template is MuzzleModTemplate mmt)
         {
-            bool hasSealedInner = muzzleModCount > 1 && outermostMuzzle is Silencer;
+            string mSearch = GetCanonicalSearchText(mmt);
+            bool falseSilencerBrake = PartClassificationRules.IsFalseSilencerMuzzleBrake(
+                outermostMuzzle is Silencer,
+                mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms,
+                mSearch);
+            bool isTrueSilencer = !falseSilencerBrake
+                && (outermostMuzzle is Silencer || mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms);
+
+            bool hasSealedInner = muzzleModCount > 1 && isTrueSilencer;
             mods.MuzzleSealedAdapterPresent = hasSealedInner;
             mods.MuzzleRecoilPct = SafeMath.FiniteClamp(mmt.Recoil, -35.0, 15.0, 0.0);
             double dburn = SafeMath.FiniteClamp(mmt.DurabilityBurnModificator, 0.5, 2.5, 1.0);
@@ -303,28 +282,26 @@ internal static class EftWeaponSynthesizer
             muzzleItemName = mName;
             string innerName = innerAdapterMuzzle?.Template != null ? $" over [{WeaponArchetypeDatabase.GetLocalizedName(innerAdapterMuzzle.Template)}]" : "";
 
-            if (outermostMuzzle is Silencer || mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms)
+            if (isTrueSilencer)
             {
-                bool isFlow = IsFlowThroughSuppressor(mmt);
+                bool isFlow = PartClassificationRules.IsFlowThroughSuppressor(mSearch);
                 mods.MuzzleType = isFlow ? MuzzleType.FlowSuppressor : MuzzleType.Suppressor;
                 double bpFromDb = SafeMath.Clamp((dburn - 1.08) * 0.52 + (heat - 1.02) * 0.70, 0.06, 0.55);
                 mods.MuzzleBackpressure = isFlow ? Math.Min(bpFromDb, 0.14) : Math.Max(0.24, bpFromDb);
                 muzzleLabel = (isFlow ? "FlowCan" : "Suppressor") + (hasSealedInner ? " (sealed QD)" : "");
             }
-            else if (mmt.muzzleModType == EMuzzleType.brake)
-            {
-                mods.MuzzleType = MuzzleType.MuzzleBrake;
-                muzzleLabel = "MuzzleBrake";
-            }
-            else if (mmt.muzzleModType == EMuzzleType.conpensator) // BSG typo in EMuzzleType!
-            {
-                mods.MuzzleType = MuzzleType.Compensator;
-                muzzleLabel = "Compensator";
-            }
             else
             {
-                mods.MuzzleType = mmt.Recoil <= -7.5f ? MuzzleType.Compensator : MuzzleType.FlashHider;
-                muzzleLabel = mods.MuzzleType == MuzzleType.Compensator ? "ComboComp" : "FlashHider";
+                mods.MuzzleType = PartClassificationRules.ClassifyNonSilencerMuzzle(
+                    mmt.muzzleModType.ToString(),
+                    mmt.Recoil,
+                    mSearch);
+                muzzleLabel = mods.MuzzleType switch
+                {
+                    MuzzleType.MuzzleBrake => "MuzzleBrake",
+                    MuzzleType.Compensator => "Compensator",
+                    _ => "FlashHider",
+                };
             }
 
             muzzleDetail = $"{mName}{innerName} (type={mmt.muzzleModType} rec={mmt.Recoil:0.#}% wt={totalMuzzleTreeWeight:F2}kg burn={dburn:F2} heat={heat:F2})";
@@ -347,7 +324,8 @@ internal static class EftWeaponSynthesizer
             }
         }
 
-        // 3. Stock subtree (buffer tube + buttstock + buttpad ONLY; never swallow barrel/HG/sights mounted on a rifle chassis!)
+        // 3. Stock subtree (buffer tube + buttstock + buttpad + PistolGrip thumbhole stocks;
+        //    never swallow Stock-parented tactical accessories mounted outside mod_stock* slots!)
         double stockWeight = 0.0;
         double stockRecoilSum = 0.0;
         bool hasRealButtstock = false;
@@ -357,37 +335,42 @@ internal static class EftWeaponSynthesizer
 
         foreach (Mod m in allMods)
         {
-            bool isStockPiece = m is Stock;
-            bool isStockButtpad = !isStockPiece
+            bool isStockInStockSlot = m is Stock && IsInsideStockSlotOrSubtree(m, weapon);
+            bool isThumbholeGripStock = m is PistolGrip pgStock
+                && pgStock.Template != null
+                && PartClassificationRules.IsPistolGripThumbholeStock(
+                    pgStock.Template.HasShoulderContact,
+                    GetCanonicalSearchText(pgStock.Template),
+                    HasEmptyButtstockChildSlot(pgStock.Slots));
+            bool isStockButtpad = !isStockInStockSlot && !isThumbholeGripStock
                 && !(m is Barrel || m is MuzzleMod || m is Handguard || m is Foregrip || m is PistolGrip || m is Gasblock)
                 && IsDirectChildOfType<Stock>(m, weapon)
                 && IsButtpadOrStockAccessory(m);
 
-            if (!isStockPiece && !isStockButtpad)
+            if (!isStockInStockSlot && !isThumbholeGripStock && !isStockButtpad)
                 continue;
 
             stockSubtreeMods.Add(m);
             double pieceWt = SafeMath.FiniteClamp(m.Template?.Weight ?? 0.0, 0.0, 3.0, 0.0);
-            // Full rifle chassis / heavy full-length stocks (AXMC, M700 Archangel, SV-98 wood, M1A S.A.S.S., M14ALCS)
-            // span receiver + forend; cap stock-end weight so chassis body mass stays distributed in coreMassKg.
             if (m is Stock stMod && (IsChassisStock(stMod) || pieceWt > 0.90))
                 pieceWt = Math.Min(pieceWt, 0.85);
             stockWeight += pieceWt;
             stockRecoilSum += SafeMath.FiniteClamp(m.Template?.Recoil ?? 0.0, -50.0, 20.0, 0.0);
 
-            if (m is Stock st)
+            if (isThumbholeGripStock)
+            {
+                hasRealButtstock = true;
+            }
+            else if (m is Stock st)
             {
                 if (IsRealShoulderButtstock(st))
                     hasRealButtstock = true;
 
-                // Match canonical _name + localized name (immune to BSG's stale copy-pasted Template.Name/ShortName!)
                 string sname = GetCanonicalSearchText(st.Template);
-                if (sname.Contains("tube") || sname.Contains("ar15") || sname.Contains("m4") || sname.Contains("buffer")
-                    || sname.Contains("pt-1") || sname.Contains("pt_1") || sname.Contains("pt-3") || sname.Contains("pt_3")
-                    || sname.Contains("zhukov") || sname.Contains("akts") || sname.Contains("lpt"))
+                PartClassificationRules.ClassifyStockStyle(sname, out bool isInlineStyle, out bool isWireStyle);
+                if (isInlineStyle)
                     hasBufferTubeAdapter = true;
-                if (sname.Contains("wire") || sname.Contains("triangle") || sname.Contains("akms") || sname.Contains("aks74")
-                    || sname.Contains("folding") || sname.Contains("skeleton"))
+                if (isWireStyle)
                     hasWireOrFoldingStock = true;
             }
         }
@@ -475,6 +458,8 @@ internal static class EftWeaponSynthesizer
         {
             if (m is Foregrip fg)
             {
+                if (PartClassificationRules.IsCarryHandleNotForegrip(GetCanonicalSearchText(fg.Template)))
+                    continue;
                 foregripMod = fg;
                 foregripRec += SafeMath.FiniteClamp(fg.Template?.Recoil ?? 0.0, -15.0, 10.0, 0.0);
                 if (fg.Template != null)
@@ -494,13 +479,13 @@ internal static class EftWeaponSynthesizer
             {
                 double gbWt = SafeMath.FiniteClamp(gb.Template?.Weight ?? 0.10, 0.01, 2.0, 0.10);
                 bool hasHandguardRailSlots = HasHandguardComboSlots(gb.Slots);
-                bool isAdj = gbWt < 0.25 && !hasHandguardRailSlots;
+                bool isAdj = PartClassificationRules.IsGenuineAdjustableGasBlock(gbWt, hasHandguardRailSlots, GetCanonicalSearchText(gb.Template));
                 if (isAdj)
                 {
                     gasBlockRec += SafeMath.FiniteClamp(gb.Template?.Recoil ?? 0.0, -10.0, 5.0, 0.0);
                 }
                 if (gb.Template != null)
-                    gbDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(gb.Template)} (wt={gbWt:F2}kg rec={gb.Template.Recoil:0.#}% {(isAdj ? "ADJ" : "HG-Combo")})";
+                    gbDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(gb.Template)} (wt={gbWt:F2}kg rec={gb.Template.Recoil:0.#}% {(isAdj ? "ADJ" : (hasHandguardRailSlots ? "HG-Combo" : "Fixed"))})";
             }
         }
 
@@ -620,6 +605,28 @@ internal static class EftWeaponSynthesizer
                         geoSource = "3D-Rigid";
                         string gripGeoInfo = "no-fg";
                         string stockGeoInfo = "std";
+
+                        // Refine BarrelLengthIn directly from rigid 3D geometry so uncorkRatio stays accurate
+                        // even when ItemPropertyBackport alters barrel Velocity% or a gun has an integral SBR barrel!
+                        if (hasPistolGripBone)
+                        {
+                            double pgToMuz = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
+                            double muzzleOverhangM = mods.MuzzleType switch
+                            {
+                                MuzzleType.Suppressor or MuzzleType.FlowSuppressor => outerIsSilencer ? 0.14 : 0.06,
+                                MuzzleType.MuzzleBrake or MuzzleType.Compensator or MuzzleType.FlashHider => 0.04,
+                                _ => 0.0,
+                            };
+                            double chamberAheadOfGripM = unstockedPistol ? 0.035 : (arch.IsBullpup ? -0.10 : 0.14);
+                            double geomBarrelIn = (pgToMuz - chamberAheadOfGripM - muzzleOverhangM) / 0.0254;
+                            double minB = unstockedPistol ? 2.0 : 4.0;
+                            double maxB = unstockedPistol ? 10.0 : 32.0;
+                            if (geomBarrelIn >= minB && geomBarrelIn <= maxB)
+                            {
+                                mods.BarrelLengthIn = geomBarrelIn;
+                                mods.PresetBarrelLengthIn = geomBarrelIn;
+                            }
+                        }
 
                         if (ccv != null)
                         {
@@ -820,20 +827,9 @@ internal static class EftWeaponSynthesizer
     {
         if (tpl == null)
             return string.Empty;
-        return ((tpl._name ?? "") + " " + WeaponArchetypeDatabase.GetLocalizedName(tpl)).ToLowerInvariant();
-    }
-
-    private static bool IsFlowThroughSuppressor(MuzzleModTemplate mmt)
-    {
-        // Use canonical _name + localized name (not BSG's stale copy-pasted Template.Name/ShortName!)
-        string text = GetCanonicalSearchText(mmt);
-        for (int i = 0; i < FlowThroughKeywords.Length; i++)
-        {
-            if (text.Contains(FlowThroughKeywords[i]))
-                return true;
-        }
-        // Automatic fallback for third-party modded low-BP suppressors
-        return mmt.DurabilityBurnModificator > 0.5f && mmt.DurabilityBurnModificator <= 1.32f;
+        string shortLoc = WeaponArchetypeDatabase.GetLocalizedName(tpl);
+        string fullLoc = WeaponArchetypeDatabase.GetFullLocalizedName(tpl);
+        return ((tpl._name ?? "") + " " + shortLoc + " " + fullLoc).ToLowerInvariant();
     }
 
     private static int ComputeParentDepth(Item item, Weapon rootWeapon)
@@ -856,21 +852,21 @@ internal static class EftWeaponSynthesizer
 
     private static int GetMuzzleDevicePriority(MuzzleMod mm)
     {
-        if (mm is Silencer)
-            return 3;
         if (mm.Template is MuzzleModTemplate mmt)
         {
-            if (mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms)
+            string search = GetCanonicalSearchText(mmt);
+            bool isSilModType = mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms;
+            bool falseSilBrake = PartClassificationRules.IsFalseSilencerMuzzleBrake(mm is Silencer, isSilModType, search);
+            if (!falseSilBrake && (mm is Silencer || isSilModType))
                 return 3;
-            // Demote 0%-recoil thread protectors/adapters/collars to priority 0 so they never override
-            // active brakes underneath or grant free gas reduction when mounted bare!
-            if (Math.Abs(mmt.Recoil) <= 0.5f)
+
+            bool isBrakeOrComp = falseSilBrake || mmt.muzzleModType == EMuzzleType.brake || mmt.muzzleModType == EMuzzleType.conpensator;
+            if (PartClassificationRules.IsThreadProtectorOrAdapter(search, mmt.Recoil, isBrakeOrComp))
                 return 0;
-            if (mmt.muzzleModType == EMuzzleType.brake || mmt.muzzleModType == EMuzzleType.conpensator)
-                return 2;
-            return 1;
+
+            return isBrakeOrComp ? 2 : 1;
         }
-        return 0;
+        return mm is Silencer ? 3 : 0;
     }
 
     private static bool IsRealShoulderButtstock(Stock st)
@@ -879,27 +875,61 @@ internal static class EftWeaponSynthesizer
         if (tpl == null || !tpl.HasShoulderContact)
             return false;
 
-        string cname = (tpl._name ?? string.Empty).ToLowerInvariant();
-        if (cname.Contains("sling_adapter") || cname.Contains("sawn_off")
-            || cname.Contains("_cheek") || cname.Contains("butt_pad") || cname.Contains("buttpad"))
+        string search = GetCanonicalSearchText(tpl);
+        if (PartClassificationRules.IsNonButtstockAccessoryOrGrip(search))
             return false;
 
-        // Reject bare buffer tubes, adapters, and stripped chassis whose child buttstock slot is empty
-        // (verified across all 244 vanilla Stock templates; P90/PS90 use mod_stock_000 only for optional buttpad).
-        if (tpl.Recoil > -10.0f && !cname.Contains("p90") && st.Slots != null)
+        if (PartClassificationRules.RequiresPopulatedChildButtstockSlot(search, tpl.Recoil)
+            && HasEmptyButtstockChildSlot(st.Slots))
         {
-            for (int i = 0; i < st.Slots.Length; i++)
-            {
-                Slot slot = st.Slots[i];
-                string sid = slot?.ID ?? string.Empty;
-                bool isButtstockChildSlot = sid.Equals("mod_stock", StringComparison.OrdinalIgnoreCase)
-                    || sid.Equals("mod_stock_000", StringComparison.OrdinalIgnoreCase)
-                    || sid.Equals("mod_stock_axis", StringComparison.OrdinalIgnoreCase);
-                if (isButtstockChildSlot && slot!.ContainedItem == null)
-                    return false;
-            }
+            return false;
         }
 
+        return true;
+    }
+
+    private static bool HasEmptyButtstockChildSlot(Slot[]? slots)
+    {
+        if (slots == null)
+            return false;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            Slot? slot = slots[i];
+            string sid = slot?.ID ?? string.Empty;
+            bool isButtstockChildSlot = sid.Equals("mod_stock", StringComparison.OrdinalIgnoreCase)
+                || sid.Equals("mod_stock_000", StringComparison.OrdinalIgnoreCase)
+                || sid.Equals("mod_stock_001", StringComparison.OrdinalIgnoreCase)
+                || sid.Equals("mod_stock_axis", StringComparison.OrdinalIgnoreCase);
+            if (isButtstockChildSlot && slot!.ContainedItem == null)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Verifies a Stock-typed mod actually sits inside a `mod_stock*` slot (or under another Stock in one),
+    /// preventing Stock-parented accessories in `mod_tactical*` (e.g. Tavor X95 recoil pad, Henry ammo holder)
+    /// from stripping an integral rifle stock.
+    /// </summary>
+    private static bool IsInsideStockSlotOrSubtree(Item item, Weapon rootWeapon)
+    {
+        Item? cur = item;
+        int guard = 0;
+        while (guard < 8 && cur != null && !ReferenceEquals(cur, rootWeapon))
+        {
+            ItemAddress? addr = cur.CurrentAddress;
+            if (addr?.Container is Slot slot)
+            {
+                string sid = slot.ID ?? string.Empty;
+                if (sid.IndexOf("stock", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+                if (sid.IndexOf("tactical", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return false;
+            }
+            cur = addr?.Container?.ParentItem;
+            guard++;
+        }
+        // Safe fallback if a modded receiver uses a custom slot name for its main stock
         return true;
     }
 

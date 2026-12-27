@@ -112,70 +112,27 @@ public sealed class AmmoPhysicsInput
     }
 
     /// <summary>
-    /// Total mass exiting the muzzle (kg). Includes shotgun pellet/wad guards for BSG DB
-    /// anomalies (e.g. 7mm buckshot 0.09 g typo and 8-pellet perf caps on 5.25mm/flechette/KS-23)
-    /// and fallback heuristics for malformed third-party modded ammo.
+    /// Runs the decoupled condition-gated AmmoDataSanitizer (see BallisticData.cs).
     /// </summary>
-    public double ComputeTotalEjectaKg(bool strictSandboxParity = false)
+    public SanitizedAmmoResult EvaluateSanitized(bool strictSandboxParity = false)
     {
-        if (OverrideEjectaGrams.HasValue && SafeMath.IsFinite(OverrideEjectaGrams.Value) && OverrideEjectaGrams.Value > 0.0)
-        {
-            double wad = SafeMath.FiniteClamp(WadMassGrams, 0.0, 10.0, 0.0);
-            return SafeMath.Clamp((OverrideEjectaGrams.Value + wad) * 1e-3, 0.0005, 0.120);
-        }
-
-        int count = Math.Max(1, Math.Min(64, ProjectileCount));
-        double bm = SafeMath.FiniteClamp(BulletMassGrams, 0.0, 200.0, 0.0);
-        double shellG = SafeMath.FiniteClamp(CartridgeWeightKg, 0.0, 0.500, 0.012) * 1000.0;
-        double rawG = bm * count;
-
-        if (IsShotgunCaliber())
-        {
-            if (strictSandboxParity)
-            {
-                if (rawG < 8.0 && shellG > 20.0)
-                    rawG = shellG * 0.65;
-            }
-            else
-            {
-                bool multiPelletUndersized = count > 1 && shellG > 15.0 && rawG < 0.45 * shellG;
-                if (rawG < 8.0 || multiPelletUndersized)
-                {
-                    rawG = shellG > 15.0 ? SafeMath.Clamp(shellG * 0.62, 12.0, 62.0) : 28.0;
-                }
-                else if (shellG > 15.0 && rawG > 0.85 * shellG)
-                {
-                    // Guard shells where BSG put total shell mass into BulletMassGram (e.g. Barrikada 80g).
-                    rawG = SafeMath.Clamp(shellG * 0.72, 18.0, 65.0);
-                }
-            }
-
-            double wad = WadMassGrams > 0.0 && SafeMath.IsFinite(WadMassGrams)
-                ? SafeMath.Clamp(WadMassGrams, 0.0, 10.0)
-                : 2.5;
-            return SafeMath.Clamp((rawG + wad) * 1e-3, 0.005, 0.120);
-        }
-
-        if (rawG < 0.05)
-        {
-            // Fallback for custom/modded ammo missing BulletMassGram.
-            rawG = shellG > 2.0 ? SafeMath.Clamp(shellG * 0.38, 1.5, 50.0) : 5.0;
-        }
-
-        return SafeMath.Clamp(rawG * 1e-3, 0.0005, 0.120);
+        return AmmoDataSanitizer.Evaluate(this, strictSandboxParity);
     }
 
     /// <summary>
-    /// Thermodynamic estimate of propellant charge mass (kg) from bullet kinetic energy.
-    /// Avoids relying on inconsistent casingMass fields in EFT's item database.
+    /// Total mass exiting the muzzle (kg), including condition-gated shotgun/caliber DB guards.
+    /// </summary>
+    public double ComputeTotalEjectaKg(bool strictSandboxParity = false)
+    {
+        return AmmoDataSanitizer.Evaluate(this, strictSandboxParity).EjectaKg;
+    }
+
+    /// <summary>
+    /// Thermodynamic estimate of propellant charge mass (kg) bounded by physical case capacity.
     /// </summary>
     public double ComputePowderMassKg(bool strictSandboxParity = false)
     {
-        double mB = ComputeTotalEjectaKg(strictSandboxParity);
-        double v = SafeMath.FiniteClamp(InitialSpeedMps, 40.0, 1800.0, 400.0);
-        double eB = 0.5 * mB * v * v;
-        double jPerG = v > 650.0 ? 1180.0 : (v > 420.0 ? 1280.0 : 1320.0);
-        return SafeMath.Clamp((eB / jPerG) * 1e-3, 0.00005, 0.050);
+        return AmmoDataSanitizer.Evaluate(this, strictSandboxParity).PowderKg;
     }
 }
 
@@ -243,6 +200,8 @@ public sealed class WeaponArchetype
     public double RefBarrelLengthIn { get; set; } = 16.0;
     public bool IsIntegrallySuppressed { get; set; } = false;
     public bool HasIntegralStock { get; set; } = false;
+    public bool IsBullpup { get; set; } = false;
+    public bool AllowExternalHyperburstScale { get; set; } = false;
     public bool IsFallbackArchetype { get; set; } = false;
 }
 
@@ -292,9 +251,9 @@ public sealed class AdvancedMultipliers
     // Tunable Model Parameters ("Judgment Calls" - all exposed in F12 Advanced Settings)
     public double VisualKickBackGain { get; set; } = 1.5;
     public double ErgoInfluenceHalfSpan { get; set; } = 0.12;
-    public double MuzzleBrakeMaxGasCut { get; set; } = 0.62;
+    public double MuzzleBrakeMaxGasCut { get; set; } = 0.95;
     public double CompensatorMaxPortFrac { get; set; } = 0.018;
-    public double SuppressorMaxGasCut { get; set; } = 0.38;
+    public double SuppressorMaxGasCut { get; set; } = 0.55;
     public double StockBaseQuality { get; set; } = 0.84;
     public double StockBoreTrimGain { get; set; } = 0.24;
     public double ForegripRecoilGain { get; set; } = 1.45;
@@ -304,7 +263,7 @@ public sealed class AdvancedMultipliers
     public double TorsoYawYieldRate { get; set; } = 2.3;
     public double UnanchoredYawPenalty { get; set; } = 1.15;
     public double RapidFireGripShift { get; set; } = 0.95;
-    public double PistolForearmInertia { get; set; } = 0.085;
+    public double PistolForearmInertia { get; set; } = 0.028;
     public double WcMaxStockAxialCm { get; set; } = 10.0;
     public double WcMaxStockVerticalMm { get; set; } = 15.0;
 
@@ -355,6 +314,7 @@ public readonly struct WeaponPhysicsSnapshot
     public readonly double EffectiveHandguardReachM;
     public readonly double AppliedStockAxialDeltaM;
     public readonly double AppliedStockVerticalDeltaM;
+    public readonly string AmmoSanitizerTag;
 
     public WeaponPhysicsSnapshot(
         double weaponMassKg,
@@ -392,7 +352,8 @@ public readonly struct WeaponPhysicsSnapshot
         double effectiveBackpressure,
         double effectiveHandguardReachM,
         double appliedStockAxialDeltaM,
-        double appliedStockVerticalDeltaM)
+        double appliedStockVerticalDeltaM,
+        string ammoSanitizerTag = "")
     {
         WeaponMassKg = weaponMassKg;
         PitchInertia = pitchInertia;
@@ -430,6 +391,7 @@ public readonly struct WeaponPhysicsSnapshot
         EffectiveHandguardReachM = effectiveHandguardReachM;
         AppliedStockAxialDeltaM = appliedStockAxialDeltaM;
         AppliedStockVerticalDeltaM = appliedStockVerticalDeltaM;
+        AmmoSanitizerTag = ammoSanitizerTag ?? string.Empty;
     }
 }
 

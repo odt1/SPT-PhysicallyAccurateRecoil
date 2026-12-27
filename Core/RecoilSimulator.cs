@@ -267,22 +267,68 @@ public sealed class RecoilSimulator
 
     private void GetStanceFactors(out double mM, out double kM, out double cM, out double yM)
     {
+        if (StrictSandboxParity)
+        {
+            switch (Operator.Stance)
+            {
+                case Stance.Crouched:
+                    mM = 1.30; kM = 1.32; cM = 1.24; yM = 0.65;
+                    break;
+                case Stance.Prone:
+                    mM = 1.85; kM = 1.90; cM = 1.62; yM = 0.38;
+                    break;
+                case Stance.Mounted:
+                    mM = 2.60; kM = 2.75; cM = 2.05; yM = 0.25;
+                    break;
+                case Stance.BipodLoaded:
+                    mM = 3.40; kM = 3.50; cM = 2.50; yM = 0.14;
+                    break;
+                case Stance.BipodUnloaded:
+                    mM = 2.20; kM = 2.20; cM = 1.08; yM = 0.36;
+                    break;
+                default: // Standing
+                    mM = 1.00; kM = 1.00; cM = 1.00; yM = 1.00;
+                    break;
+            }
+
+            if (!Operator.Ads)
+            {
+                mM *= 0.72; kM *= 0.74; cM *= 0.80; yM *= 1.25;
+            }
+            if (Operator.Moving)
+            {
+                mM *= 0.84; kM *= 0.78; cM *= 0.82; yM *= 1.28;
+            }
+            if (Operator.ArmInjured)
+            {
+                kM *= 0.64; cM *= 0.66; yM *= 1.35;
+            }
+            double stP = SafeMath.FiniteClamp(Operator.Stamina, 0.0, 1.0, 1.0);
+            kM *= 0.60 + 0.40 * stP;
+            cM *= 0.68 + 0.32 * stP;
+            yM *= 1.30 - 0.30 * stP;
+            return;
+        }
+
+        // Live biomechanical stance factors: cM is a pure damping-ratio multiplier (since
+        // 2*zeta*sqrt(k*m) ALREADY scales damping with sqrt(kM*mM)), keeping Prone/Mounted/Bipod
+        // crisp and critically damped instead of sluggishly overdamped.
         switch (Operator.Stance)
         {
             case Stance.Crouched:
-                mM = 1.30; kM = 1.32; cM = 1.24; yM = 0.65;
+                mM = 1.30; kM = 1.32; cM = 1.05; yM = 0.74;
                 break;
             case Stance.Prone:
-                mM = 1.85; kM = 1.90; cM = 1.62; yM = 0.38;
+                mM = 1.85; kM = 1.90; cM = 1.12; yM = 0.42;
                 break;
             case Stance.Mounted:
-                mM = 2.60; kM = 2.75; cM = 2.05; yM = 0.25;
+                mM = 2.60; kM = 2.75; cM = 1.18; yM = 0.28;
                 break;
             case Stance.BipodLoaded:
-                mM = 3.40; kM = 3.50; cM = 2.50; yM = 0.14;
+                mM = 3.40; kM = 3.50; cM = 1.22; yM = 0.16;
                 break;
             case Stance.BipodUnloaded:
-                mM = 2.20; kM = 2.20; cM = 1.08; yM = 0.36;
+                mM = 2.20; kM = 2.20; cM = 0.78; yM = 0.38;
                 break;
             default: // Standing
                 mM = 1.00; kM = 1.00; cM = 1.00; yM = 1.00;
@@ -291,19 +337,19 @@ public sealed class RecoilSimulator
 
         if (!Operator.Ads)
         {
-            mM *= 0.72; kM *= 0.74; cM *= 0.80; yM *= 1.25;
+            mM *= 0.72; kM *= 0.74; cM *= 0.90; yM *= 1.22;
         }
         if (Operator.Moving)
         {
-            mM *= 0.84; kM *= 0.78; cM *= 0.82; yM *= 1.28;
+            mM *= 0.84; kM *= 0.78; cM *= 0.92; yM *= 1.25;
         }
         if (Operator.ArmInjured)
         {
-            kM *= 0.64; cM *= 0.66; yM *= 1.35;
+            kM *= 0.64; cM *= 0.82; yM *= 1.35;
         }
         double st = SafeMath.FiniteClamp(Operator.Stamina, 0.0, 1.0, 1.0);
         kM *= 0.60 + 0.40 * st;
-        cM *= 0.68 + 0.32 * st;
+        cM *= 0.84 + 0.16 * st;
         yM *= 1.30 - 0.30 * st;
     }
 
@@ -528,12 +574,14 @@ public sealed class RecoilSimulator
         double pS1;
         double pS2;
         double pS3;
+        double pBcgUsed = 0.0;
         if (s.BcgImpulseNs > 0.0)
         {
-            double pBcg = Math.Min(0.78 * pTot, s.BcgImpulseNs * shotVar * strength);
+            double maxBcgFrac = Archetype.Action == ActionType.StraightBlowback && !StrictSandboxParity ? 0.88 : 0.78;
+            pBcgUsed = Math.Min(maxBcgFrac * pTot, s.BcgImpulseNs * shotVar * strength);
             double pRet = s.BcgReturnNs * shotVar * strength;
-            pS1 = pTot - pBcg;
-            pS2 = pBcg + pRet;
+            pS1 = pTot - pBcgUsed;
+            pS2 = pBcgUsed + pRet;
             pS3 = -pRet;
         }
         else
@@ -552,9 +600,13 @@ public sealed class RecoilSimulator
         double rapidGripShift = 1.0 + Math.Min(gripShiftMax, Math.Abs(_pitch) * 18.0);
         double effYawDisc = yawDisc * unanchoredYawMult * rapidGripShift;
 
-        // Stage 1: Bullet + Propellant Gas (strictly gas-only compensator torque subtraction!)
-        // Physical Fz stays uncoupled from visual KickBackZScale so turning Z kick to 0 never breaks CheekShock!
-        double rawTau1 = pS1 * s.BoreOffsetM;
+        // Stage 1: Bullet + Propellant Gas (strict angular momentum conservation in live mode!)
+        // When an internal carrier/piston accelerates rearward to pBcg at height BcgPitchLeverM,
+        // Newton's 3rd Law applies an equal forward reaction -pBcg at BcgPitchLeverM, so
+        // Stage 1 + Stage 2 + Stage 3 angular impulse sums identically to pTot * BoreOffsetM - CompTorque!
+        double rawTau1 = StrictSandboxParity
+            ? (pS1 * s.BoreOffsetM)
+            : (pTot * s.BoreOffsetM - pBcgUsed * s.BcgPitchLeverM);
         double tauPitch1 = (rawTau1 - s.CompTorqueNms * shotVar * strength) * vertScale;
         double yawBias = shoulderSign * pS1 * s.ShoulderLateralM * 0.65;
         double yawJitter = NextGaussian() * pS1 * 0.011 * effYawDisc;
@@ -780,20 +832,24 @@ public sealed class RecoilSimulator
         double effErgoFactor = (1.0 - ergoHalf) + (effErgo / 100.0) * (2.0 * ergoHalf);
 
         bool unstockedPistol = Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
-        double pistolArmI = SafeMath.FiniteClamp(Multipliers.PistolForearmInertia, 0.03, 0.16, 0.085);
-        double mEff = s.WeaponMassKg + (1.6 + 5.2 * s.StockCoupling) * mM;
+        double pistolArmI = StrictSandboxParity
+            ? 0.085
+            : SafeMath.FiniteClamp(Multipliers.PistolForearmInertia, 0.012, 0.140, 0.028);
+        double mEff = s.WeaponMassKg + ((unstockedPistol && !StrictSandboxParity) ? 2.2 : (1.6 + 5.2 * s.StockCoupling)) * mM;
         double armPitchInertia = unstockedPistol ? pistolArmI : (0.04 + 0.14 * s.StockCoupling);
         double armYawInertia = unstockedPistol ? pistolArmI : (0.04 + 0.13 * s.StockCoupling);
         double iP = s.PitchInertia + armPitchInertia * mM;
         double iY = s.YawInertia + armYawInertia * mM;
         double iR = s.RollInertia + 0.015 * mM;
 
-        double kZ0 = (620.0 + 1150.0 * s.StockCoupling) * kM * torsoBrace;
+        double kZ0 = StrictSandboxParity
+            ? ((620.0 + 1150.0 * s.StockCoupling) * kM * torsoBrace)
+            : ((unstockedPistol ? 1350.0 : (1150.0 + 2250.0 * s.StockCoupling)) * kM * torsoBrace);
         double kZ = kZ0 * (1.0 + Math.Min(12.0, 3200.0 * _z * _z));
         double cZ = 2.0 * 0.76 * Math.Sqrt(kZ0 * mEff) * cM;
 
         double ctrl = s.HandLeverage * effErgoFactor * kM * gripLock;
-        double kP0 = (26.0 + 50.0 * s.StockCoupling) * ctrl;
+        double kP0 = ((unstockedPistol && !StrictSandboxParity) ? 28.0 : (26.0 + 50.0 * s.StockCoupling)) * ctrl;
         double kP = kP0 * (1.0 + Math.Min(15.0, 18.0 * _pitch * _pitch));
         double cP = 2.0 * 0.68 * Math.Sqrt(kP0 * iP) * cM * (0.88 + 0.12 * effErgoFactor);
 
@@ -804,7 +860,10 @@ public sealed class RecoilSimulator
         double kR0 = 8.0 * ctrl;
         double cR = 2.0 * 0.65 * Math.Sqrt(kR0 * iR) * cM;
 
-        // Velocity-Space Burgers Dashpot (energy-consistent torso yield, zero single-shot undershoot)
+        // Velocity-Space Viscoplastic Burgers Dashpot (energy-consistent torso yield, zero single-shot undershoot).
+        // In live mode, a Bingham postural yield threshold keeps small elastic deflections absorbed in the
+        // shoulder/wrists so heavier / higher-inertia rifles genuinely produce less permanent camera climb,
+        // and unstocked pistols pivot elastically in the wrists instead of pitching the shooter's torso.
         double activeGain = SafeMath.Clamp((_firingActiveTime - delayS) / 0.12, 0.0, 1.0);
         double physBrace = 1.0 - 0.18 * activeGain;
         double ergoNorm = ergoHalf > 1e-6 ? ((effErgoFactor - (1.0 - ergoHalf)) / (2.0 * ergoHalf)) : 0.5;
@@ -814,10 +873,42 @@ public sealed class RecoilSimulator
         double baseYieldY = SafeMath.FiniteClamp(Multipliers.TorsoYawYieldRate, 0.5, 6.0, 2.3);
 
         double yieldRateP = baseYieldP * compliance * yM * physBrace * ergoYield / torsoBrace;
-        double torsoVelP = _pitch >= 0.0 ? (yieldRateP * _pitch) : (0.35 * yieldRateP * _pitch);
-
         double yieldRateY = baseYieldY * compliance * yM * physBrace * yawDisc / torsoBrace;
-        double torsoVelY = yieldRateY * _yaw;
+
+        double torsoVelP;
+        double torsoVelY;
+        if (StrictSandboxParity)
+        {
+            torsoVelP = _pitch >= 0.0 ? (yieldRateP * _pitch) : (0.35 * yieldRateP * _pitch);
+            torsoVelY = yieldRateY * _yaw;
+        }
+        else
+        {
+            // Smooth viscoplastic postural yield + rotational inertia / gravitational resistance:
+            // - Higher total pitch/yaw inertia (heavy barrel, drum mag, suppressor) reduces impulsive breakaway
+            //   velocity (L / I_p) and increases downward gravitational moment (M * g * r_cg) resisting climb.
+            // - Gentle soft Bingham threshold absorbs tiny vibrations elastically without turning meta 5.56 into a laser.
+            double pitchThresh = (unstockedPistol ? 0.020 : 0.0022) * torsoBrace * (0.75 + 0.25 * kM);
+            double yawThresh = (unstockedPistol ? 0.014 : 0.0018) * torsoBrace * (0.75 + 0.25 * kM);
+            double creepFrac = unstockedPistol ? 0.18 : 0.50;
+            double pistolYieldScale = unstockedPistol ? 0.26 : 1.0;
+            double inertiaResistP = unstockedPistol ? 1.0 : SafeMath.Clamp(Math.Pow(0.66 / Math.Max(0.12, iP), 0.42), 0.52, 1.45);
+            double inertiaResistY = unstockedPistol ? 1.0 : SafeMath.Clamp(Math.Pow(0.70 / Math.Max(0.12, iY), 0.35), 0.58, 1.40);
+            double rifleThreshGain = unstockedPistol ? 1.0 : 1.15;
+
+            double absP = Math.Abs(_pitch);
+            double magP = creepFrac * Math.Min(absP, pitchThresh) + Math.Max(0.0, absP - pitchThresh);
+            double effP = _pitch >= 0.0 ? magP : -magP;
+
+            double absY = Math.Abs(_yaw);
+            double magY = creepFrac * Math.Min(absY, yawThresh) + Math.Max(0.0, absY - yawThresh);
+            double effY = _yaw >= 0.0 ? magY : -magY;
+
+            double effYieldP = yieldRateP * rifleThreshGain * inertiaResistP * pistolYieldScale;
+            double effYieldY = yieldRateY * rifleThreshGain * inertiaResistY * pistolYieldScale;
+            torsoVelP = effP >= 0.0 ? (effYieldP * effP) : (0.35 * effYieldP * effP);
+            torsoVelY = effYieldY * effY;
+        }
 
         double relVp = _vpitch - torsoVelP;
         double relVy = _vyaw - torsoVelY;

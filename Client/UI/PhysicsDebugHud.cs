@@ -192,16 +192,16 @@ internal static class PhysicsDebugHud
         };
         _cachedKickText = $"{s.FreeRecoilEnergyJ:F1} J ({kickRating})";
 
-        // Bar 2: Physically faithful single-shot Muzzle Flip tendency (Stage 1 + BCG divided by weapon + arm inertia)
+        // Bar 2: Physically faithful single-shot Muzzle Flip tendency (conserved external angular impulse / total inertia)
         bool unstockedPistol = sim.Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
-        double pistolArmI = SafeMath.FiniteClamp(sim.Multipliers.PistolForearmInertia, 0.03, 0.16, 0.085);
+        double pistolArmI = SafeMath.FiniteClamp(sim.Multipliers.PistolForearmInertia, 0.012, 0.140, 0.028);
         double armPitchI = unstockedPistol ? pistolArmI : (0.04 + 0.14 * s.StockCoupling);
-        double pS1 = Math.Max(0.0, s.TotalImpulseNs - s.BcgImpulseNs);
         double vertScale = SafeMath.FiniteClamp(sim.Multipliers.VerticalClimbScale, 0.05, 3.0, 1.0);
         double flipRate = Math.Max(0.0,
-            (pS1 * s.BoreOffsetM - s.CompTorqueNms + s.BcgImpulseNs * s.BcgPitchLeverM) * vertScale
-            / Math.Max(0.05, s.PitchInertia + armPitchI));
-        _cachedFlipNorm = Mathf.Clamp01((float)(flipRate / 0.85));
+            (s.TotalImpulseNs * s.BoreOffsetM - s.CompTorqueNms) * vertScale
+            / Math.Max(0.025, s.PitchInertia + armPitchI));
+        double flipScaleRef = unstockedPistol ? 3.2 : 0.85;
+        _cachedFlipNorm = Mathf.Clamp01((float)(flipRate / flipScaleRef));
         string flipRating = _cachedFlipNorm switch
         {
             < 0.22f => "Very Flat",
@@ -252,8 +252,9 @@ internal static class PhysicsDebugHud
         _cachedCustomF12 = HasCustomF12Settings(sim.Multipliers, sim.Operator);
 
         var ax = RecoilController.Axes;
-        _cachedDevSiLine = $"DEV SI: p_b={s.BulletImpulseNs:F2} + p_g={s.EffectiveGasImpulseNs:F2} = {s.TotalImpulseNs:F2} N*s | I_p={s.PitchInertia:F3} | BCG={s.BcgImpulseNs:F2}@{s.BcgBottomTimeS * 1000:F0}ms";
-        _cachedDevRigPrefix = $"DEV RIG: Geo={Trunc(d.GeometrySource, 22)} | L_muz={s.MuzzleDistM * 100:F1}cm | Axes={AxisName(ax.PosKickAxis, ax.PosKickSign)}/{AxisName(ax.RotPitchAxis, ax.RotPitchSign)}/{AxisName(ax.RotYawAxis, ax.RotYawSign)}";
+        string guardNote = !string.IsNullOrEmpty(s.AmmoSanitizerTag) ? $" [{s.AmmoSanitizerTag}]" : "";
+        _cachedDevSiLine = $"DEV SI: p_b={s.BulletImpulseNs:F2} + p_g={s.EffectiveGasImpulseNs:F2} = {s.TotalImpulseNs:F2} N*s{guardNote} | I_p={s.PitchInertia:F3}";
+        _cachedDevRigPrefix = $"DEV RIG: Geo={Trunc(d.GeometrySource, 20)} | bbl={sim.Mods.BarrelLengthIn:F1}\" L_muz={s.MuzzleDistM * 100:F1}cm | {AxisName(ax.PosKickAxis, ax.PosKickSign)}/{AxisName(ax.RotPitchAxis, ax.RotPitchSign)}/{AxisName(ax.RotYawAxis, ax.RotYawSign)}";
         _lastDynamicFormatTime = -1f; // Force immediate dynamic line refresh
     }
 
@@ -488,7 +489,7 @@ internal static class PhysicsDebugHud
             return $"Muzzle: {name} (flash hider - minimal recoil cut)";
 
         double gasCutPct = s.RawGasImpulseNs > 1e-4
-            ? SafeMath.Clamp((1.0 - s.EffectiveGasImpulseNs / s.RawGasImpulseNs) * 100.0, 0.0, 95.0)
+            ? SafeMath.Clamp((1.0 - s.EffectiveGasImpulseNs / s.RawGasImpulseNs) * 100.0, 0.0, 130.0)
             : 0.0;
 
         if (s.ActiveMuzzleType == MuzzleType.Suppressor || s.ActiveMuzzleType == MuzzleType.FlowSuppressor)

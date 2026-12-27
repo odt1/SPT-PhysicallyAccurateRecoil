@@ -182,17 +182,17 @@ internal static class RecoilSettings
             "[Magic Number] How much EFT Ergonomics (0..100) swings weapon handling stiffness. BSG doesn't use Ergo for recoil; 0.12 gives a subtle +/-12% feel bonus for high-Ergo builds. Set to 0 to decouple Ergo completely.",
             new AcceptableValueRange<float>(0.0f, 0.40f), new ConfigurationManagerAttributes { Order = 160, IsAdvanced = true }));
 
-        MuzzleBrakeMaxGasCut = config.Bind(secTune, "Muzzle Brake Max Gas Redirection", 0.62f, new ConfigDescription(
-            "[Approximation] Ceiling on how much propellant gas the strongest muzzle brake can redirect (never reduces bullet momentum). Real top brakes cap around 0.55-0.65 (55-65% of gas).",
-            new AcceptableValueRange<float>(0.10f, 0.85f), new ConfigurationManagerAttributes { Order = 150, IsAdvanced = true }));
+        MuzzleBrakeMaxGasCut = config.Bind(secTune, "Muzzle Brake Max Gas Redirection", 0.95f, new ConfigDescription(
+            "[Approximation] Ceiling on how much propellant gas the strongest multi-chamber muzzle brake can redirect (never reduces bullet momentum). Rearward-angled baffles can exceed 1.00 (deflecting gas backward) for ~30-45% total rifle impulse reduction.",
+            new AcceptableValueRange<float>(0.10f, 1.30f), new ConfigurationManagerAttributes { Order = 150, IsAdvanced = true }));
 
         CompensatorMaxPortFrac = config.Bind(secTune, "Compensator Max Upward Port Fraction", 0.018f, new ConfigDescription(
             "[Approximation] Ceiling on upward-vented gas fraction for top compensators. Higher lets meta comps push the muzzle down harder; too high can make 5.56 feel like a laser.",
             new AcceptableValueRange<float>(0.002f, 0.050f), new ConfigurationManagerAttributes { Order = 140, IsAdvanced = true }));
 
-        SuppressorMaxGasCut = config.Bind(secTune, "Suppressor Max Gas Reduction", 0.38f, new ConfigDescription(
-            "[Approximation] Ceiling on gas slowdown inside a baffle suppressor (suppressors mainly tame recoil via heavy weight at the muzzle tip, plus moderate gas trapping).",
-            new AcceptableValueRange<float>(0.05f, 0.70f), new ConfigurationManagerAttributes { Order = 130, IsAdvanced = true }));
+        SuppressorMaxGasCut = config.Bind(secTune, "Suppressor Max Gas Reduction", 0.55f, new ConfigDescription(
+            "[Approximation] Ceiling on gas slowdown inside a baffled suppressor (conventional baffle cans trap more gas than flow-through cans at the cost of higher bolt backpressure, plus muzzle-tip weight).",
+            new AcceptableValueRange<float>(0.05f, 0.80f), new ConfigurationManagerAttributes { Order = 130, IsAdvanced = true }));
 
         StockBaseQuality = config.Bind(secTune, "Stock Baseline Coupling Quality", 0.84f, new ConfigDescription(
             "[Magic Number] How good a basic unfolded stock already is before meta -Recoil% upgrades. Higher = smaller gap between cheap stocks and meta stocks (more realistic); lower = bigger RPG mod gap.",
@@ -230,9 +230,9 @@ internal static class RecoilSettings
             "[Magic Number] Extra horizontal scatter during fast sprays while the muzzle is still kicked up (makes 1200 RPM machine pistols genuinely rowdy while keeping aimed single shots crisp).",
             new AcceptableValueRange<float>(0.0f, 2.50f), new ConfigurationManagerAttributes { Order = 40, IsAdvanced = true }));
 
-        PistolForearmInertia = config.Bind(secTune, "Unstocked Pistol Arm Inertia (kg*m^2)", 0.085f, new ConfigDescription(
-            "[Approximation] Combined wrist + forearm rotational inertia for bare handguns. Higher calms down first-shot handgun flip; lower makes bare pistols snappier.",
-            new AcceptableValueRange<float>(0.03f, 0.16f), new ConfigurationManagerAttributes { Order = 30, IsAdvanced = true }));
+        PistolForearmInertia = config.Bind(secTune, "Unstocked Pistol Arm Inertia (kg*m^2)", 0.028f, new ConfigDescription(
+            "[Approximation] Combined wrist + hand rotational inertia for bare handguns. Lower gives crisp, realistic handgun wrist flip (while keeping permanent camera climb low); raise to flatten bare pistol muzzle jump.",
+            new AcceptableValueRange<float>(0.012f, 0.140f), new ConfigurationManagerAttributes { Order = 30, IsAdvanced = true }));
 
         WcMaxStockAxialCm = config.Bind(secTune, "WeaponCustomizer Max Stock Axial Clamp (cm)", 10.0f, new ConfigDescription(
             "[Safety Clamp] Caps how far back/forward a WeaponCustomizer stock slide can shift inertia so floating meme builds can't break physics.",

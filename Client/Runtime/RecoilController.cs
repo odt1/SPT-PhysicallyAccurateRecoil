@@ -446,7 +446,9 @@ internal static class RecoilController
 
             // e.g. stock folded/unfolded, suppressor attached/detached, mag swapped mid-raid!
             ResynthesizeActiveWeapon(resetSimState: false);
-            _deferredResynthRetries = 6;
+            // Only queue deferred 3D retries if rigid geometry has not resolved yet (avoids duplicate [Synth] logs on reload)
+            if (!_lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal))
+                _deferredResynthRetries = 6;
         }
         catch (Exception ex)
         {
@@ -469,19 +471,20 @@ internal static class RecoilController
         if (RecoilSettings.VerboseLogging.Value)
         {
             WeaponPhysicsSnapshot s = Simulator.Snapshot;
+            string guardTag = !string.IsNullOrEmpty(s.AmmoSanitizerTag) ? $" [guard:{s.AmmoSanitizerTag}]" : "";
             Plugin.Log.LogInfo(
-                $"[Synth] {arch.Name} ({diag.WeaponTemplateId}, {diag.WeaponClass}, {arch.Action}{(arch.IsFallbackArchetype ? ", FALLBACK" : "")}, {arch.Rpm:F0} RPM) | " +
+                $"[Synth] {arch.Name} ({diag.WeaponTemplateId}, {diag.WeaponClass}, {arch.Action}{(arch.IsBullpup ? ", Bullpup" : "")}{(arch.IsFallbackArchetype ? ", FALLBACK" : "")}, {arch.Rpm:F0} RPM) | " +
                 $"M={s.WeaponMassKg:F2}kg (bar={mods.BarrelWeightKg:F2} muz={mods.MuzzleWeightKg:F2} stk={mods.StockWeightKg:F2} mag={mods.AmmoMassKg:F2}) | " +
                 $"I_p={s.PitchInertia:F3} I_y={s.YawInertia:F3} | Ergo={mods.TotalErgonomics:F0} Dur={mods.Durability:F0}% SF={mods.DirectSpeedFactor:F3}");
             Plugin.Log.LogInfo(
-                $"  [Ammo] {ammo.Name} ({ammo.TemplateId}, {ammo.Caliber}) | BM={ammo.BulletMassGrams:F2}g x{ammo.ProjectileCount} -> Ejecta={ammo.ComputeTotalEjectaKg() * 1000.0:F1}g Powder={ammo.ComputePowderMassKg() * 1000.0:F2}g | " +
+                $"  [Ammo] {ammo.Name} ({ammo.TemplateId}, {ammo.Caliber}) | BM={ammo.BulletMassGrams:F2}g x{ammo.ProjectileCount} -> Ejecta={ammo.ComputeTotalEjectaKg() * 1000.0:F1}g Powder={ammo.ComputePowderMassKg() * 1000.0:F2}g{guardTag} | " +
                 $"v={ammo.InitialSpeedMps:F0}->{s.ActualVelocityMps:F0}m/s | p_b={s.BulletImpulseNs:F2} + p_g={s.RawGasImpulseNs:F2}->{s.EffectiveGasImpulseNs:F2} ({s.GasFraction * 100:F0}%) = p_tot={s.TotalImpulseNs:F2}N*s (E_r={s.FreeRecoilEnergyJ:F1}J)");
             Plugin.Log.LogInfo(
                 $"  [Mods] Barrel: {diag.BarrelDetail} | Muzzle: {diag.MuzzleDetail} [cut -{s.BrakeReductionPct:F1}%, comp={s.CompTorqueNms:F4}, bp={s.EffectiveBackpressure:F2}]");
             Plugin.Log.LogInfo(
                 $"  [Rig ] Stock: {diag.StockDetail} [coup={s.StockCoupling * 100:F0}%, h={s.BoreOffsetM * 1000:F1}mm] | {diag.ForegripHandguardGasDetail}");
             Plugin.Log.LogInfo(
-                $"  [Geo ] {diag.GeometrySource}: {diag.RigidGeoDetail} | L_muz={s.MuzzleDistM * 100:F1}cm reach={s.EffectiveHandguardReachM * 100:F1}cm ({s.HandLeverage:F2}x) | " +
+                $"  [Geo ] {diag.GeometrySource}: {diag.RigidGeoDetail} | bbl={mods.BarrelLengthIn:F1}\" L_muz={s.MuzzleDistM * 100:F1}cm reach={s.EffectiveHandguardReachM * 100:F1}cm ({s.HandLeverage:F2}x) | " +
                 $"BCG S2={s.BcgImpulseNs:F2}N*s@{s.BcgBottomTimeS * 1000:F0}ms (lev={s.BcgPitchLeverM * 1000:F1}mm) | " +
                 $"Mults: Glob={Simulator.Multipliers.GlobalRecoilScale:F2} V={Simulator.Multipliers.VerticalClimbScale:F2} H={Simulator.Multipliers.HorizontalYawScale:F2} Z={Simulator.Multipliers.KickBackZScale:F2}x{Simulator.Multipliers.VisualKickBackGain:F1} Punch={Simulator.Multipliers.CheekShockScale:F2} | " +
                 $"Axes: pos=({_axes.PosKickAxis},{_axes.PosKickSign:+0;-0}) pitch=({_axes.RotPitchAxis},{_axes.RotPitchSign:+0;-0}) yaw=({_axes.RotYawAxis},{_axes.RotYawSign:+0;-0}) cam=({_axes.CamShockAxis},{_axes.CamShockSign:+0;-0})");
@@ -566,8 +569,20 @@ internal static class RecoilController
                 Simulator.UpdateAmmoAndWeight(updatedAmmo, nextTotalKg, Simulator.Mods.TotalErgonomics, nextAmmoKg);
             }
 
-            // Double-barrel duplet fires both barrels together (~1.85x impulse); normal shots use pure physics 1.0x
+            // Double-barrel duplet fires both barrels together (~1.85x impulse); normal shots use pure physics 1.0x.
+            // For shifted-pulse hyperburst rifles (e.g. WTT-Armory AN-94), extract the external mod's hyperburst
+            // multiplier cleanly by dividing incomingForce by EFT's vanilla baseline (1.0 + ammoRec/100).
             double shotScale = isDuplet ? 1.85 : 1.0;
+            if (Simulator.Archetype.AllowExternalHyperburstScale && incomingForce > 0.05f && SafeMath.IsFinite(incomingForce))
+            {
+                double expectedBase = (isDuplet ? 1.5 : 1.0) + (firedAmmo != null ? firedAmmo.ammoRec / 100.0 : 0.0);
+                if (expectedBase > 0.1)
+                {
+                    double extRatio = SafeMath.Clamp(incomingForce / expectedBase, 0.20, 1.50);
+                    if (Math.Abs(extRatio - 1.0) > 0.04)
+                        shotScale *= extRatio;
+                }
+            }
             Simulator.FireShot(shotScale);
             if (_burstShots == 0)
             {

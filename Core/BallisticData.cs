@@ -1,0 +1,527 @@
+using System;
+
+namespace PhysicallyAccurateRecoil.Core;
+
+/// <summary>
+/// Physical specifications for a cartridge family, keyed by EFT Caliber strings.
+/// Pure .NET (zero EFT/Unity dependencies) so the entire catalog and sanitizer can be
+/// transferred directly to SPT 5 and verified offline via `Tests --audit-db <items.json>`.
+/// </summary>
+public readonly struct CaliberSpec
+{
+    public readonly string CanonicalKey;
+    public readonly string DisplayName;
+    public readonly string[] MatchTokens;
+    public readonly double DefaultBulletMassG;
+    public readonly double DefaultVelocityMps;
+    public readonly double DefaultCartridgeWeightKg;
+    public readonly double DefaultDiameterMm;
+    public readonly bool IsSmoothbore;
+    public readonly bool IsPistolCaliber;
+
+    /// <summary>
+    /// Physical upper muzzle kinetic energy bound (J) for guarding BSG copy-pasted heavy bullet
+    /// masses (e.g. .300 BLK 9.3g @ 853 m/s = 3,383 J). Set to 0 to disable energy-based mass capping
+    /// for calibers whose mass values are trustworthy and speed differences are intentional gameplay tuning.
+    /// </summary>
+    public readonly double MaxCaseEnergyJ;
+
+    /// <summary>
+    /// Optional mass threshold (g) above which MaxCaseEnergyJ mass capping activates.
+    /// Prevents intentional high-velocity meme rounds with accurate bullet mass (e.g. 19.4g .50 AE Bull)
+    /// from losing their real bullet mass while still catching copy-pasted overweight bullets (e.g. 26.4g Hawk).
+    /// </summary>
+    public readonly double EnergyCapMinMassG;
+
+    /// <summary>
+    /// Hard projectile mass ceiling (g) for payloads where a mod copied full cartridge weight into
+    /// BulletMassGram (e.g. 25x59mm 250g cartridge vs 132g projectile). 0 = no caliber-specific ceiling.
+    /// </summary>
+    public readonly double MaxProjectileMassG;
+
+    /// <summary>
+    /// Physical case propellant capacity ceiling (g). Prevents high-velocity gameplay buffs or DB bugs
+    /// from synthesizing physically impossible powder charges (e.g. 44 grains inside a .300 BLK case).
+    /// </summary>
+    public readonly double MaxPowderMassG;
+
+    /// <summary>
+    /// Expected nominal bore diameter (mm) used only to detect copy-pasted wrong-caliber templates
+    /// (e.g. .45 ACP Match/RIP cloned from 9x19 with 9.00mm diameter and 7.46g mass). 0 = unchecked.
+    /// </summary>
+    public readonly double MinPlausibleDiameterMm;
+
+    public CaliberSpec(
+        string canonicalKey,
+        string displayName,
+        string[] matchTokens,
+        double defaultBulletMassG,
+        double defaultVelocityMps,
+        double defaultCartridgeWeightKg,
+        double defaultDiameterMm,
+        bool isSmoothbore,
+        bool isPistolCaliber,
+        double maxCaseEnergyJ,
+        double maxPowderMassG,
+        double energyCapMinMassG = 0.0,
+        double maxProjectileMassG = 0.0,
+        double minPlausibleDiameterMm = 0.0)
+    {
+        CanonicalKey = canonicalKey;
+        DisplayName = displayName;
+        MatchTokens = matchTokens;
+        DefaultBulletMassG = defaultBulletMassG;
+        DefaultVelocityMps = defaultVelocityMps;
+        DefaultCartridgeWeightKg = defaultCartridgeWeightKg;
+        DefaultDiameterMm = defaultDiameterMm;
+        IsSmoothbore = isSmoothbore;
+        IsPistolCaliber = isPistolCaliber;
+        MaxCaseEnergyJ = maxCaseEnergyJ;
+        MaxPowderMassG = maxPowderMassG;
+        EnergyCapMinMassG = energyCapMinMassG;
+        MaxProjectileMassG = maxProjectileMassG;
+        MinPlausibleDiameterMm = minPlausibleDiameterMm;
+    }
+}
+
+public readonly struct SanitizedAmmoResult
+{
+    public readonly double EjectaKg;
+    public readonly double PowderKg;
+    public readonly double SanitizedProjectileGrams;
+    public readonly double WadGrams;
+    public readonly bool WasSanitized;
+    public readonly string RuleTag;
+
+    public SanitizedAmmoResult(
+        double ejectaKg,
+        double powderKg,
+        double sanitizedProjectileGrams,
+        double wadGrams,
+        bool wasSanitized,
+        string ruleTag)
+    {
+        EjectaKg = ejectaKg;
+        PowderKg = powderKg;
+        SanitizedProjectileGrams = sanitizedProjectileGrams;
+        WadGrams = wadGrams;
+        WasSanitized = wasSanitized;
+        RuleTag = ruleTag;
+    }
+}
+
+/// <summary>
+/// Table-driven catalog of all vanilla EFT (31) and known modded (9 WTT) calibers.
+/// Ordered most-specific first so substring matching never collides across related calibers.
+/// </summary>
+public static class BallisticCatalog
+{
+    public static readonly CaliberSpec DefaultFallback = new(
+        "Caliber556x45NATO", "5.56x45", new[] { "556x45", "556" },
+        defaultBulletMassG: 4.0, defaultVelocityMps: 900.0, defaultCartridgeWeightKg: 0.012, defaultDiameterMm: 5.56,
+        isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1900.0, maxPowderMassG: 1.85);
+
+    public static readonly CaliberSpec[] Calibers =
+    {
+        // --- Smoothbore Shotguns ---
+        new("Caliber12g", "12ga", new[] { "12g", "12/70", "12x70" },
+            defaultBulletMassG: 32.0, defaultVelocityMps: 405.0, defaultCartridgeWeightKg: 0.050, defaultDiameterMm: 18.5,
+            isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 2.35),
+        new("Caliber20g", "20ga", new[] { "20g", "20/70", "20x70" },
+            defaultBulletMassG: 24.0, defaultVelocityMps: 410.0, defaultCartridgeWeightKg: 0.036, defaultDiameterMm: 15.6,
+            isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 1.65),
+        new("Caliber23x75", "23x75mm", new[] { "23x75" },
+            defaultBulletMassG: 50.0, defaultVelocityMps: 350.0, defaultCartridgeWeightKg: 0.080, defaultDiameterMm: 23.0,
+            isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 3.40),
+
+        // --- Heavy Payload / Anti-Materiel & Magnum Sniper (Vanilla + WTT) ---
+        new("Caliber25x59", "25x59mm", new[] { "25x59" },
+            defaultBulletMassG: 132.0, defaultVelocityMps: 425.0, defaultCartridgeWeightKg: 0.250, defaultDiameterMm: 25.0,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 14.0,
+            maxProjectileMassG: 135.0),
+        new("Caliber127x99", ".50 BMG", new[] { "127x99", "50bmg" },
+            defaultBulletMassG: 43.0, defaultVelocityMps: 880.0, defaultCartridgeWeightKg: 0.115, defaultDiameterMm: 12.95,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 20500.0, maxPowderMassG: 16.5),
+        new("Caliber1036x77", ".408 CheyTac", new[] { "1036x77", "408" },
+            defaultBulletMassG: 27.0, defaultVelocityMps: 974.0, defaultCartridgeWeightKg: 0.068, defaultDiameterMm: 10.36,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 13500.0, maxPowderMassG: 10.5),
+        new("Caliber86x70", ".338 LM", new[] { "86x70", "338" },
+            defaultBulletMassG: 16.2, defaultVelocityMps: 900.0, defaultCartridgeWeightKg: 0.044, defaultDiameterMm: 8.60,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 7600.0, maxPowderMassG: 6.20),
+        new("Caliber86x63", ".338 NM", new[] { "86x63" },
+            defaultBulletMassG: 19.4, defaultVelocityMps: 845.0, defaultCartridgeWeightKg: 0.042, defaultDiameterMm: 8.60,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 7400.0, maxPowderMassG: 5.90),
+        new("Caliber762x67B", ".300 Win Mag", new[] { "762x67" },
+            defaultBulletMassG: 12.3, defaultVelocityMps: 910.0, defaultCartridgeWeightKg: 0.032, defaultDiameterMm: 7.82,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 6200.0, maxPowderMassG: 5.20),
+        new("Caliber93x64", "9.3x64mm", new[] { "93x64" },
+            defaultBulletMassG: 17.0, defaultVelocityMps: 760.0, defaultCartridgeWeightKg: 0.036, defaultDiameterMm: 9.30,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 6000.0, maxPowderMassG: 4.80),
+
+        // --- Full-Power Rifles ---
+        new("Caliber792x57", "7.92x57mm", new[] { "792x57" },
+            defaultBulletMassG: 12.8, defaultVelocityMps: 780.0, defaultCartridgeWeightKg: 0.026, defaultDiameterMm: 8.22,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4400.0, maxPowderMassG: 3.40),
+        new("Caliber762x54R", "7.62x54R", new[] { "762x54" },
+            defaultBulletMassG: 9.8, defaultVelocityMps: 840.0, defaultCartridgeWeightKg: 0.024, defaultDiameterMm: 7.92,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4300.0, maxPowderMassG: 3.40),
+        new("Caliber762x51", "7.62x51", new[] { "762x51" },
+            defaultBulletMassG: 9.5, defaultVelocityMps: 833.0, defaultCartridgeWeightKg: 0.024, defaultDiameterMm: 7.82,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4000.0, maxPowderMassG: 3.20),
+        new("Caliber784x49", ".308 ME", new[] { "784x49" },
+            defaultBulletMassG: 9.75, defaultVelocityMps: 838.0, defaultCartridgeWeightKg: 0.024, defaultDiameterMm: 7.84,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 3900.0, maxPowderMassG: 3.10),
+        new("Caliber68x51", "6.8x51", new[] { "68x51" },
+            defaultBulletMassG: 8.7, defaultVelocityMps: 914.0, defaultCartridgeWeightKg: 0.022, defaultDiameterMm: 6.80,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4100.0, maxPowderMassG: 3.30),
+        new("Caliber127x55", "12.7x55mm", new[] { "127x55" },
+            defaultBulletMassG: 33.0, defaultVelocityMps: 300.0, defaultCartridgeWeightKg: 0.056, defaultDiameterMm: 12.70,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 2.30),
+
+        // --- Intermediate & Special Rifles ---
+        new("Caliber366TKM", ".366 TKM", new[] { "366" },
+            defaultBulletMassG: 13.5, defaultVelocityMps: 600.0, defaultCartridgeWeightKg: 0.022, defaultDiameterMm: 9.55,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 2450.0, maxPowderMassG: 2.00),
+        new("Caliber762x39", "7.62x39", new[] { "762x39" },
+            defaultBulletMassG: 7.9, defaultVelocityMps: 715.0, defaultCartridgeWeightKg: 0.016, defaultDiameterMm: 7.92,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 2450.0, maxPowderMassG: 1.95),
+        new("Caliber762x35", ".300 BLK", new[] { "762x35" },
+            defaultBulletMassG: 9.3, defaultVelocityMps: 605.0, defaultCartridgeWeightKg: 0.015, defaultDiameterMm: 7.82,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1950.0, maxPowderMassG: 1.45),
+        new("Caliber58x42", "5.8x42mm", new[] { "58x42" },
+            defaultBulletMassG: 4.6, defaultVelocityMps: 880.0, defaultCartridgeWeightKg: 0.012, defaultDiameterMm: 5.80,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 2250.0, maxPowderMassG: 1.85),
+        new("Caliber556x45NATO", "5.56x45", new[] { "556x45", "556" },
+            defaultBulletMassG: 4.0, defaultVelocityMps: 900.0, defaultCartridgeWeightKg: 0.012, defaultDiameterMm: 5.56,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1900.0, maxPowderMassG: 1.85),
+        new("Caliber545x39", "5.45x39", new[] { "545x39", "545" },
+            defaultBulletMassG: 3.4, defaultVelocityMps: 890.0, defaultCartridgeWeightKg: 0.010, defaultDiameterMm: 5.60,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1750.0, maxPowderMassG: 1.65),
+        new("Caliber9x39", "9x39mm", new[] { "9x39" },
+            defaultBulletMassG: 16.0, defaultVelocityMps: 290.0, defaultCartridgeWeightKg: 0.023, defaultDiameterMm: 9.25,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1100.0, maxPowderMassG: 0.85),
+
+        // --- PDW / High-Velocity Small Bore ---
+        new("Caliber57x28", "5.7x28mm", new[] { "57x28" },
+            defaultBulletMassG: 2.0, defaultVelocityMps: 650.0, defaultCartridgeWeightKg: 0.006, defaultDiameterMm: 5.70,
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 660.0, maxPowderMassG: 0.58),
+        new("Caliber46x30", "4.6x30mm", new[] { "46x30" },
+            defaultBulletMassG: 2.0, defaultVelocityMps: 680.0, defaultCartridgeWeightKg: 0.007, defaultDiameterMm: 4.65,
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 600.0, maxPowderMassG: 0.55),
+
+        // --- Magnum Handgun / Lever-Action ---
+        new("Caliber127x33", ".50 AE", new[] { "127x33" },
+            defaultBulletMassG: 19.4, defaultVelocityMps: 440.0, defaultCartridgeWeightKg: 0.032, defaultDiameterMm: 12.70,
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 2150.0, maxPowderMassG: 2.40,
+            energyCapMinMassG: 22.0),
+        new("Caliber11x33R", ".44 Mag", new[] { "11x33" },
+            defaultBulletMassG: 15.55, defaultVelocityMps: 430.0, defaultCartridgeWeightKg: 0.024, defaultDiameterMm: 10.90,
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 2400.0, maxPowderMassG: 1.75,
+            minPlausibleDiameterMm: 10.50),
+        new("Caliber9x33R", ".357 Mag", new[] { "9x33" },
+            defaultBulletMassG: 10.2, defaultVelocityMps: 420.0, defaultCartridgeWeightKg: 0.017, defaultDiameterMm: 9.07,
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 1350.0, maxPowderMassG: 1.15),
+
+        // --- Service Pistol & SMG Calibers ---
+        new("Caliber1143x23ACP", ".45 ACP", new[] { "1143x23", "1143" },
+            defaultBulletMassG: 14.9, defaultVelocityMps: 270.0, defaultCartridgeWeightKg: 0.021, defaultDiameterMm: 11.43,
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 900.0, maxPowderMassG: 0.70,
+            minPlausibleDiameterMm: 10.00),
+        new("Caliber9x21", "9x21mm", new[] { "9x21" },
+            defaultBulletMassG: 6.7, defaultVelocityMps: 410.0, defaultCartridgeWeightKg: 0.013, defaultDiameterMm: 9.02,
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 800.0, maxPowderMassG: 0.65),
+        new("Caliber762x25TT", "7.62x25 TT", new[] { "762x25" },
+            defaultBulletMassG: 5.5, defaultVelocityMps: 430.0, defaultCartridgeWeightKg: 0.011, defaultDiameterMm: 7.85,
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 0.0, maxPowderMassG: 0.65),
+        new("Caliber9x19PARA", "9x19mm", new[] { "9x19" },
+            defaultBulletMassG: 7.5, defaultVelocityMps: 380.0, defaultCartridgeWeightKg: 0.011, defaultDiameterMm: 9.02,
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 750.0, maxPowderMassG: 0.55),
+        new("Caliber9x18PM", "9x18 PM", new[] { "9x18" },
+            defaultBulletMassG: 6.1, defaultVelocityMps: 315.0, defaultCartridgeWeightKg: 0.010, defaultDiameterMm: 9.27,
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 520.0, maxPowderMassG: 0.40),
+    };
+
+    public static bool TryGetSpec(string? caliber, out CaliberSpec spec)
+    {
+        if (!string.IsNullOrEmpty(caliber))
+        {
+            for (int i = 0; i < Calibers.Length; i++)
+            {
+                ref readonly CaliberSpec c = ref Calibers[i];
+                if (string.Equals(caliber, c.CanonicalKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    spec = c;
+                    return true;
+                }
+                for (int t = 0; t < c.MatchTokens.Length; t++)
+                {
+                    if (caliber!.IndexOf(c.MatchTokens[t], StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        spec = c;
+                        return true;
+                    }
+                }
+            }
+        }
+        spec = DefaultFallback;
+        return false;
+    }
+
+    public static AmmoPhysicsInput CreateFallbackAmmo(string? caliber)
+    {
+        bool matched = TryGetSpec(caliber, out CaliberSpec spec);
+        return new AmmoPhysicsInput
+        {
+            Name = matched ? $"{spec.DisplayName} Default" : "5.56 Default",
+            Caliber = !string.IsNullOrEmpty(caliber) ? caliber! : spec.CanonicalKey,
+            BulletMassGrams = spec.DefaultBulletMassG,
+            ProjectileCount = 1,
+            InitialSpeedMps = spec.DefaultVelocityMps,
+            CartridgeWeightKg = spec.DefaultCartridgeWeightKg,
+            BulletDiameterMm = spec.DefaultDiameterMm,
+        };
+    }
+}
+
+/// <summary>
+/// Condition-gated, self-verifying sanitizer for EFT / modded ammo data.
+/// Every rule checks explicit physical contradictions (copy-pasted wrong-caliber diameter,
+/// impossible case kinetic energy, 0g/typo shotgun pellets, shell-mass-in-bullet-field, etc.),
+/// so rules auto-disable cleanly if BSG or a mod author fixes the upstream template in SPT 5.
+/// </summary>
+public static class AmmoDataSanitizer
+{
+    public static SanitizedAmmoResult Evaluate(AmmoPhysicsInput ammo, bool strictSandboxParity = false)
+    {
+        if (ammo == null)
+            return new SanitizedAmmoResult(0.004, 0.0014, 4.0, 0.0, false, string.Empty);
+
+        bool hasCalSpec = BallisticCatalog.TryGetSpec(ammo.Caliber, out CaliberSpec spec);
+        bool isShotgun = ammo.IsShotgunCaliber() || (hasCalSpec && spec.IsSmoothbore);
+        double v = SafeMath.FiniteClamp(ammo.InitialSpeedMps, 40.0, 1800.0, 400.0);
+        int count = Math.Max(1, Math.Min(64, ammo.ProjectileCount));
+        double bm = SafeMath.FiniteClamp(ammo.BulletMassGrams, 0.0, 300.0, 0.0);
+        double shellG = SafeMath.FiniteClamp(ammo.CartridgeWeightKg, 0.0, 0.500, 0.012) * 1000.0;
+        double dia = SafeMath.FiniteClamp(ammo.BulletDiameterMm, 0.0, 40.0, 0.0);
+        string name = ammo.Name ?? string.Empty;
+
+        // Explicit override bypass (used by unit tests / sandbox presets)
+        if (ammo.OverrideEjectaGrams.HasValue && SafeMath.IsFinite(ammo.OverrideEjectaGrams.Value) && ammo.OverrideEjectaGrams.Value > 0.0)
+        {
+            double wadOvr = SafeMath.FiniteClamp(ammo.WadMassGrams, 0.0, 10.0, 0.0);
+            double ejKgOvr = SafeMath.Clamp((ammo.OverrideEjectaGrams.Value + wadOvr) * 1e-3, 0.0005, 0.200);
+            double mpOvr = ComputePowderKg(ejKgOvr, v, isShotgun, hasCalSpec, in spec, strictSandboxParity, out _);
+            return new SanitizedAmmoResult(ejKgOvr, mpOvr, ammo.OverrideEjectaGrams.Value, wadOvr, false, string.Empty);
+        }
+
+        double rawG = bm * count;
+        string ruleTag = string.Empty;
+        double wadG = 0.0;
+
+        if (isShotgun)
+        {
+            wadG = ammo.WadMassGrams > 0.0 && SafeMath.IsFinite(ammo.WadMassGrams)
+                ? SafeMath.Clamp(ammo.WadMassGrams, 0.0, 10.0)
+                : 2.5;
+
+            if (strictSandboxParity)
+            {
+                if (rawG < 8.0 && shellG > 20.0)
+                {
+                    rawG = shellG * 0.65;
+                    ruleTag = "sg-parity-typo";
+                }
+            }
+            else
+            {
+                bool looksRubberBaton = bm <= 0.01
+                    && v <= 300.0
+                    && (ContainsIgnoreCase(name, "volna")
+                        || ContainsIgnoreCase(name, "wave_r")
+                        || ContainsIgnoreCase(name, "wave-r")
+                        || ContainsIgnoreCase(name, "rubber")
+                        || ContainsIgnoreCase(name, "волна")
+                        || ContainsIgnoreCase(name, "резин"));
+
+                bool looks20gClonedFlechette = count > 1
+                    && hasCalSpec && spec.CanonicalKey == "Caliber20g"
+                    && rawG > 22.0
+                    && (ContainsIgnoreCase(name, "flechette") || ContainsIgnoreCase(name, "флешет"));
+
+                // Threshold 0.55 catches 12g 8.5mm Magnum (27.04g / 59g = 0.458) which was capped at 8 pellets by BSG
+                bool multiPelletUndersized = count > 1 && shellG > 15.0 && rawG < 0.55 * shellG;
+
+                if (looksRubberBaton)
+                {
+                    rawG = 18.0;
+                    ruleTag = "sg-rubber-baton";
+                }
+                else if (looks20gClonedFlechette)
+                {
+                    rawG = SafeMath.Clamp(shellG * 0.50, 14.0, 20.0);
+                    ruleTag = "sg-20g-flechette-clone";
+                }
+                else if (rawG < 8.0 || multiPelletUndersized)
+                {
+                    bool wasTypo = rawG < 8.0;
+                    rawG = shellG > 15.0 ? SafeMath.Clamp(shellG * 0.62, 12.0, 62.0) : 28.0;
+                    ruleTag = wasTypo ? "sg-pellet-typo" : "sg-pellet-cap";
+                }
+                else if (shellG > 15.0 && rawG > 0.85 * shellG)
+                {
+                    // Guard shells where BSG put full shell mass into BulletMassGram (e.g. 23x75 Barrikada 80g -> ~52g steel slug).
+                    rawG = SafeMath.Clamp(shellG * 0.65, 18.0, 60.0);
+                    ruleTag = "sg-shell-in-bullet";
+                }
+            }
+
+            double ejectaKg = SafeMath.Clamp((rawG + wadG) * 1e-3, 0.005, 0.160);
+            double powderKg = ComputePowderKg(ejectaKg, v, isShotgun: true, hasCalSpec, in spec, strictSandboxParity, out bool powClamped);
+            if (powClamped)
+                ruleTag = AppendTag(ruleTag, "pow-cap");
+            return new SanitizedAmmoResult(ejectaKg, powderKg, rawG, wadG, !string.IsNullOrEmpty(ruleTag), ruleTag);
+        }
+
+        // --- Non-shotgun cartridges ---
+        if (!strictSandboxParity)
+        {
+            // Rule 1: Ultra-low-velocity plastic/toy projectiles (e.g. 6mm Airsoft BB: 0.02g @ 70 m/s, Weight=20g)
+            // Must NOT trigger the missing-mass cartridge-weight fallback!
+            bool isToyBb = v < 120.0 && rawG > 0.0 && rawG < 0.5
+                && (ContainsIgnoreCase(name, "bb") || ContainsIgnoreCase(name, "airsoft") || v < 90.0);
+
+            if (isToyBb)
+            {
+                rawG = SafeMath.Clamp(Math.Max(0.20, rawG), 0.12, 0.50);
+                ruleTag = "toy-bb";
+            }
+            else if (rawG < 0.05)
+            {
+                // Missing BulletMassGram fallback for broken custom ammo
+                rawG = shellG > 2.0 ? SafeMath.Clamp(shellG * 0.38, 1.5, 50.0) : (hasCalSpec ? spec.DefaultBulletMassG : 5.0);
+                ruleTag = "missing-mass";
+            }
+            else if (hasCalSpec)
+            {
+                // Rule 2: Hard projectile ceiling (e.g. 25x59mm 250g full cartridge mass -> 135g real HEDP projectile)
+                if (spec.MaxProjectileMassG > 0.0 && rawG > spec.MaxProjectileMassG)
+                {
+                    rawG = spec.MaxProjectileMassG;
+                    ruleTag = AppendTag(ruleTag, "proj-mass-cap");
+                }
+
+                // Rule 3: Wrong-caliber diameter copy-paste under-mass guard
+                // Catches BSG .45 Match/RIP cloned from 9x19 (Dia=9.00mm, BM=7.46g) & WTT .44 Mag cloned from .357 (Dia=10.09mm, BM=10.2g)
+                if (spec.MinPlausibleDiameterMm > 0.0
+                    && dia > 1.0 && dia < spec.MinPlausibleDiameterMm
+                    && rawG < spec.DefaultBulletMassG * 0.72)
+                {
+                    // Estimate from cartridge weight when plausible, bounded near caliber default
+                    double estG = shellG > spec.DefaultBulletMassG
+                        ? SafeMath.Clamp(shellG * 0.65, spec.DefaultBulletMassG * 0.72, spec.DefaultBulletMassG)
+                        : spec.DefaultBulletMassG;
+                    rawG = estG;
+                    ruleTag = AppendTag(ruleTag, "cal-clone-under");
+                }
+
+                // Rule 4: Physical case-energy upper mass conservation guard: m_eff = min(m, 2 * E_max / v^2)
+                // Automatically fixes BSG copy-paste heavy masses (.300 BLK Whisper/CBJ/V-Max, 5.7x28 SS198LF/SS190/L191/SS197SR,
+                // 7.62x39 MAI AP, 5.56 Warmageddon/MK 255, .366 AP-M, .50 AE Hawk/Copper) without hardcoding any template IDs!
+                if (spec.MaxCaseEnergyJ > 0.0 && (spec.EnergyCapMinMassG <= 0.0 || rawG >= spec.EnergyCapMinMassG))
+                {
+                    double rawEnergyJ = 0.5 * (rawG * 1e-3) * v * v;
+                    if (rawEnergyJ > spec.MaxCaseEnergyJ)
+                    {
+                        double cappedG = (2.0 * spec.MaxCaseEnergyJ / (v * v)) * 1000.0;
+                        if (cappedG < rawG)
+                        {
+                            rawG = SafeMath.Clamp(cappedG, 1.0, rawG);
+                            ruleTag = AppendTag(ruleTag, "case-E-cap");
+                        }
+                    }
+                }
+            }
+        }
+        else if (rawG < 0.05)
+        {
+            rawG = shellG > 2.0 ? SafeMath.Clamp(shellG * 0.38, 1.5, 50.0) : 5.0;
+            ruleTag = "missing-mass";
+        }
+
+        double ejKg = SafeMath.Clamp(rawG * 1e-3, 0.00015, 0.200);
+        double powKg = ComputePowderKg(ejKg, v, isShotgun: false, hasCalSpec, in spec, strictSandboxParity, out bool powderCapped);
+        if (powderCapped)
+            ruleTag = AppendTag(ruleTag, "pow-cap");
+
+        return new SanitizedAmmoResult(ejKg, powKg, rawG, 0.0, !string.IsNullOrEmpty(ruleTag), ruleTag);
+    }
+
+    private static double ComputePowderKg(
+        double ejectaKg,
+        double baseVelocityMps,
+        bool isShotgun,
+        bool hasCalSpec,
+        in CaliberSpec spec,
+        bool strictSandboxParity,
+        out bool wasCapped)
+    {
+        wasCapped = false;
+        double eB = 0.5 * ejectaKg * baseVelocityMps * baseVelocityMps;
+
+        if (strictSandboxParity)
+        {
+            double jPerGParity = baseVelocityMps > 650.0 ? 1180.0 : (baseVelocityMps > 420.0 ? 1280.0 : 1320.0);
+            return SafeMath.Clamp((eB / jPerGParity) * 1e-3, 0.00005, 0.050);
+        }
+
+        double jPerG;
+        if (isShotgun)
+        {
+            jPerG = 1220.0;
+        }
+        else if (hasCalSpec && spec.IsPistolCaliber)
+        {
+            // Pistol / PDW cartridges: smooth efficiency ramp ~1040..1150 J/g (fixes 5.7 & 9mm powder slightly low)
+            double t = SafeMath.Clamp((baseVelocityMps - 260.0) / 480.0, 0.0, 1.0);
+            jPerG = 1150.0 - 110.0 * t;
+        }
+        else
+        {
+            // Rifle cartridges: subsonic rifle loads lose pressure efficiency (~920 J/g);
+            // standard supersonic rifles sit near ~1120 J/g (~30% ballistic efficiency).
+            double t = SafeMath.Clamp((baseVelocityMps - 300.0) / 550.0, 0.0, 1.0);
+            jPerG = 920.0 + 200.0 * t;
+        }
+
+        double powG = eB / jPerG;
+
+        // Low-velocity subsonic rifle cartridges (5.45 US, 7.62 US, 9x39, 12.7x55 PS12) still need
+        // minimum charge-to-bullet mass (~4.8-5.5%) to clear the barrel without squibbing.
+        if (!isShotgun && baseVelocityMps >= 180.0 && baseVelocityMps < 400.0)
+        {
+            double minRatio = (hasCalSpec && spec.IsPistolCaliber) ? 0.042 : 0.050;
+            double minPowG = ejectaKg * 1000.0 * minRatio;
+            if (powG < minPowG)
+                powG = minPowG;
+        }
+
+        if (hasCalSpec && spec.MaxPowderMassG > 0.0 && powG > spec.MaxPowderMassG)
+        {
+            powG = spec.MaxPowderMassG;
+            wasCapped = true;
+        }
+
+        return SafeMath.Clamp(powG * 1e-3, 0.00002, 0.050);
+    }
+
+    private static bool ContainsIgnoreCase(string haystack, string needle)
+    {
+        return !string.IsNullOrEmpty(haystack)
+            && haystack.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private static string AppendTag(string existing, string next)
+    {
+        return string.IsNullOrEmpty(existing) ? next : $"{existing}+{next}";
+    }
+}
