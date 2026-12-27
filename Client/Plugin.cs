@@ -43,7 +43,7 @@ public class Plugin : BaseUnityPlugin
         WeaponCustomizerBridge.Reprobe();
         CheckCoexistingMods();
 
-        Log.LogInfo($"Physically Accurate Recoil {ModInfo.Version} loaded (Preset={RecoilSettings.AssistMode.Value}, WeaponCustomizer={(WeaponCustomizerBridge.IsAvailable ? "detected" : "not found")})");
+        Log.LogInfo($"Physically Accurate Recoil {ModInfo.DisplayVersion} loaded (Preset={RecoilSettings.AssistMode.Value}, WeaponCustomizer={(WeaponCustomizerBridge.IsAvailable ? "detected" : "not found")})");
     }
 
     private void Update()

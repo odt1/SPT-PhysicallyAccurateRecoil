@@ -110,7 +110,7 @@ Works automatically with modded weapons and calibers (including `WTT-Armory`, `W
 - [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md): Plain-language technical breakdown of every system, physics calculation, Harmony hook, and design choice.
 - [docs/BALLISTICS_AND_DATA_NOTES.md](docs/BALLISTICS_AND_DATA_NOTES.md): Full catalog of condition-gated database guards, intentional game-sync disparities, and SPT 5 porting/audit instructions.
 
-To build from source, you need the **.NET 10 SDK** and an **SPT 4.1.7+** install:
+To build from source, you need the **.NET 10 SDK** and an **SPT 4.1.7+** install. Everything else the build needs is included in this repository (pass `-p:SptPath="D:\Games\SPT"`, set `SPT_PATH`, or copy `Spt.User.props.example` to `Spt.User.props` if your install is not in `C:\Games\SPT`):
 
 ```powershell
 # Run the full 1,195-assertion physics, classifier, and live Harmony verification suite
@@ -121,8 +121,11 @@ dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj -- --audit-db "
 
 # Build and deploy client plugin (add -p:SptDeploy=false if the game is running)
 dotnet build Client\PhysicallyAccurateRecoil.Client.csproj
+
+# Build Release, run tests, and package dist/ODT-PhysicallyAccurateRecoil-<ver>.zip
+pwsh tools\package.ps1
 ```
 
 ## License
 
-MIT
+MIT (see [LICENSE](LICENSE)).
