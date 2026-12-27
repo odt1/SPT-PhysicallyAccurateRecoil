@@ -51,11 +51,12 @@ internal static class EftWeaponSynthesizer
             return BuildFallbackAmmo(weaponCaliberFallback);
         }
 
-        string name = !string.IsNullOrEmpty(template.ShortName) ? template.ShortName : (template.Name ?? "Ammo");
+        string name = WeaponArchetypeDatabase.GetLocalizedName(template);
         string cal = !string.IsNullOrEmpty(template.Caliber) ? template.Caliber : (weaponCaliberFallback ?? "Caliber556x45NATO");
 
         return new AmmoPhysicsInput
         {
+            TemplateId = template._id.ToString(),
             Name = name,
             Caliber = cal,
             BulletMassGrams = SafeMath.FiniteClamp(template.BulletMassGram, 0.0, 200.0, 0.0),
@@ -186,7 +187,7 @@ internal static class EftWeaponSynthesizer
             {
                 muzzleModCount++;
                 totalMuzzleTreeWeight += SafeMath.FiniteClamp(mm.Template?.Weight ?? 0.05, 0.0, 2.0, 0.05);
-                int depth = ComputeParentDepth(mm);
+                int depth = ComputeParentDepth(mm, weapon);
                 // Prefer Silencer at same or greater depth; otherwise deepest child in muzzle chain
                 bool isSilencer = mm is Silencer;
                 bool bestIsSilencer = outermostMuzzle is Silencer;
@@ -260,7 +261,7 @@ internal static class EftWeaponSynthesizer
 
         foreach (Mod m in allMods)
         {
-            bool inStockChain = m is Stock || IsUnderParentType<Stock>(m);
+            bool inStockChain = m is Stock || IsUnderParentType<Stock>(m, weapon);
             if (!inStockChain)
                 continue;
 
@@ -380,75 +381,89 @@ internal static class EftWeaponSynthesizer
         }
         mods.HandguardReachM = fallbackReachM;
 
-        // 5. Live 3D Geometry + com.tyfon.weaponcustomizer Grip & Stock Bone Integration!
+        // 5. Live Rigid-Body 3D Geometry + com.tyfon.weaponcustomizer Grip & Stock Bone Integration!
+        // Measure strictly in HandsContainer.Weapon local space (rigid gun mesh), NOT WeaponRootAnim,
+        // so draw/holster animations and RibcageScale FOV adjustments never corrupt lengths!
         string geoSource = "Template";
         bool usedWcStock = false;
         bool usedWcGrip = false;
 
         try
         {
-            Transform? weaponRoot = pwa?.HandsContainer?.WeaponRootAnim;
+            Transform? weaponTf = pwa?.HandsContainer?.Weapon;
             Transform? fireport = pwa?.HandsContainer?.Fireport;
             ContainerCollectionView? ccv = firearmController?.CCV;
 
-            if (weaponRoot != null && fireport != null)
+            if (weaponTf != null && fireport != null && fireport.IsChildOf(weaponTf))
             {
-                Vector3 pivotWorld = weaponRoot.TransformPoint(pwa!.HandsContainer.RecoilPivot);
-                Vector3 toMuzzle = fireport.position - pivotWorld;
-                double measuredMuzzleDist = toMuzzle.magnitude;
+                // Derive rigid forward & up axes inside weaponTf local space from Fireport
+                Vector3 fwdLocal = weaponTf.InverseTransformDirection(-fireport.up);
+                if (fwdLocal.sqrMagnitude < 1e-4f) fwdLocal = new Vector3(0f, -1f, 0f);
+                else fwdLocal.Normalize();
 
-                if (measuredMuzzleDist >= 0.12 && measuredMuzzleDist <= 1.55)
+                Vector3 upLocal = weaponTf.InverseTransformDirection(fireport.forward);
+                if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
+                else upLocal.Normalize();
+
+                Vector3 fireportLocal = weaponTf.InverseTransformPoint(fireport.position);
+                double muzzleAheadOfRoot = Vector3.Dot(fireportLocal, fwdLocal);
+
+                bool unstockedPistol = arch.IsPistol && !hasEffectiveStock;
+                double pivotBehindRoot = unstockedPistol
+                    ? 0.08
+                    : (hasEffectiveStock
+                        ? SafeMath.Clamp(Math.Abs(pwa!.HandsContainer.RecoilPivot.y), 0.16, 0.34)
+                        : 0.10);
+
+                double measuredMuzzleDist = muzzleAheadOfRoot + pivotBehindRoot;
+                double minValidMuzzle = unstockedPistol ? 0.14 : 0.28;
+                double maxValidMuzzle = unstockedPistol ? 0.55 : 1.55;
+
+                if (muzzleAheadOfRoot > 0.05 && measuredMuzzleDist >= minValidMuzzle && measuredMuzzleDist <= maxValidMuzzle)
                 {
                     mods.MeasuredMuzzleDistM = measuredMuzzleDist;
-                    geoSource = "3D-Fireport";
-
-                    Vector3 forwardAxis = toMuzzle.normalized;
-                    // Derive true world "up" axis of the weapon perpendicular to barrel forwardAxis
-                    Vector3 rawUp = pwa.HandsContainer.CameraTransform != null
-                        ? pwa.HandsContainer.CameraTransform.up
-                        : Vector3.up;
-                    Vector3 upAxis = Vector3.ProjectOnPlane(rawUp, forwardAxis);
-                    if (upAxis.sqrMagnitude < 1e-4f)
-                        upAxis = Vector3.up;
-                    else
-                        upAxis.Normalize();
+                    geoSource = "3D-Weapon";
 
                     if (ccv != null)
                     {
-                        // A. Live Foregrip 3D reach (automatically includes WeaponCustomizer rail slide!)
-                        if (foregripMod != null && TryFindModBone(ccv, foregripMod, out Transform? gripBone) && gripBone != null)
+                        // A. Live Foregrip 3D reach in rigid weaponTf space (includes WeaponCustomizer rail slide!)
+                        if (foregripMod != null && TryFindModBone(ccv, foregripMod, out Transform? gripBone)
+                            && gripBone != null && gripBone.IsChildOf(weaponTf))
                         {
-                            // Measure axial distance from receiver (WeaponRootAnim) to foregrip bone along barrel axis
-                            Vector3 fromRoot = gripBone.position - weaponRoot.position;
-                            double axialGripM = Vector3.Dot(fromRoot, forwardAxis);
-                            // Add typical pistol-grip-to-receiver offset (~0.10 m) for realistic shoulder-to-support lever
-                            double liveReachM = SafeMath.Clamp(axialGripM + 0.14, 0.14, Math.Min(0.52, measuredMuzzleDist - 0.05));
-                            mods.HandguardReachM = liveReachM;
-                            usedWcGrip = WeaponCustomizerBridge.TryGetWorldDelta(gripBone, out _);
-                            mods.HasCustomForegripReach = usedWcGrip;
-                            if (usedWcGrip)
-                                geoSource += "+WC-Grip";
+                            Vector3 gripLocal = weaponTf.InverseTransformPoint(gripBone.position);
+                            double axialGripM = Vector3.Dot(gripLocal, fwdLocal);
+                            if (axialGripM > -0.05 && axialGripM < muzzleAheadOfRoot + 0.05)
+                            {
+                                double maxReach = Math.Max(0.20, Math.Min(0.48, measuredMuzzleDist - 0.08));
+                                double liveReachM = SafeMath.Clamp(axialGripM + 0.14, 0.14, maxReach);
+                                mods.HandguardReachM = liveReachM;
+                                usedWcGrip = WeaponCustomizerBridge.TryGetWorldDelta(gripBone, out _);
+                                mods.HasCustomForegripReach = usedWcGrip;
+                                if (usedWcGrip)
+                                    geoSource += "+WC-Grip";
+                            }
                         }
 
-                        // B. WeaponCustomizer Stock bone delta (exact Position - OriginalPosition projected onto forward/up axes!)
+                        // B. WeaponCustomizer Stock bone delta projected into rigid weaponTf space
                         if (hasEffectiveStock && stockSubtreeMods.Count > 0)
                         {
-                            Vector3 totalStockWorldDelta = Vector3.zero;
+                            Vector3 totalStockLocalDelta = Vector3.zero;
                             for (int i = 0; i < stockSubtreeMods.Count; i++)
                             {
                                 if (TryFindModBone(ccv, stockSubtreeMods[i], out Transform? stockBone)
-                                    && WeaponCustomizerBridge.TryGetWorldDelta(stockBone, out Vector3 delta))
+                                    && stockBone != null && stockBone.IsChildOf(weaponTf)
+                                    && WeaponCustomizerBridge.TryGetWorldDelta(stockBone, out Vector3 worldDelta))
                                 {
-                                    totalStockWorldDelta += delta;
+                                    totalStockLocalDelta += weaponTf.InverseTransformVector(worldDelta);
                                     usedWcStock = true;
                                 }
                             }
 
                             if (usedWcStock)
                             {
-                                // Rearward extension = -Dot(delta, forwardAxis) > 0; upward comb raise = +Dot(delta, upAxis) > 0
-                                mods.StockAxialDeltaM = SafeMath.Clamp(-Vector3.Dot(totalStockWorldDelta, forwardAxis), -0.08, 0.10);
-                                mods.StockVerticalDeltaM = SafeMath.Clamp(Vector3.Dot(totalStockWorldDelta, upAxis), -0.018, 0.015);
+                                // Rearward extension = -Dot(delta, fwdLocal) > 0; upward comb raise = +Dot(delta, upLocal) > 0
+                                mods.StockAxialDeltaM = SafeMath.Clamp(-Vector3.Dot(totalStockLocalDelta, fwdLocal), -0.08, 0.10);
+                                mods.StockVerticalDeltaM = SafeMath.Clamp(Vector3.Dot(totalStockLocalDelta, upLocal), -0.018, 0.015);
                                 geoSource += "+WC-Stock";
                             }
                         }
@@ -458,7 +473,6 @@ internal static class EftWeaponSynthesizer
         }
         catch
         {
-            // Safety > correctness: fall back cleanly to template-based geometry if any transform is uninitialized
             geoSource = "Template(Fallback)";
         }
 
@@ -493,27 +507,39 @@ internal static class EftWeaponSynthesizer
         return mmt.DurabilityBurnModificator > 0.5f && mmt.DurabilityBurnModificator <= 1.32f;
     }
 
-    private static int ComputeParentDepth(Item item)
+    private static int ComputeParentDepth(Item item, Weapon rootWeapon)
     {
         int depth = 0;
         Item? cur = item;
-        while (depth < 16 && cur?.Parent?.Container?.ParentItem != null)
+        while (depth < 16 && cur != null && !ReferenceEquals(cur, rootWeapon))
         {
-            cur = cur.Parent.Container.ParentItem;
+            ItemAddress? addr = cur.CurrentAddress;
+            if (addr == null)
+                break;
+            Item? parent = addr.Container?.ParentItem;
+            if (parent == null)
+                break;
+            cur = parent;
             depth++;
         }
         return depth;
     }
 
-    private static bool IsUnderParentType<T>(Item item) where T : Item
+    private static bool IsUnderParentType<T>(Item item, Weapon rootWeapon) where T : Item
     {
         int guard = 0;
-        Item? cur = item?.Parent?.Container?.ParentItem;
-        while (guard < 12 && cur != null)
+        Item? cur = item;
+        while (guard < 12 && cur != null && !ReferenceEquals(cur, rootWeapon))
         {
-            if (cur is T)
+            ItemAddress? addr = cur.CurrentAddress;
+            if (addr == null)
+                break;
+            Item? parent = addr.Container?.ParentItem;
+            if (parent == null)
+                break;
+            if (parent is T)
                 return true;
-            cur = cur.Parent?.Container?.ParentItem;
+            cur = parent;
             guard++;
         }
         return false;
@@ -540,7 +566,7 @@ internal static class EftWeaponSynthesizer
         bone = null;
         try
         {
-            if (mod.Parent?.Container is Slot parentSlot)
+            if (mod.CurrentAddress?.Container is Slot parentSlot)
             {
                 ContainerCollectionView.SlotView? sv = ccv.GetViewForSlot(parentSlot);
                 if (sv != null && sv.Bone != null)

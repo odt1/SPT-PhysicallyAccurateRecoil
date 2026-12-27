@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using EFT;
 using EFT.InventoryLogic;
 using PhysicallyAccurateRecoil.Core;
 
@@ -273,7 +274,7 @@ internal static class WeaponArchetypeDatabase
         bool isPistol = wc.Equals("pistol", StringComparison.OrdinalIgnoreCase)
             || wc.Equals("revolver", StringComparison.OrdinalIgnoreCase);
         double rpm = SafeMath.FiniteClamp(template.bFirerate > 0 ? template.bFirerate : 600, 20, 2000, 600);
-        string name = !string.IsNullOrEmpty(template.ShortName) ? template.ShortName : (template.Name ?? "Weapon");
+        string name = GetLocalizedName(template);
 
         if (!string.IsNullOrEmpty(id) && ByTemplateId.TryGetValue(id, out ArchetypeEntry e))
         {
@@ -323,7 +324,7 @@ internal static class WeaponArchetypeDatabase
     {
         string wc = template?.weapClass ?? string.Empty;
         string cal = template?.ammoCaliber ?? string.Empty;
-        string name = template != null && !string.IsNullOrEmpty(template.ShortName) ? template.ShortName : "Modded Weapon";
+        string name = template != null ? GetLocalizedName(template) : "Modded Weapon";
         double rpm = template != null && template.bFirerate > 0 ? SafeMath.Clamp(template.bFirerate, 20, 2000) : 650.0;
         bool bolt = template != null && template.BoltAction;
 
@@ -379,5 +380,17 @@ internal static class WeaponArchetypeDatabase
             RefBarrelLengthIn = e.RefBarrelIn,
             IsFallbackArchetype = true,
         };
+    }
+
+    internal static string GetLocalizedName(ItemTemplate template)
+    {
+        try
+        {
+            string loc = template._id.LocalizedShortName();
+            if (!string.IsNullOrEmpty(loc) && !string.Equals(loc, template._id.ToString(), StringComparison.OrdinalIgnoreCase))
+                return loc;
+        }
+        catch { }
+        return !string.IsNullOrEmpty(template.ShortName) ? template.ShortName : (template.Name ?? "Item");
     }
 }

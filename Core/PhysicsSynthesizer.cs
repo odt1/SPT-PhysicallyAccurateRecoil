@@ -44,7 +44,8 @@ public static class PhysicsSynthesizer
             : Math.Max(0.08, baseBarrelWt * Math.Pow(sliderRatio, 0.85));
 
         double muzzleWt = SafeMath.FiniteClamp(mods.MuzzleWeightKg, 0.0, 2.5, 0.05);
-        bool hasStock = !spec.IsPistol && mods.StockType != StockType.FoldedOrNone;
+        bool hasStock = mods.StockType != StockType.FoldedOrNone;
+        bool unstockedPistol = spec.IsPistol && !hasStock;
         double stockWt = hasStock ? SafeMath.FiniteClamp(mods.StockWeightKg, 0.0, 4.0, 0.50) : 0.0;
         double ammoMassKg = SafeMath.FiniteClamp(mods.AmmoMassKg, 0.0, 5.0, 0.0);
 
@@ -94,7 +95,7 @@ public static class PhysicsSynthesizer
             ? SafeMath.FiniteClamp(mods.StockVerticalDeltaM, -0.018, 0.015, 0.0) * wcInfluence
             : 0.0;
 
-        double defaultMuzzleDistM = spec.IsPistol
+        double defaultMuzzleDistM = unstockedPistol
             ? (0.12 + barrelLenM)
             : (hasStock ? (0.34 + barrelLenM) : (0.14 + barrelLenM * 0.85));
 
@@ -106,7 +107,7 @@ public static class PhysicsSynthesizer
         double iPitch;
         double iYaw;
         double iRoll;
-        if (spec.IsPistol)
+        if (unstockedPistol)
         {
             double rCore = 0.07;
             double rBarrel = 0.12 + barrelLenM * 0.4;
@@ -199,7 +200,7 @@ public static class PhysicsSynthesizer
         double shoulderLateralM;
         double cheekShockFactor;
 
-        if (spec.IsPistol)
+        if (unstockedPistol)
         {
             stockCoupling = 0.0;
             boreOffsetM = baseInlineOffset;
@@ -215,6 +216,8 @@ public static class PhysicsSynthesizer
         }
         else
         {
+            // Stocked pistol / carbine conversion kit drops wrist bore offset to shoulder-pocket inline level
+            double effInlineOffset = spec.IsPistol ? Math.Min(baseInlineOffset, 0.021) : baseInlineOffset;
             double stockQuality = Math.Min(1.30, 0.72 + stockMag * 1.8);
             stockCoupling = Math.Min(1.0, 0.78 * stockQuality);
             double dropAdd;
@@ -236,7 +239,7 @@ public static class PhysicsSynthesizer
             }
 
             // Raising the stock comb (+stockVerticalDeltaM) moves shoulder contact closer to bore line -> reduces boreOffsetM.
-            double baseBoreOffset = (baseInlineOffset + dropAdd) * (1.10 - 0.50 * stockMag);
+            double baseBoreOffset = (effInlineOffset + dropAdd) * (1.10 - 0.50 * stockMag);
             boreOffsetM = SafeMath.Clamp(baseBoreOffset - stockVerticalDeltaM, 0.005, 0.095);
             shoulderLateralM = mods.StockType == StockType.Inline ? 0.0045 : 0.0065;
         }
@@ -252,7 +255,7 @@ public static class PhysicsSynthesizer
         }
 
         double handLeverage;
-        if (spec.IsPistol)
+        if (unstockedPistol)
         {
             handLeverage = 0.78;
         }

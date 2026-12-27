@@ -348,6 +348,18 @@ internal static class Program
         Assert(sExp.BoreOffsetM >= 0.005 && sExp.EffectiveHandguardReachM <= 0.52, "Exploit bone drags must stay clamped");
         Console.WriteLine($"[PASS] WeaponCustomizer deltas & clamps: h={sBase.BoreOffsetM*1000:F1}mm->{sHigh.BoreOffsetM*1000:F1}mm, clamped h={sExp.BoreOffsetM*1000:F1}mm, reach={sExp.EffectiveHandguardReachM*100:F1}cm");
 
+        // 10b. Stocked pistol / carbine conversion kit gets real shoulder coupling & carbine lever arm
+        var glockSpec = new WeaponArchetype { Name = "Glock 17", Action = ActionType.PistolTiltBarrel, Rpm = 450, IsPistol = true, BoreOffsetInlineM = 0.036, BcgMassKg = 0.33 };
+        var glockAmmo = new AmmoPhysicsInput { Caliber = "Caliber9x19PARA", BulletMassGrams = 6.1, InitialSpeedMps = 390.0, CartridgeWeightKg = 0.011, BulletDiameterMm = 9.02 };
+        var glockBare = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 1.0, StockType = StockType.FoldedOrNone, BarrelLengthIn = 4.5 };
+        var glockCarbine = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.65, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.65, BarrelLengthIn = 6.5 };
+        var sGlockBare = PhysicsSynthesizer.Synthesize(glockSpec, glockAmmo, glockBare);
+        var sGlockStocked = PhysicsSynthesizer.Synthesize(glockSpec, glockAmmo, glockCarbine);
+        AssertNear(sGlockBare.StockCoupling, 0.0, 1e-12, "Unstocked pistol coupling");
+        Assert(sGlockStocked.StockCoupling > 0.70 && sGlockStocked.BoreOffsetM < 0.025 && sGlockStocked.PitchInertia > sGlockBare.PitchInertia * 5.0,
+            $"Stocked pistol carbine should couple properly: coup={sGlockStocked.StockCoupling:F2}, h={sGlockStocked.BoreOffsetM*1000:F1}mm, I={sGlockStocked.PitchInertia:F3}");
+        Console.WriteLine($"[PASS] Stocked pistol-carbine: bare coup=0% h={sGlockBare.BoreOffsetM*1000:F1}mm -> stocked coup={sGlockStocked.StockCoupling*100:F0}% h={sGlockStocked.BoreOffsetM*1000:F1}mm I={sGlockStocked.PitchInertia:F3}");
+
         // 11. Safety > Correctness: NaN / Infinity / Zero / Extreme modded items fuzz test
         var toxicSpec = new WeaponArchetype { Rpm = double.NaN, BoreOffsetInlineM = double.PositiveInfinity, BcgMassKg = -5.0, RiflingTwistM = double.NaN };
         var toxicAmmo = new AmmoPhysicsInput { Caliber = "", BulletMassGrams = double.NaN, ProjectileCount = -3, InitialSpeedMps = double.NegativeInfinity, CartridgeWeightKg = double.NaN };

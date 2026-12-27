@@ -54,8 +54,13 @@ public class Plugin : BaseUnityPlugin
         foreach (string guid in Chainloader.PluginInfos.Keys)
         {
             string lower = guid.ToLowerInvariant();
-            if (lower != ModInfo.Guid.ToLowerInvariant()
-                && (lower.Contains("recoil") || lower.Contains("realism")))
+            if (lower == ModInfo.Guid.ToLowerInvariant()
+                || lower.Contains("common-lib")
+                || lower.EndsWith("-lib")
+                || lower.EndsWith(".api"))
+                continue;
+
+            if (lower.Contains("recoil") || lower.Contains("realism"))
             {
                 Log.LogWarning($"Detected another recoil-modifying plugin ('{guid}'). Disable it or turn off its recoil module to avoid double recoil or hook conflicts.");
             }

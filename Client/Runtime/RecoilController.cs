@@ -64,7 +64,7 @@ internal static class RecoilController
     private static string _bypassReason = "No weapon";
     private static bool _savedWeaponRecoilEnable = true;
     private static bool _weaponRecoilSuppressed;
-    private static bool _pendingDeferredResynth;
+    private static int _deferredResynthRetries;
 
     // Shot handoff from FirearmController.Shot / InitiateShot -> NewRecoilShotEffect.AddRecoilForce
     private static AmmoTemplate? _pendingShotAmmo;
@@ -119,7 +119,7 @@ internal static class RecoilController
         _activeWeapon = null;
         _bypassActive = true;
         _bypassReason = reason;
-        _pendingDeferredResynth = false;
+        _deferredResynthRetries = 0;
         _hasPendingShot = false;
         _pendingShotAmmo = null;
         _pendingShotBypass = false;
@@ -131,24 +131,37 @@ internal static class RecoilController
     }
 
     /// <summary>
-    /// Called once per Unity Update frame from Plugin.Update to handle deferred 3D geometry
-    /// re-sampling (ensures Fireport and WeaponCustomizer bones are fully settled after equip).
+    /// Called once per Unity Update frame from Plugin.Update to wait until HandsContainer.Fireport
+    /// is attached to the new HandsContainer.Weapon prefab (plus WeaponCustomizer bones), then
+    /// sample rigid weapon-local 3D geometry cleanly once.
     /// </summary>
     public static void OnUnityUpdate()
     {
-        if (!_pendingDeferredResynth)
+        if (_deferredResynthRetries <= 0)
             return;
-        _pendingDeferredResynth = false;
 
         try
         {
-            if (_localPlayer != null && _activeWeapon != null && !_bypassActive)
+            if (_localPlayer == null || _activeWeapon == null || _bypassActive)
             {
+                _deferredResynthRetries = 0;
+                return;
+            }
+
+            Transform? weaponTf = _localPwa?.HandsContainer?.Weapon;
+            Transform? fireport = _localPwa?.HandsContainer?.Fireport;
+            bool rigidReady = weaponTf != null && fireport != null && fireport.IsChildOf(weaponTf);
+            _deferredResynthRetries--;
+
+            if (rigidReady)
+            {
+                _deferredResynthRetries = 0;
                 ResynthesizeActiveWeapon(resetSimState: false);
             }
         }
         catch (Exception ex)
         {
+            _deferredResynthRetries = 0;
             HandleSafeError("OnUnityUpdate.Resynth", ex);
         }
     }
@@ -207,8 +220,8 @@ internal static class RecoilController
             _consecutiveErrors = 0;
 
             ResynthesizeActiveWeapon(resetSimState: true);
-            // Re-sample 3D Fireport & WeaponCustomizer bones on next Update frame once animations settle
-            _pendingDeferredResynth = true;
+            // Retry up to 15 frames until Fireport is parented under the new Weapon prefab
+            _deferredResynthRetries = 15;
         }
         catch (Exception ex)
         {
@@ -229,7 +242,7 @@ internal static class RecoilController
 
             // e.g. stock folded/unfolded, suppressor attached/detached, mag swapped mid-raid!
             ResynthesizeActiveWeapon(resetSimState: false);
-            _pendingDeferredResynth = true;
+            _deferredResynthRetries = 6;
         }
         catch (Exception ex)
         {
@@ -322,7 +335,7 @@ internal static class RecoilController
             if (_activeWeapon != null)
             {
                 AmmoPhysicsInput? updatedAmmo = null;
-                if (firedAmmo != null && !string.Equals(firedAmmo.ShortName, Simulator.Ammo.Name, StringComparison.Ordinal))
+                if (firedAmmo != null && !string.Equals(firedAmmo._id.ToString(), Simulator.Ammo.TemplateId, StringComparison.OrdinalIgnoreCase))
                 {
                     updatedAmmo = EftWeaponSynthesizer.SynthesizeAmmo(firedAmmo, _activeWeapon.Template?.ammoCaliber);
                 }
