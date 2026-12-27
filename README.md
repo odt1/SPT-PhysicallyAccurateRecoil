@@ -33,6 +33,40 @@ Instead of guns climbing on arbitrary stat curves and magically pulling themselv
 
 ---
 
+## How to Build Guns, What to Look Out For & Gameplay FAQ
+
+### How to Build Guns Now
+Forget staring at the inventory screen's Vertical/Horizontal Recoil numbers - those are the base game's flat percentages and no longer drive your gun. Open the **F8 Physics Inspector** in the Hideout instead and watch **Kick Energy**, **Muzzle Flip**, **Shoulder Lock**, and **Hand Control** as you swap parts.
+
+- **Match your muzzle device to your caliber**:
+  - **High-pressure supersonic rifles** (`5.56`, `5.45`, `7.62x39`, `7.62x51`, `6.8x51`, `.338`): A real multi-chamber **muzzle brake** (DTK-1, DGN762B, JP Tactical, GK-02, etc.) gives the biggest recoil cut (~25-40% total impulse) at the cost of louder, punchier blast shock.
+  - **Compensators** trade a little rearward gas reduction for downward push at the muzzle to flatten vertical flip (factory ported pistol barrels like G17/G18C comp also count as compensators).
+  - **Suppressors** tame recoil through both gas trapping and added front-end weight. **Baffled cans** cut more kick but add bolt backpressure (snappier bolt slam), while **flow-through cans** (SLX68, HUXWRX/OSS, Print-X, Ventum, Velos) cycle much cleaner with slightly less impulse cut.
+  - **Subsonic & low-gas rounds** (`9x39`, `.45 ACP`, subsonic `9x19`, `12ga` shells): Propellant gas is a small slice of total kick, so muzzle brakes do far less here - gun mass, stock alignment, and foregrip leverage matter much more.
+  - **Pure flash hiders** (A2 birdcage, 3-prong/4-prong, KX3) hide muzzle flash; they barely reduce recoil.
+- **Weight & barrel length work for you**: Heavy barrels, loaded drums, and heavy cans genuinely reduce permanent climb through mass and rotational inertia. Longer barrels also uncork at lower muzzle pressure than short SBRs, and your gun actually gets slightly livelier as a heavy drum mag empties shot by shot.
+- **Stocks care about geometry, not just `-Recoil%`**: Any solid unfolded **inline** stock (AR buffer tube, precision chassis, AK-to-AR adapter) already anchors well (~84-95% coupling) with a low bore lever arm. **Drop-comb** stocks sit lower and flip more; **wire/skeleton folders** flex slightly more; **folded/stockless** setups lose shoulder anchoring completely. Adding a clip-on pistol stock (like GLR-17 or APB wire stock) genuinely anchors a handgun into your shoulder.
+- **Foregrips, long rails & WeaponCustomizer**: Pushing your support hand farther forward on a longer handguard boosts leverage against both flip and horizontal drift. With **Tyfon's WeaponCustomizer**, sliding a foregrip forward, extending a stock, or raising the stock comb closer to the bore line all improve real handling (within anti-exploit clamps).
+- **Ergonomics & adjustable gas blocks**: Ergonomics gives a subtle handling stiffness bonus (high-ergo rifles feel crisper without beating real physics), and genuinely **adjustable gas blocks** (JP GS-5/6, SPEAR, SCAR, FAL, SVDS, HK417, etc.) noticeably soften bolt slam, especially on suppressed rifles.
+
+### What to Look Out For
+- **Blast diffusers over brakes**: Mounting a **Lantac BMD**, **Ferfrans CRD**, or **SureFire Warden** over a brake redirects the brake's side gas jets forward. You give up most of the open brake's gas cut in exchange for much softer side blast shock and extra muzzle weight - run the open brake for flattest recoil, or clamp the diffuser on for softer head punch.
+- **Pure manual spray control by default**: In default **Pure Physics (CS)** mode, your gun will keep climbing until you pull down, and it will stay where recoil pushed it when you stop firing. If you prefer automatic mid-spray stabilization or post-burst re-centering, switch **Control Preset** to **Hybrid** or **Classic Assist** in F12.
+- **Stance & body condition make a huge difference**: Crouching, going prone, mounting, and deploying a **bipod** massively cut climb and bounce. Firing while **moving**, **point-firing**, **low on arm stamina**, or with a **fractured/blacked arm** visibly hurts control (watch the live `Posture` multipliers on the F8 HUD).
+- **No-stock rifles & shotguns kick hard**: Stripping or folding the stock on a rifle or 12ga shotgun removes shoulder coupling - expect noticeably bigger muzzle flip, sideways bounce, and heavy rearward punch.
+- **Ammo swaps change recoil immediately**: Switching between lightweight supersonic loads, heavy subsonics, flechettes, and magnum buckshot changes kick energy and gas fraction on the fly. If a wrong-caliber mag is seated in a shared-mag rifle (e.g. a `6.8x51` drum in a `7.62x51` rifle), the mod detects the mismatch and falls back cleanly to the weapon's own caliber.
+
+### Gameplay Changes & FAQ
+- **Does this affect AI bots?** No. Only the local player uses the physics engine; AI bots stay on vanilla recoil.
+- **What happened to my Recoil Control and Weapon skills?** Both RPG skill toggles default to **OFF** so guns behave consistently from Level 1 to Level 51. You can turn **Enable RecoilControl Skill** and **Enable Weapon Skill** ON live in F12 at any time and watch their exact multipliers in the F8 Visualizer.
+- **Why does a fully built meta gun still kick?** No attachment can erase bullet momentum, and stocks/foregrips/ergo follow realistic diminishing returns so every build stays grounded instead of turning into a zero-recoil laser beam. If you want lighter or punchier recoil overall, adjust **Global Recoil Multiplier** or **Vertical Climb Multiplier** in F12 Advanced settings.
+- **Does this change bullet spread, MOA, or ballistics?** No. Bullet speed, drop, damage, MOA, and shotgun pellet spread stay 100% owned by the base game and your other mods. This mod only drives how the gun and camera kick.
+- **What does Compensation-Aware Mouse Control do?** When game assists (`Auto-Recovery` or `In-Burst Auto-Comp`) are enabled, manually pulling down subtracts from the pending assist buffer first so letting go of the trigger never dives your aim into the floor, and unwinds any gun-vs-camera tilt at exact `1:1` mouse sensitivity when `Camera Climb Transfer < 100%`. In default **Pure Physics (CS)** mode, your mouse input passes through 100% raw and unmodified.
+- **Can I compare against the base game without restarting?** Yes. Go into the Hideout Shooting Range, press **F12**, and toggle **Enable Mod** on and off live.
+- **How can I see what my skills, settings, and mouse control are doing?** Press **F8** to open the Live Recoil Visualizer. Fire hands-off first (orange **Raw** and cyan **Aim** trails overlap), then fire while pulling down and countering horizontally to see the green **Mouse** vector, **Down** / **Side** stroke meters, purple **Assist** pull-back, and live **Skill** / **Posture** multipliers react in real time.
+
+---
+
 ## New Systems Overview
 
 ### 1. 3-Stage Firearm Physics & Operating Actions
