@@ -1,0 +1,462 @@
+using System;
+
+namespace PhysicallyAccurateRecoil.Core;
+
+public enum ActionType
+{
+    DirectImpingement,
+    ShortStrokePiston,
+    LongStrokePiston,
+    BalancedAction,
+    StraightBlowback,
+    DelayedBlowback,
+    RedirectedBolt,
+    BoltAction,
+    PistolTiltBarrel,
+}
+
+public enum MuzzleType
+{
+    Bare,
+    FlashHider,
+    MuzzleBrake,
+    Compensator,
+    Suppressor,
+    FlowSuppressor,
+}
+
+public enum StockType
+{
+    Inline,
+    DropComb,
+    WireOrFolding,
+    FoldedOrNone,
+}
+
+public enum Stance
+{
+    Standing,
+    Crouched,
+    Prone,
+    Mounted,
+    BipodLoaded,
+    BipodUnloaded,
+}
+
+public enum AssistPreset
+{
+    PurePhysicsCS,
+    Hybrid,
+    TarkovAssist,
+    Custom,
+}
+
+public static class SafeMath
+{
+    public const double DegToRad = Math.PI / 180.0;
+    public const double RadToDeg = 180.0 / Math.PI;
+
+    public static bool IsFinite(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
+
+    public static double FiniteOr(double v, double fallback) => IsFinite(v) ? v : fallback;
+
+    public static double Clamp(double v, double min, double max)
+    {
+        if (!IsFinite(v))
+            return min;
+        if (v < min)
+            return min;
+        if (v > max)
+            return max;
+        return v;
+    }
+
+    public static double FiniteClamp(double v, double min, double max, double fallback)
+    {
+        if (!IsFinite(v))
+            return Clamp(fallback, min, max);
+        if (v < min)
+            return min;
+        if (v > max)
+            return max;
+        return v;
+    }
+}
+
+public sealed class AmmoPhysicsInput
+{
+    public string Name { get; set; } = "Default 5.56x45";
+    public string Caliber { get; set; } = "Caliber556x45NATO";
+    public double BulletMassGrams { get; set; } = 4.0;
+    public int ProjectileCount { get; set; } = 1;
+    public double InitialSpeedMps { get; set; } = 900.0;
+    public double CartridgeWeightKg { get; set; } = 0.012;
+    public double BulletDiameterMm { get; set; } = 5.56;
+    public double WadMassGrams { get; set; } = 0.0;
+    public double? OverrideEjectaGrams { get; set; }
+
+    public bool IsShotgunCaliber()
+    {
+        if (string.IsNullOrEmpty(Caliber))
+            return false;
+        return Caliber.IndexOf("12g", StringComparison.OrdinalIgnoreCase) >= 0
+            || Caliber.IndexOf("20g", StringComparison.OrdinalIgnoreCase) >= 0
+            || Caliber.IndexOf("23x75", StringComparison.OrdinalIgnoreCase) >= 0
+            || Caliber.IndexOf("shotgun", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    /// <summary>
+    /// Total mass exiting the muzzle (kg). Includes shotgun pellet/wad guards for BSG DB
+    /// anomalies (e.g. 7mm buckshot 0.09 g typo and 8-pellet perf caps on 5.25mm/flechette/KS-23)
+    /// and fallback heuristics for malformed third-party modded ammo.
+    /// </summary>
+    public double ComputeTotalEjectaKg(bool strictSandboxParity = false)
+    {
+        if (OverrideEjectaGrams.HasValue && SafeMath.IsFinite(OverrideEjectaGrams.Value) && OverrideEjectaGrams.Value > 0.0)
+        {
+            double wad = SafeMath.FiniteClamp(WadMassGrams, 0.0, 10.0, 0.0);
+            return SafeMath.Clamp((OverrideEjectaGrams.Value + wad) * 1e-3, 0.0005, 0.120);
+        }
+
+        int count = Math.Max(1, Math.Min(64, ProjectileCount));
+        double bm = SafeMath.FiniteClamp(BulletMassGrams, 0.0, 200.0, 0.0);
+        double shellG = SafeMath.FiniteClamp(CartridgeWeightKg, 0.0, 0.500, 0.012) * 1000.0;
+        double rawG = bm * count;
+
+        if (IsShotgunCaliber())
+        {
+            if (strictSandboxParity)
+            {
+                if (rawG < 8.0 && shellG > 20.0)
+                    rawG = shellG * 0.65;
+            }
+            else
+            {
+                bool multiPelletUndersized = count > 1 && shellG > 15.0 && rawG < 0.45 * shellG;
+                if (rawG < 8.0 || multiPelletUndersized)
+                {
+                    rawG = shellG > 15.0 ? SafeMath.Clamp(shellG * 0.62, 12.0, 62.0) : 28.0;
+                }
+                else if (shellG > 15.0 && rawG > 0.85 * shellG)
+                {
+                    // Guard shells where BSG put total shell mass into BulletMassGram (e.g. Barrikada 80g).
+                    rawG = SafeMath.Clamp(shellG * 0.72, 18.0, 65.0);
+                }
+            }
+
+            double wad = WadMassGrams > 0.0 && SafeMath.IsFinite(WadMassGrams) ? WadMassGrams : 2.5;
+            return SafeMath.Clamp((rawG + wad) * 1e-3, 0.005, 0.120);
+        }
+
+        if (rawG < 0.05)
+        {
+            // Fallback for custom/modded ammo missing BulletMassGram.
+            rawG = shellG > 2.0 ? SafeMath.Clamp(shellG * 0.38, 1.5, 50.0) : 5.0;
+        }
+
+        return SafeMath.Clamp(rawG * 1e-3, 0.0005, 0.120);
+    }
+
+    /// <summary>
+    /// Thermodynamic estimate of propellant charge mass (kg) from bullet kinetic energy.
+    /// Avoids relying on inconsistent casingMass fields in EFT's item database.
+    /// </summary>
+    public double ComputePowderMassKg(bool strictSandboxParity = false)
+    {
+        double mB = ComputeTotalEjectaKg(strictSandboxParity);
+        double v = SafeMath.FiniteClamp(InitialSpeedMps, 40.0, 1800.0, 400.0);
+        double eB = 0.5 * mB * v * v;
+        double jPerG = v > 650.0 ? 1180.0 : (v > 420.0 ? 1280.0 : 1320.0);
+        return SafeMath.Clamp((eB / jPerG) * 1e-3, 0.00005, 0.050);
+    }
+}
+
+public sealed class WeaponModInput
+{
+    // If true, TotalWeaponWeightKg and DirectSpeedFactor are taken straight from EFT's live Weapon.
+    public bool UseDirectLiveTotals { get; set; } = false;
+    public double TotalWeaponWeightKg { get; set; } = 3.29;
+    public double DirectSpeedFactor { get; set; } = 1.0;
+
+    // Optional live 3D distance (m) measured from Unity Fireport to RecoilPivot. <= 0 uses geometric fallback.
+    public double MeasuredMuzzleDistM { get; set; } = 0.0;
+
+    // Barrel parameters
+    public double BarrelLengthIn { get; set; } = 14.5;
+    public double PresetBarrelLengthIn { get; set; } = 14.5;
+    public double RefBarrelLengthIn { get; set; } = 16.0;
+    public double BarrelVelocityPct { get; set; } = 0.0;
+    public double BarrelWeightKg { get; set; } = 0.509;
+
+    // Outermost active muzzle device
+    public MuzzleType MuzzleType { get; set; } = MuzzleType.FlashHider;
+    public double MuzzleRecoilPct { get; set; } = -5.0;
+    public double MuzzleWeightKg { get; set; } = 0.064;
+    public double MuzzleBackpressure { get; set; } = 0.0;
+    public bool MuzzleSealedAdapterPresent { get; set; } = false;
+
+    // Stock subtree
+    public StockType StockType { get; set; } = StockType.Inline;
+    public double StockRecoilPct { get; set; } = -20.0;
+    public double StockWeightKg { get; set; } = 0.857;
+
+    // Optional com.tyfon.weaponcustomizer bone deltas in weapon-root space (meters)
+    // StockAxialDeltaM: positive = extended rearward (longer length of pull), negative = collapsed forward.
+    // StockVerticalDeltaM: positive = comb raised upward closer to bore line, negative = lowered below bore.
+    public double StockAxialDeltaM { get; set; } = 0.0;
+    public double StockVerticalDeltaM { get; set; } = 0.0;
+    public bool HasCustomForegripReach { get; set; } = false;
+
+    // Support hand, ergonomics, gas block, and mass breakdown
+    public double ForegripRecoilPct { get; set; } = 0.0;
+    public double HandguardReachM { get; set; } = 0.28;
+    public double GasBlockRecoilPct { get; set; } = 0.0;
+    public double TotalErgonomics { get; set; } = 52.0;
+    public double ChassisMassKg { get; set; } = 1.500;
+    public double AmmoMassKg { get; set; } = 0.360;
+    public double Durability { get; set; } = 100.0;
+}
+
+public sealed class WeaponArchetype
+{
+    public string Name { get; set; } = "Generic Rifle";
+    public ActionType Action { get; set; } = ActionType.DirectImpingement;
+    public double Rpm { get; set; } = 700.0;
+    public bool IsPistol { get; set; } = false;
+    public double BoreOffsetInlineM { get; set; } = 0.019;
+    public double BcgMassKg { get; set; } = 0.33;
+    public double BcgHeightOffsetM { get; set; } = 0.002;
+    public double BcgTravelM { get; set; } = 0.095;
+    public double BaseMoa { get; set; } = 2.0;
+    public bool IsSmoothbore { get; set; } = false;
+    public double RiflingTwistM { get; set; } = 0.22;
+    public bool RiflingTwistRight { get; set; } = true;
+    public StockType DefaultStockType { get; set; } = StockType.Inline;
+    public double RefBarrelLengthIn { get; set; } = 16.0;
+    public bool IsFallbackArchetype { get; set; } = false;
+}
+
+public sealed class PhysicsOperatorState
+{
+    public Stance Stance { get; set; } = Stance.Standing;
+    public bool Ads { get; set; } = true;
+    public bool Moving { get; set; } = false;
+
+    // Default OFF: locks skills to neutral 1.0x trained-operator baseline.
+    public bool EnableRecoilControl { get; set; } = false;
+    public int RecoilControlLevel { get; set; } = 10;
+    public bool EnableWeaponSkill { get; set; } = false;
+    public int WeaponSkillLevel { get; set; } = 10;
+
+    public double Stamina { get; set; } = 1.0;
+    public bool ArmInjured { get; set; } = false;
+    public double TorsoCompliance { get; set; } = 1.0;
+    public bool LeftStance { get; set; } = false;
+}
+
+public sealed class GameAssistConfig
+{
+    // Default: Pure Physics / CS (0% auto-recovery, 0% in-burst auto-comp, 100% camera climb transfer).
+    public double AutoRecovery { get; set; } = 0.0;
+    public double InBurstAutoComp { get; set; } = 0.0;
+    public double CameraClimbScale { get; set; } = 1.0;
+    public bool CompensationAware { get; set; } = true;
+}
+
+public sealed class AdvancedMultipliers
+{
+    public double GlobalRecoilScale { get; set; } = 1.0;
+    public double VerticalClimbScale { get; set; } = 1.0;
+    public double HorizontalYawScale { get; set; } = 1.0;
+    public double KickBackZScale { get; set; } = 1.0;
+    public double BcgImpulseScale { get; set; } = 1.0;
+    public double CheekShockScale { get; set; } = 1.0;
+    public double MuzzleBrakeScale { get; set; } = 1.0;
+    public double CompensatorScale { get; set; } = 1.0;
+    public double SuppressorBackpressureScale { get; set; } = 1.0;
+    public double StockCouplingScale { get; set; } = 1.0;
+    public double ForegripLeverageScale { get; set; } = 1.0;
+    public double WeaponCustomizerInfluence { get; set; } = 1.0;
+
+    public static readonly AdvancedMultipliers Identity = new();
+}
+
+public readonly struct WeaponPhysicsSnapshot
+{
+    public readonly double WeaponMassKg;
+    public readonly double PitchInertia;
+    public readonly double YawInertia;
+    public readonly double RollInertia;
+    public readonly double BoreOffsetM;
+    public readonly double ShoulderLateralM;
+    public readonly double MuzzleDistM;
+
+    public readonly double ActualVelocityMps;
+    public readonly double BulletImpulseNs;
+    public readonly double RawGasImpulseNs;
+    public readonly double EffectiveGasImpulseNs;
+    public readonly double TotalImpulseNs;
+    public readonly double GasFraction;
+    public readonly double BrakeReductionPct;
+    public readonly double CompTorqueNms;
+
+    public readonly double FreeRecoilVelMps;
+    public readonly double FreeRecoilEnergyJ;
+
+    public readonly double BcgImpulseNs;
+    public readonly double BcgReturnNs;
+    public readonly double BcgBottomTimeS;
+    public readonly double BcgBottomDurS;
+    public readonly double BcgReturnTimeS;
+    public readonly double BcgPitchLeverM;
+
+    public readonly double RiflingRollImpulseNms;
+    public readonly double StockCoupling;
+    public readonly double HandLeverage;
+    public readonly double ErgoFactor;
+    public readonly double CheekShockFactor;
+    public readonly double BlastConcussion;
+    public readonly double EffectiveMoa;
+
+    // Diagnostic mirrors for Debug HUD
+    public readonly MuzzleType ActiveMuzzleType;
+    public readonly StockType ActiveStockType;
+    public readonly double EffectiveBackpressure;
+    public readonly double EffectiveHandguardReachM;
+    public readonly double AppliedStockAxialDeltaM;
+    public readonly double AppliedStockVerticalDeltaM;
+
+    public WeaponPhysicsSnapshot(
+        double weaponMassKg,
+        double pitchInertia,
+        double yawInertia,
+        double rollInertia,
+        double boreOffsetM,
+        double shoulderLateralM,
+        double muzzleDistM,
+        double actualVelocityMps,
+        double bulletImpulseNs,
+        double rawGasImpulseNs,
+        double effectiveGasImpulseNs,
+        double totalImpulseNs,
+        double gasFraction,
+        double brakeReductionPct,
+        double compTorqueNms,
+        double freeRecoilVelMps,
+        double freeRecoilEnergyJ,
+        double bcgImpulseNs,
+        double bcgReturnNs,
+        double bcgBottomTimeS,
+        double bcgBottomDurS,
+        double bcgReturnTimeS,
+        double bcgPitchLeverM,
+        double riflingRollImpulseNms,
+        double stockCoupling,
+        double handLeverage,
+        double ergoFactor,
+        double cheekShockFactor,
+        double blastConcussion,
+        double effectiveMoa,
+        MuzzleType activeMuzzleType,
+        StockType activeStockType,
+        double effectiveBackpressure,
+        double effectiveHandguardReachM,
+        double appliedStockAxialDeltaM,
+        double appliedStockVerticalDeltaM)
+    {
+        WeaponMassKg = weaponMassKg;
+        PitchInertia = pitchInertia;
+        YawInertia = yawInertia;
+        RollInertia = rollInertia;
+        BoreOffsetM = boreOffsetM;
+        ShoulderLateralM = shoulderLateralM;
+        MuzzleDistM = muzzleDistM;
+        ActualVelocityMps = actualVelocityMps;
+        BulletImpulseNs = bulletImpulseNs;
+        RawGasImpulseNs = rawGasImpulseNs;
+        EffectiveGasImpulseNs = effectiveGasImpulseNs;
+        TotalImpulseNs = totalImpulseNs;
+        GasFraction = gasFraction;
+        BrakeReductionPct = brakeReductionPct;
+        CompTorqueNms = compTorqueNms;
+        FreeRecoilVelMps = freeRecoilVelMps;
+        FreeRecoilEnergyJ = freeRecoilEnergyJ;
+        BcgImpulseNs = bcgImpulseNs;
+        BcgReturnNs = bcgReturnNs;
+        BcgBottomTimeS = bcgBottomTimeS;
+        BcgBottomDurS = bcgBottomDurS;
+        BcgReturnTimeS = bcgReturnTimeS;
+        BcgPitchLeverM = bcgPitchLeverM;
+        RiflingRollImpulseNms = riflingRollImpulseNms;
+        StockCoupling = stockCoupling;
+        HandLeverage = handLeverage;
+        ErgoFactor = ergoFactor;
+        CheekShockFactor = cheekShockFactor;
+        BlastConcussion = blastConcussion;
+        EffectiveMoa = effectiveMoa;
+        ActiveMuzzleType = activeMuzzleType;
+        ActiveStockType = activeStockType;
+        EffectiveBackpressure = effectiveBackpressure;
+        EffectiveHandguardReachM = effectiveHandguardReachM;
+        AppliedStockAxialDeltaM = appliedStockAxialDeltaM;
+        AppliedStockVerticalDeltaM = appliedStockVerticalDeltaM;
+    }
+}
+
+public readonly struct SimOutput
+{
+    public readonly double HandPosZMeters;       // Positive = rearward into shoulder
+    public readonly double HandPitchDeg;         // Positive = muzzle UP relative to camera
+    public readonly double HandYawDeg;           // Positive = muzzle RIGHT relative to camera
+    public readonly double HandRollDeg;          // Positive = roll
+    public readonly double DeltaCamPitchDeg;     // Incremental camera pitch change this Step (positive = UP)
+    public readonly double DeltaCamYawDeg;       // Incremental camera yaw change this Step (positive = RIGHT)
+    public readonly double CheekShockDeg;        // Brief transient head kick UP (degrees)
+
+    // Diagnostics
+    public readonly double TorsoPitchDeg;
+    public readonly double TorsoYawDeg;
+    public readonly double ElasticPitchDeg;
+    public readonly double UncompPitchDeg;
+    public readonly double TotalMuzzlePitchDeg;
+    public readonly double TotalMuzzleYawDeg;
+    public readonly double CamPitchViewDeg;
+    public readonly double CamYawViewDeg;
+    public readonly double ActiveTorqueNm;
+
+    public SimOutput(
+        double handPosZMeters,
+        double handPitchDeg,
+        double handYawDeg,
+        double handRollDeg,
+        double deltaCamPitchDeg,
+        double deltaCamYawDeg,
+        double cheekShockDeg,
+        double torsoPitchDeg,
+        double torsoYawDeg,
+        double elasticPitchDeg,
+        double uncompPitchDeg,
+        double totalMuzzlePitchDeg,
+        double totalMuzzleYawDeg,
+        double camPitchViewDeg,
+        double camYawViewDeg,
+        double activeTorqueNm)
+    {
+        HandPosZMeters = handPosZMeters;
+        HandPitchDeg = handPitchDeg;
+        HandYawDeg = handYawDeg;
+        HandRollDeg = handRollDeg;
+        DeltaCamPitchDeg = deltaCamPitchDeg;
+        DeltaCamYawDeg = deltaCamYawDeg;
+        CheekShockDeg = cheekShockDeg;
+        TorsoPitchDeg = torsoPitchDeg;
+        TorsoYawDeg = torsoYawDeg;
+        ElasticPitchDeg = elasticPitchDeg;
+        UncompPitchDeg = uncompPitchDeg;
+        TotalMuzzlePitchDeg = totalMuzzlePitchDeg;
+        TotalMuzzleYawDeg = totalMuzzleYawDeg;
+        CamPitchViewDeg = camPitchViewDeg;
+        CamYawViewDeg = camYawViewDeg;
+        ActiveTorqueNm = activeTorqueNm;
+    }
+}

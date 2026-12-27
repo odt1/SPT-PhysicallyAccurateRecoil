@@ -1,0 +1,15 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..'))" />
+
+  <!--
+    Identity of this mod, shared across projects in this repo.
+    Install folder is <ModAuthor>-<ModName>: BepInEx/plugins/ODT-PhysicallyAccurateRecoil/
+  -->
+  <PropertyGroup>
+    <ModName>PhysicallyAccurateRecoil</ModName>
+    <ModAuthor>ODT</ModAuthor>
+    <ModGuid>com.odt.physicallyaccuraterecoil</ModGuid>
+    <Version>0.1.0</Version>
+    <ModLicense>MIT</ModLicense>
+  </PropertyGroup>
+</Project>

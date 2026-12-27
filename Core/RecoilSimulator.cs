@@ -1,0 +1,808 @@
+using System;
+
+namespace PhysicallyAccurateRecoil.Core;
+
+/// <summary>
+/// Layers 2-4: Zero-allocation, FPS-invariant (240 Hz) velocity-space Burgers biomechanical
+/// recoil engine + strictly uncoupled gameplay/camera assists.
+/// </summary>
+public sealed class RecoilSimulator
+{
+    public const double SubstepDt = 1.0 / 240.0;
+    private const int MaxPulses = 64;
+
+    private struct TimedPulse
+    {
+        public double TStart;
+        public double Duration;
+        public double FzNs;
+        public double TauPitchNms;
+        public double TauYawNms;
+        public double TauRollNms;
+        public int Stage;
+    }
+
+    private readonly TimedPulse[] _pulses = new TimedPulse[MaxPulses];
+    private int _pulseCount;
+
+    private readonly Random _rng;
+    private bool _hasSpareGauss;
+    private double _spareGauss;
+
+    public WeaponArchetype Archetype { get; private set; }
+    public AmmoPhysicsInput Ammo { get; private set; }
+    public WeaponModInput Mods { get; private set; }
+    public PhysicsOperatorState Operator { get; }
+    public GameAssistConfig Assists { get; }
+    public AdvancedMultipliers Multipliers { get; }
+    public WeaponPhysicsSnapshot Snapshot { get; private set; }
+
+    public double SimTime { get; private set; }
+    private double _accumDt;
+    public int ShotCount { get; private set; }
+
+    // Part A: True Physics elastic weapon-on-arms state (SI: m, rad, rad/s)
+    private double _z;
+    private double _vz;
+    private double _pitch;       // Relative elastic pitch deflection (gun - torso)
+    private double _vpitch;      // World-frame pitch angular velocity of gun
+    private double _yaw;         // Relative elastic yaw deflection (gun - torso)
+    private double _vyaw;        // World-frame yaw angular velocity of gun
+    private double _roll;
+    private double _vroll;
+
+    // Part A: True Physics transient cheek-weld / blast head shock
+    private double _shock;
+    private double _vshock;
+
+    // Part A: True Physics viscoplastic torso yield (rad) + sandbox manual aim offset (rad)
+    private double _torsoPitch;
+    private double _torsoYaw;
+    private double _aimPitch;
+    private double _aimYaw;
+
+    // Part B: Uncompensated climb eligible for assists (rad)
+    private double _uncompPitch;
+    private double _uncompYaw;
+
+    // Clamped neuromuscular readiness state
+    private double _firingActiveTime;
+    private double _timeSinceLastShot = 999.0;
+    private double _activePitchEffort;
+    private double _activeYawEffort;
+
+    // Last diagnostics
+    public double LastForceZ { get; private set; }
+    public double LastStage1N { get; private set; }
+    public double LastStage2N { get; private set; }
+    public double LastStage3N { get; private set; }
+
+    public bool StrictSandboxParity { get; set; }
+
+    public RecoilSimulator(
+        WeaponArchetype? archetype = null,
+        AmmoPhysicsInput? ammo = null,
+        WeaponModInput? mods = null,
+        PhysicsOperatorState? op = null,
+        GameAssistConfig? assists = null,
+        AdvancedMultipliers? multipliers = null,
+        int seed = 42,
+        bool strictSandboxParity = false)
+    {
+        Archetype = archetype ?? new WeaponArchetype();
+        Ammo = ammo ?? new AmmoPhysicsInput();
+        Mods = mods ?? new WeaponModInput();
+        Operator = op ?? new PhysicsOperatorState();
+        Assists = assists ?? new GameAssistConfig();
+        Multipliers = multipliers ?? new AdvancedMultipliers();
+        StrictSandboxParity = strictSandboxParity;
+        _rng = new Random(seed);
+        Snapshot = PhysicsSynthesizer.Synthesize(Archetype, Ammo, Mods, Multipliers, StrictSandboxParity);
+        Reset();
+    }
+
+    public double CamPitchViewRad => _aimPitch + _torsoPitch * SafeMath.Clamp(Assists.CameraClimbScale, 0.0, 1.0);
+    public double CamYawViewRad => _aimYaw + _torsoYaw * SafeMath.Clamp(Assists.CameraClimbScale, 0.0, 1.0);
+    public double HandPitchViewRad => _pitch + _torsoPitch * (1.0 - SafeMath.Clamp(Assists.CameraClimbScale, 0.0, 1.0));
+    public double HandYawViewRad => _yaw + _torsoYaw * (1.0 - SafeMath.Clamp(Assists.CameraClimbScale, 0.0, 1.0));
+    public double TotalMuzzlePitchRad => _aimPitch + _torsoPitch + _pitch;
+    public double TotalMuzzleYawRad => _aimYaw + _torsoYaw + _yaw;
+    public double TorsoPitchRad => _torsoPitch;
+    public double TorsoYawRad => _torsoYaw;
+    public double ElasticPitchRad => _pitch;
+    public double UncompPitchRad => _uncompPitch;
+    public double FiringActiveTime => _firingActiveTime;
+    public int ActivePulseCount => _pulseCount;
+
+    public void SetWeapon(WeaponArchetype archetype, AmmoPhysicsInput ammo, WeaponModInput mods, bool resetState = true)
+    {
+        Archetype = archetype ?? new WeaponArchetype();
+        Ammo = ammo ?? new AmmoPhysicsInput();
+        Mods = mods ?? new WeaponModInput();
+        RecomputeSnapshot();
+        if (resetState)
+            Reset();
+    }
+
+    public void UpdateAmmoAndWeight(AmmoPhysicsInput? ammo, double liveTotalWeightKg, double liveErgonomics)
+    {
+        if (ammo != null)
+            Ammo = ammo;
+        if (Mods.UseDirectLiveTotals && SafeMath.IsFinite(liveTotalWeightKg) && liveTotalWeightKg > 0.25)
+            Mods.TotalWeaponWeightKg = liveTotalWeightKg;
+        if (SafeMath.IsFinite(liveErgonomics))
+            Mods.TotalErgonomics = SafeMath.Clamp(liveErgonomics, 0.0, 100.0);
+        RecomputeSnapshot();
+    }
+
+    public void RecomputeSnapshot()
+    {
+        Snapshot = PhysicsSynthesizer.Synthesize(Archetype, Ammo, Mods, Multipliers, StrictSandboxParity);
+    }
+
+    public void Reset()
+    {
+        SimTime = 0.0;
+        _accumDt = 0.0;
+        _pulseCount = 0;
+        ShotCount = 0;
+
+        _z = 0.0; _vz = 0.0;
+        _pitch = 0.0; _vpitch = 0.0;
+        _yaw = 0.0; _vyaw = 0.0;
+        _roll = 0.0; _vroll = 0.0;
+        _shock = 0.0; _vshock = 0.0;
+
+        _torsoPitch = 0.0; _torsoYaw = 0.0;
+        _aimPitch = 0.0; _aimYaw = 0.0;
+        _uncompPitch = 0.0; _uncompYaw = 0.0;
+
+        _firingActiveTime = 0.0;
+        _timeSinceLastShot = 999.0;
+        _activePitchEffort = 0.0;
+        _activeYawEffort = 0.0;
+        LastForceZ = 0.0;
+        LastStage1N = 0.0;
+        LastStage2N = 0.0;
+        LastStage3N = 0.0;
+
+        RecomputeSnapshot();
+    }
+
+    /// <summary>
+    /// Resets transient recoil impulses/oscillations when switching weapons or ending raid,
+    /// without touching the player's camera angle.
+    /// </summary>
+    public void ClearTransientState()
+    {
+        _pulseCount = 0;
+        _z = 0.0; _vz = 0.0;
+        _pitch = 0.0; _vpitch = 0.0;
+        _yaw = 0.0; _vyaw = 0.0;
+        _roll = 0.0; _vroll = 0.0;
+        _shock = 0.0; _vshock = 0.0;
+        _torsoPitch = 0.0; _torsoYaw = 0.0;
+        _uncompPitch = 0.0; _uncompYaw = 0.0;
+        _firingActiveTime = 0.0;
+        _timeSinceLastShot = 999.0;
+        _activePitchEffort = 0.0;
+        _activeYawEffort = 0.0;
+    }
+
+    public bool IsIdle()
+    {
+        return _pulseCount == 0
+            && Math.Abs(_z) < 1e-5 && Math.Abs(_vz) < 1e-4
+            && Math.Abs(_pitch) < 1e-5 && Math.Abs(_vpitch) < 1e-4
+            && Math.Abs(_yaw) < 1e-5 && Math.Abs(_vyaw) < 1e-4
+            && Math.Abs(_roll) < 1e-5 && Math.Abs(_vroll) < 1e-4
+            && Math.Abs(_shock) < 1e-5 && Math.Abs(_vshock) < 1e-4
+            && Math.Abs(_torsoPitch) < 1e-5 && Math.Abs(_torsoYaw) < 1e-5
+            && Math.Abs(_uncompPitch) < 1e-5 && Math.Abs(_uncompYaw) < 1e-5;
+    }
+
+    private double NextGaussian()
+    {
+        if (_hasSpareGauss)
+        {
+            _hasSpareGauss = false;
+            return _spareGauss;
+        }
+
+        double u1 = Math.Max(1e-12, _rng.NextDouble());
+        double u2 = _rng.NextDouble();
+        double r = Math.Sqrt(-2.0 * Math.Log(u1));
+        double theta = 2.0 * Math.PI * u2;
+        _spareGauss = r * Math.Sin(theta);
+        _hasSpareGauss = true;
+        return r * Math.Cos(theta);
+    }
+
+    private void GetStanceFactors(out double mM, out double kM, out double cM, out double yM)
+    {
+        switch (Operator.Stance)
+        {
+            case Stance.Crouched:
+                mM = 1.30; kM = 1.32; cM = 1.24; yM = 0.65;
+                break;
+            case Stance.Prone:
+                mM = 1.85; kM = 1.90; cM = 1.62; yM = 0.38;
+                break;
+            case Stance.Mounted:
+                mM = 2.60; kM = 2.75; cM = 2.05; yM = 0.25;
+                break;
+            case Stance.BipodLoaded:
+                mM = 3.40; kM = 3.50; cM = 2.50; yM = 0.14;
+                break;
+            case Stance.BipodUnloaded:
+                mM = 2.20; kM = 2.20; cM = 1.08; yM = 0.36;
+                break;
+            default: // Standing
+                mM = 1.00; kM = 1.00; cM = 1.00; yM = 1.00;
+                break;
+        }
+
+        if (!Operator.Ads)
+        {
+            mM *= 0.72; kM *= 0.74; cM *= 0.80; yM *= 1.25;
+        }
+        if (Operator.Moving)
+        {
+            mM *= 0.84; kM *= 0.78; cM *= 0.82; yM *= 1.28;
+        }
+        if (Operator.ArmInjured)
+        {
+            kM *= 0.64; cM *= 0.66; yM *= 1.35;
+        }
+        double st = SafeMath.FiniteClamp(Operator.Stamina, 0.0, 1.0, 1.0);
+        kM *= 0.60 + 0.40 * st;
+        cM *= 0.68 + 0.32 * st;
+        yM *= 1.30 - 0.30 * st;
+    }
+
+    public void GetSkillFactors(
+        out double yawDisc,
+        out double delayS,
+        out double torsoBrace,
+        out double gripLock,
+        out double ergoBonus,
+        out double sightRec)
+    {
+        double rc = SafeMath.Clamp(Operator.RecoilControlLevel, 0.0, 51.0) / 51.0;
+        double ws = SafeMath.Clamp(Operator.WeaponSkillLevel, 0.0, 51.0) / 51.0;
+
+        yawDisc = Operator.EnableRecoilControl ? (1.30 - 0.56 * rc) : 1.0;
+        delayS = Operator.EnableRecoilControl ? (0.195 - 0.085 * rc) : 0.150;
+        torsoBrace = Operator.EnableRecoilControl ? (0.86 + 0.36 * rc) : 1.0;
+
+        gripLock = Operator.EnableWeaponSkill ? (0.85 + 0.38 * ws) : 1.0;
+        ergoBonus = Operator.EnableWeaponSkill ? (10.0 * ws) : 0.0;
+        sightRec = Operator.EnableWeaponSkill ? (0.85 + 0.40 * ws) : 1.0;
+    }
+
+    /// <summary>
+    /// Sandbox-style mouse input (tracks internal aimPitch/aimYaw directly for offline tests).
+    /// Positive dPitchDeg = UP, positive dYawDeg = RIGHT.
+    /// </summary>
+    public void ApplySandboxMouseInput(double dPitchDeg, double dYawDeg)
+    {
+        double dp = SafeMath.FiniteOr(dPitchDeg, 0.0) * SafeMath.DegToRad;
+        double dy = SafeMath.FiniteOr(dYawDeg, 0.0) * SafeMath.DegToRad;
+
+        if (Assists.CompensationAware)
+        {
+            double remDp = dp;
+            if (remDp < 0.0 && _torsoPitch > 0.0)
+            {
+                double cancel = Math.Min(_torsoPitch, -remDp);
+                _torsoPitch -= cancel;
+                _uncompPitch = Math.Max(0.0, _uncompPitch - cancel);
+                remDp += cancel;
+            }
+            else if (remDp > 0.0 && _torsoPitch < 0.0)
+            {
+                double cancel = Math.Min(-_torsoPitch, remDp);
+                _torsoPitch += cancel;
+                _uncompPitch = Math.Min(0.0, _uncompPitch + cancel);
+                remDp -= cancel;
+            }
+            if (Math.Abs(remDp) > 1e-12)
+            {
+                double oldAim = _aimPitch;
+                _aimPitch = SafeMath.Clamp(_aimPitch + remDp, -35.0 * SafeMath.DegToRad, 45.0 * SafeMath.DegToRad);
+                double applied = _aimPitch - oldAim;
+                if (applied < 0.0 && _uncompPitch > 0.0)
+                    _uncompPitch = Math.Max(0.0, _uncompPitch + applied);
+                else if (applied > 0.0 && _uncompPitch < 0.0)
+                    _uncompPitch = Math.Min(0.0, _uncompPitch + applied);
+            }
+
+            double remDy = dy;
+            if (remDy < 0.0 && _torsoYaw > 0.0)
+            {
+                double cancel = Math.Min(_torsoYaw, -remDy);
+                _torsoYaw -= cancel;
+                _uncompYaw = Math.Max(0.0, _uncompYaw - cancel);
+                remDy += cancel;
+            }
+            else if (remDy > 0.0 && _torsoYaw < 0.0)
+            {
+                double cancel = Math.Min(-_torsoYaw, remDy);
+                _torsoYaw += cancel;
+                _uncompYaw = Math.Min(0.0, _uncompYaw + cancel);
+                remDy -= cancel;
+            }
+            if (Math.Abs(remDy) > 1e-12)
+            {
+                double oldAimY = _aimYaw;
+                _aimYaw = SafeMath.Clamp(_aimYaw + remDy, -45.0 * SafeMath.DegToRad, 45.0 * SafeMath.DegToRad);
+                double appliedY = _aimYaw - oldAimY;
+                if ((appliedY < 0.0 && _uncompYaw > 0.0) || (appliedY > 0.0 && _uncompYaw < 0.0))
+                {
+                    if (Math.Abs(appliedY) >= Math.Abs(_uncompYaw))
+                        _uncompYaw = 0.0;
+                    else
+                        _uncompYaw += appliedY;
+                }
+            }
+        }
+        else
+        {
+            _aimPitch = SafeMath.Clamp(_aimPitch + dp, -35.0 * SafeMath.DegToRad, 45.0 * SafeMath.DegToRad);
+            _aimYaw = SafeMath.Clamp(_aimYaw + dy, -45.0 * SafeMath.DegToRad, 45.0 * SafeMath.DegToRad);
+        }
+    }
+
+    /// <summary>
+    /// Live EFT Player.Rotate filter. Preserves exact 1:1 total muzzle mouse sensitivity for ANY
+    /// CameraClimbScale in [0, 1] while unwinding torsoPitch/torsoYaw so gun and camera never split.
+    /// When CameraClimbScale == 1.0 (Pure Physics / CS default), camera deltas pass through 100% unmodified.
+    /// </summary>
+    public void FilterExternalMouseInput(
+        double dPitchUpDeg,
+        double dYawRightDeg,
+        out double cameraPitchUpDeg,
+        out double cameraYawRightDeg)
+    {
+        double dpDeg = SafeMath.FiniteOr(dPitchUpDeg, 0.0);
+        double dyDeg = SafeMath.FiniteOr(dYawRightDeg, 0.0);
+
+        if (!Assists.CompensationAware)
+        {
+            cameraPitchUpDeg = dpDeg;
+            cameraYawRightDeg = dyDeg;
+            return;
+        }
+
+        double camScale = SafeMath.Clamp(Assists.CameraClimbScale, 0.0, 1.0);
+        double dp = dpDeg * SafeMath.DegToRad;
+        double dy = dyDeg * SafeMath.DegToRad;
+
+        double cancelP = 0.0;
+        if (dp < 0.0 && _torsoPitch > 0.0)
+        {
+            double c = Math.Min(_torsoPitch, -dp);
+            _torsoPitch -= c;
+            _uncompPitch = Math.Max(0.0, _uncompPitch - c);
+            cancelP = -c;
+        }
+        else if (dp > 0.0 && _torsoPitch < 0.0)
+        {
+            double c = Math.Min(-_torsoPitch, dp);
+            _torsoPitch += c;
+            _uncompPitch = Math.Min(0.0, _uncompPitch + c);
+            cancelP = c;
+        }
+        double remP = dp - cancelP;
+        if (Math.Abs(remP) > 1e-12)
+        {
+            if (remP < 0.0 && _uncompPitch > 0.0)
+                _uncompPitch = Math.Max(0.0, _uncompPitch + remP);
+            else if (remP > 0.0 && _uncompPitch < 0.0)
+                _uncompPitch = Math.Min(0.0, _uncompPitch + remP);
+        }
+        // Hand view changes by (1 - camScale) * cancelP; camera moves by camScale * cancelP + remP.
+        // Sum == dp (exact 1:1 mouse movement!). When camScale == 1.0, output == dpDeg identically.
+        cameraPitchUpDeg = (camScale * cancelP + remP) * SafeMath.RadToDeg;
+
+        double cancelY = 0.0;
+        if (dy < 0.0 && _torsoYaw > 0.0)
+        {
+            double c = Math.Min(_torsoYaw, -dy);
+            _torsoYaw -= c;
+            _uncompYaw = Math.Max(0.0, _uncompYaw - c);
+            cancelY = -c;
+        }
+        else if (dy > 0.0 && _torsoYaw < 0.0)
+        {
+            double c = Math.Min(-_torsoYaw, dy);
+            _torsoYaw += c;
+            _uncompYaw = Math.Min(0.0, _uncompYaw + c);
+            cancelY = c;
+        }
+        double remY = dy - cancelY;
+        if (Math.Abs(remY) > 1e-12)
+        {
+            if ((remY < 0.0 && _uncompYaw > 0.0) || (remY > 0.0 && _uncompYaw < 0.0))
+            {
+                if (Math.Abs(remY) >= Math.Abs(_uncompYaw))
+                    _uncompYaw = 0.0;
+                else
+                    _uncompYaw += remY;
+            }
+        }
+        cameraYawRightDeg = (camScale * cancelY + remY) * SafeMath.RadToDeg;
+    }
+
+    private void EnqueuePulse(in TimedPulse pulse)
+    {
+        if (_pulseCount < MaxPulses)
+        {
+            _pulses[_pulseCount++] = pulse;
+            return;
+        }
+
+        // Ring fallback: overwrite oldest pulse if saturated (prevents allocations or crashes on extreme RPM mods).
+        int oldestIdx = 0;
+        double oldestEnd = _pulses[0].TStart + _pulses[0].Duration;
+        for (int i = 1; i < MaxPulses; i++)
+        {
+            double end = _pulses[i].TStart + _pulses[i].Duration;
+            if (end < oldestEnd)
+            {
+                oldestEnd = end;
+                oldestIdx = i;
+            }
+        }
+        _pulses[oldestIdx] = pulse;
+    }
+
+    public void FireShot(double externalStrengthScale = 1.0)
+    {
+        double strength = SafeMath.FiniteClamp(externalStrengthScale, 0.1, 3.0, 1.0);
+        ShotCount++;
+        _timeSinceLastShot = 0.0;
+
+        WeaponPhysicsSnapshot s = Snapshot;
+        GetSkillFactors(out double yawDisc, out _, out _, out _, out _, out _);
+
+        double vertScale = SafeMath.FiniteClamp(Multipliers.VerticalClimbScale, 0.05, 3.0, 1.0);
+        double yawScale = SafeMath.FiniteClamp(Multipliers.HorizontalYawScale, 0.0, 3.0, 1.0);
+        double kickZScale = SafeMath.FiniteClamp(Multipliers.KickBackZScale, 0.0, 3.0, 1.0);
+
+        double shotVar = 1.0 + NextGaussian() * 0.025;
+        double pTot = s.TotalImpulseNs * shotVar * strength;
+
+        double pS1;
+        double pS2;
+        double pS3;
+        if (s.BcgImpulseNs > 0.0)
+        {
+            double pBcg = Math.Min(0.78 * pTot, s.BcgImpulseNs * shotVar * strength);
+            double pRet = s.BcgReturnNs * shotVar * strength;
+            pS1 = pTot - pBcg;
+            pS2 = pBcg + pRet;
+            pS3 = -pRet;
+        }
+        else
+        {
+            pS1 = pTot;
+            pS2 = 0.0;
+            pS3 = 0.0;
+        }
+
+        // Left-shoulder stance mirrors shoulder lateral bias cleanly
+        double shoulderSign = Operator.LeftStance ? -1.0 : 1.0;
+
+        // Stage 1: Bullet + Propellant Gas (strictly gas-only compensator torque subtraction!)
+        double rawTau1 = pS1 * s.BoreOffsetM;
+        double tauPitch1 = (rawTau1 - s.CompTorqueNms * shotVar * strength) * vertScale;
+        double yawBias = shoulderSign * pS1 * s.ShoulderLateralM * 0.65;
+        double yawJitter = NextGaussian() * pS1 * 0.011 * yawDisc;
+        double tauYaw1 = (yawBias + yawJitter) * yawScale;
+        double tauRoll1 = s.RiflingRollImpulseNms * shotVar * strength + NextGaussian() * pS1 * 0.0022;
+
+        EnqueuePulse(new TimedPulse
+        {
+            TStart = SimTime,
+            Duration = 0.0025,
+            FzNs = pS1 * kickZScale,
+            TauPitchNms = tauPitch1,
+            TauYawNms = tauYaw1,
+            TauRollNms = tauRoll1,
+            Stage = 1,
+        });
+
+        // Stage 2 + Stage 3: Reciprocating BCG sharing exact same BcgPitchLeverM (zero phantom spring torque!)
+        if (pS2 > 0.0)
+        {
+            double bcgLever = s.BcgPitchLeverM;
+            double tauPitch2 = pS2 * bcgLever * vertScale;
+            double tauYaw2 = (shoulderSign * pS2 * s.ShoulderLateralM * 0.40 + NextGaussian() * pS2 * 0.013 * yawDisc) * yawScale;
+            double tauRoll2 = NextGaussian() * pS2 * 0.0032;
+
+            EnqueuePulse(new TimedPulse
+            {
+                TStart = SimTime + s.BcgBottomTimeS,
+                Duration = Math.Max(0.004, s.BcgBottomDurS),
+                FzNs = pS2 * kickZScale,
+                TauPitchNms = tauPitch2,
+                TauYawNms = tauYaw2,
+                TauRollNms = tauRoll2,
+                Stage = 2,
+            });
+
+            if (Math.Abs(pS3) > 1e-6)
+            {
+                double tauPitch3 = pS3 * bcgLever * vertScale;
+                double tauYaw3 = NextGaussian() * Math.Abs(pS3) * 0.005 * yawDisc * yawScale;
+                EnqueuePulse(new TimedPulse
+                {
+                    TStart = SimTime + s.BcgReturnTimeS,
+                    Duration = 0.009,
+                    FzNs = pS3 * kickZScale,
+                    TauPitchNms = tauPitch3,
+                    TauYawNms = tauYaw3,
+                    TauRollNms = 0.0,
+                    Stage = 3,
+                });
+            }
+        }
+    }
+
+    private static double RaisedCosineCdf(double u)
+    {
+        if (u <= 0.0) return 0.0;
+        if (u >= 1.0) return 1.0;
+        return u - Math.Sin(2.0 * Math.PI * u) / (2.0 * Math.PI);
+    }
+
+    public SimOutput Step(double dt, bool isTriggerHeld)
+    {
+        double clampedDt = SafeMath.FiniteClamp(dt, 0.0, 0.10, 0.0);
+        _accumDt += clampedDt;
+
+        double camScale = SafeMath.Clamp(Assists.CameraClimbScale, 0.0, 1.0);
+        double startTorsoP = _torsoPitch;
+        double startTorsoY = _torsoYaw;
+        double alignCamP = 0.0;
+        double alignCamY = 0.0;
+
+        int steps = 0;
+        while (_accumDt >= SubstepDt - 1e-12 && steps < 48)
+        {
+            Substep(SubstepDt, isTriggerHeld, ref alignCamP, ref alignCamY);
+            _accumDt -= SubstepDt;
+            steps++;
+        }
+
+        // Guard against any pathological numeric overflow
+        if (!SafeMath.IsFinite(_z) || !SafeMath.IsFinite(_pitch) || !SafeMath.IsFinite(_yaw)
+            || !SafeMath.IsFinite(_roll) || !SafeMath.IsFinite(_torsoPitch) || !SafeMath.IsFinite(_torsoYaw))
+        {
+            ClearTransientState();
+            return default;
+        }
+
+        double deltaCamP = ((_torsoPitch - startTorsoP) * camScale + alignCamP) * SafeMath.RadToDeg;
+        double deltaCamY = ((_torsoYaw - startTorsoY) * camScale + alignCamY) * SafeMath.RadToDeg;
+
+        // Safety clamp on per-tick camera delta (never snap camera wildly on extreme modded ammo)
+        deltaCamP = SafeMath.Clamp(deltaCamP, -12.0, 12.0);
+        deltaCamY = SafeMath.Clamp(deltaCamY, -12.0, 12.0);
+
+        double shockScale = SafeMath.FiniteClamp(Multipliers.CheekShockScale, 0.0, 2.5, 1.0);
+
+        return new SimOutput(
+            handPosZMeters: SafeMath.Clamp(_z, -0.04, 0.12),
+            handPitchDeg: SafeMath.Clamp(HandPitchViewRad * SafeMath.RadToDeg, -25.0, 45.0),
+            handYawDeg: SafeMath.Clamp(HandYawViewRad * SafeMath.RadToDeg, -30.0, 30.0),
+            handRollDeg: SafeMath.Clamp(_roll * SafeMath.RadToDeg, -25.0, 25.0),
+            deltaCamPitchDeg: deltaCamP,
+            deltaCamYawDeg: deltaCamY,
+            cheekShockDeg: SafeMath.Clamp(_shock * SafeMath.RadToDeg * shockScale, -8.0, 10.0),
+            torsoPitchDeg: _torsoPitch * SafeMath.RadToDeg,
+            torsoYawDeg: _torsoYaw * SafeMath.RadToDeg,
+            elasticPitchDeg: _pitch * SafeMath.RadToDeg,
+            uncompPitchDeg: _uncompPitch * SafeMath.RadToDeg,
+            totalMuzzlePitchDeg: TotalMuzzlePitchRad * SafeMath.RadToDeg,
+            totalMuzzleYawDeg: TotalMuzzleYawRad * SafeMath.RadToDeg,
+            camPitchViewDeg: CamPitchViewRad * SafeMath.RadToDeg,
+            camYawViewDeg: CamYawViewRad * SafeMath.RadToDeg,
+            activeTorqueNm: _activePitchEffort
+        );
+    }
+
+    private void Substep(double h, bool isTriggerHeld, ref double alignCamP, ref double alignCamY)
+    {
+        double t0 = SimTime;
+        double t1 = t0 + h;
+        SimTime = t1;
+        _timeSinceLastShot += h;
+
+        GetSkillFactors(out double yawDisc, out double delayS, out double torsoBrace, out double gripLock, out double ergoBonus, out double sightRec);
+
+        // Clamped reaction readiness timer (never leaks across pauses!)
+        double maxReady = delayS + 0.14;
+        if (isTriggerHeld || _timeSinceLastShot < 0.16)
+            _firingActiveTime = Math.Min(maxReady, _firingActiveTime + h);
+        else
+            _firingActiveTime = Math.Max(0.0, _firingActiveTime - h * 2.5);
+
+        // 1. Exact analytical raised-cosine substep averaging over [t0, t1] (zero aliasing!)
+        double fz = 0.0, tp = 0.0, ty = 0.0, tr = 0.0;
+        double f1 = 0.0, f2 = 0.0, f3 = 0.0;
+        int writeIdx = 0;
+        for (int i = 0; i < _pulseCount; i++)
+        {
+            ref readonly TimedPulse p = ref _pulses[i];
+            double tEnd = p.TStart + p.Duration;
+            if (t1 > p.TStart && t0 < tEnd)
+            {
+                double u0 = (t0 - p.TStart) / p.Duration;
+                double u1 = (t1 - p.TStart) / p.Duration;
+                double frac = RaisedCosineCdf(u1) - RaisedCosineCdf(u0);
+                double invDt = frac / h;
+                double pfz = p.FzNs * invDt;
+                fz += pfz;
+                tp += p.TauPitchNms * invDt;
+                ty += p.TauYawNms * invDt;
+                tr += p.TauRollNms * invDt;
+                if (p.Stage == 1) f1 += pfz;
+                else if (p.Stage == 2) f2 += pfz;
+                else f3 += pfz;
+            }
+            if (tEnd > t1 - 1e-6)
+            {
+                if (writeIdx != i)
+                    _pulses[writeIdx] = p;
+                writeIdx++;
+            }
+        }
+        _pulseCount = writeIdx;
+        LastForceZ = fz;
+        LastStage1N = f1;
+        LastStage2N = f2;
+        LastStage3N = f3;
+
+        // =========================================================================
+        // PART A: TRUE BIOMECHANICAL PHYSICS (100% independent of Game Assists!)
+        // =========================================================================
+        WeaponPhysicsSnapshot s = Snapshot;
+        GetStanceFactors(out double mM, out double kM, out double cM, out double yM);
+
+        double effErgo = SafeMath.Clamp(Mods.TotalErgonomics + ergoBonus, 0.0, 100.0);
+        double effErgoFactor = 0.65 + (effErgo / 100.0) * 0.75;
+
+        double mEff = s.WeaponMassKg + (1.6 + 5.2 * s.StockCoupling) * mM;
+        double iP = s.PitchInertia + (0.04 + 0.14 * s.StockCoupling) * mM;
+        double iY = s.YawInertia + (0.04 + 0.13 * s.StockCoupling) * mM;
+        double iR = s.RollInertia + 0.015 * mM;
+
+        double kZ0 = (620.0 + 1150.0 * s.StockCoupling) * kM * torsoBrace;
+        double kZ = kZ0 * (1.0 + 3200.0 * _z * _z);
+        double cZ = 2.0 * 0.76 * Math.Sqrt(kZ0 * mEff) * cM;
+
+        double ctrl = s.HandLeverage * effErgoFactor * kM * gripLock;
+        double kP0 = (26.0 + 50.0 * s.StockCoupling) * ctrl;
+        double kP = kP0 * (1.0 + 18.0 * _pitch * _pitch);
+        double cP = 2.0 * 0.68 * Math.Sqrt(kP0 * iP) * cM * (0.85 + 0.15 * effErgoFactor);
+
+        double kY0 = (24.0 + 46.0 * s.StockCoupling) * ctrl;
+        double kY = kY0 * (1.0 + 20.0 * _yaw * _yaw);
+        double cY = 2.0 * 0.70 * Math.Sqrt(kY0 * iY) * cM;
+
+        double kR0 = 8.0 * ctrl;
+        double cR = 2.0 * 0.65 * Math.Sqrt(kR0 * iR) * cM;
+
+        // Velocity-Space Burgers Dashpot (energy-consistent torso yield, zero single-shot undershoot)
+        double activeGain = SafeMath.Clamp((_firingActiveTime - delayS) / 0.12, 0.0, 1.0);
+        double physBrace = 1.0 - 0.18 * activeGain;
+        double ergoYield = 1.12 - 0.24 * (effErgoFactor - 0.65) / 0.75;
+        double compliance = SafeMath.FiniteClamp(Operator.TorsoCompliance, 0.35, 2.0, 1.0);
+
+        double yieldRateP = 3.6 * compliance * yM * physBrace * ergoYield / torsoBrace;
+        double torsoVelP = _pitch >= 0.0 ? (yieldRateP * _pitch) : (0.35 * yieldRateP * _pitch);
+
+        double yieldRateY = 2.3 * compliance * yM * physBrace * yawDisc / torsoBrace;
+        double torsoVelY = yieldRateY * _yaw;
+
+        double relVp = _vpitch - torsoVelP;
+        double relVy = _vyaw - torsoVelY;
+
+        double targetActiveP = (kP0 * 0.30 * _pitch + cP * 0.18 * Math.Max(0.0, relVp)) * activeGain;
+        double targetActiveY = (kY0 * 0.25 * _yaw) * activeGain;
+        _activePitchEffort += (targetActiveP - _activePitchEffort) * (h / 0.075);
+        _activeYawEffort += (targetActiveY - _activeYawEffort) * (h / 0.075);
+
+        double az = (fz - kZ * _z - cZ * _vz) / mEff;
+        _vz += az * h;
+        _z += _vz * h;
+
+        double ap = (tp - kP * _pitch - cP * relVp - _activePitchEffort) / iP;
+        _vpitch += ap * h;
+        _torsoPitch += torsoVelP * h;
+        _uncompPitch += torsoVelP * h;
+        _pitch += (_vpitch - torsoVelP) * h;
+
+        double ay = (ty - kY * _yaw - cY * relVy - _activeYawEffort) / iY;
+        _vyaw += ay * h;
+        _torsoYaw += torsoVelY * h;
+        _uncompYaw += torsoVelY * h;
+        _yaw += (_vyaw - torsoVelY) * h;
+
+        double ar = (tr - kR0 * _roll - cR * _vroll) / iR;
+        _vroll += ar * h;
+        _roll += _vroll * h;
+
+        // Cheek-weld / blast head transient shock (28 Hz critically damped)
+        double mountDamp = 1.06 - 0.16 * (sightRec - 0.85) / 0.40;
+        double shockDrive = ((Math.Max(0.0, az) * 0.0012 * s.CheekShockFactor) + (f1 * 0.0000014 * s.BlastConcussion)) * mountDamp;
+        const double kSh = 1150.0;
+        double cSh = 2.0 * 0.82 * Math.Sqrt(kSh);
+        double aSh = shockDrive * 85.0 - kSh * _shock - cSh * _vshock;
+        _vshock += aSh * h;
+        _shock += _vshock * h;
+
+        // =========================================================================
+        // PART B: STRICTLY UNCOUPLED GAMEPLAY / CONTROL ASSISTS
+        // =========================================================================
+        double autoComp = SafeMath.Clamp(Assists.InBurstAutoComp, 0.0, 1.0);
+        if (activeGain > 0.0 && autoComp > 0.001)
+        {
+            double compRate = 4.2 * autoComp * activeGain * torsoBrace * effErgoFactor;
+            double decayP = 1.0 - Math.Exp(-compRate * h);
+            double decayY = 1.0 - Math.Exp(-compRate * 0.45 * h);
+            if (_uncompPitch > 0.0)
+            {
+                double sp = _uncompPitch * decayP;
+                _torsoPitch -= sp;
+                _uncompPitch -= sp;
+            }
+            if (Math.Abs(_uncompYaw) > 1e-6)
+            {
+                double sy = _uncompYaw * decayY;
+                _torsoYaw -= sy;
+                _uncompYaw -= sy;
+            }
+        }
+
+        double autoRec = SafeMath.Clamp(Assists.AutoRecovery, 0.0, 1.0);
+        double camScale = SafeMath.Clamp(Assists.CameraClimbScale, 0.0, 1.0);
+        if (!isTriggerHeld && _timeSinceLastShot > 0.12)
+        {
+            if (autoRec > 0.001)
+            {
+                double recRate = (7.2 * autoRec) * effErgoFactor * sightRec * (0.75 + 0.25 * kM);
+                double decayP = 1.0 - Math.Exp(-recRate * h);
+                double decayY = 1.0 - Math.Exp(-recRate * 0.85 * h);
+                if (Math.Abs(_uncompPitch) > 1e-6)
+                {
+                    double sp = _uncompPitch * decayP;
+                    _torsoPitch -= sp;
+                    _uncompPitch -= sp;
+                }
+                if (Math.Abs(_uncompYaw) > 1e-6)
+                {
+                    double sy = _uncompYaw * decayY;
+                    _torsoYaw -= sy;
+                    _uncompYaw -= sy;
+                }
+            }
+            else if (camScale < 0.999)
+            {
+                // Pure CS mode with Cam Climb Scale < 100%: realign eye to final rifle angle on release
+                // Total muzzle pitch stays 100% invariant (camera shifts by +(1-s)*f while hand shifts by -(1-s)*f).
+                double alignDecay = 1.0 - Math.Exp(-6.0 * h);
+                double fp = _torsoPitch * alignDecay;
+                double fy = _torsoYaw * alignDecay;
+                _aimPitch += fp;
+                _torsoPitch -= fp;
+                alignCamP += fp;
+                _aimYaw += fy;
+                _torsoYaw -= fy;
+                alignCamY += fy;
+            }
+        }
+    }
+}

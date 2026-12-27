@@ -1,0 +1,458 @@
+using System;
+using System.Collections.Generic;
+using PhysicallyAccurateRecoil.Core;
+
+namespace PhysicallyAccurateRecoil.Tests;
+
+internal static class Program
+{
+    private static int _passed;
+
+    private static void Assert(bool cond, string message)
+    {
+        if (!cond)
+            throw new Exception("ASSERTION FAILED: " + message);
+        _passed++;
+    }
+
+    private static void AssertNear(double actual, double expected, double tol, string label)
+    {
+        double diff = Math.Abs(actual - expected);
+        if (!SafeMath.IsFinite(actual) || diff > tol)
+            throw new Exception($"ASSERTION FAILED ({label}): expected {expected:G10}, got {actual:G10} (diff={diff:E3} > tol={tol:E3})");
+        _passed++;
+    }
+
+    private static (WeaponArchetype, AmmoPhysicsInput, WeaponModInput) MakeM4A1()
+    {
+        var spec = new WeaponArchetype
+        {
+            Name = "M4A1 14.5\" (DI)",
+            Action = ActionType.DirectImpingement,
+            Rpm = 800,
+            IsPistol = false,
+            BoreOffsetInlineM = 0.019,
+            BcgMassKg = 0.33,
+            BcgHeightOffsetM = 0.002,
+            BcgTravelM = 0.095,
+            BaseMoa = 1.82,
+            IsSmoothbore = false,
+            RiflingTwistM = 0.178,
+        };
+        var ammo = new AmmoPhysicsInput
+        {
+            Name = "5.56x45 M855A1",
+            Caliber = "Caliber556x45NATO",
+            BulletMassGrams = 4.0,
+            ProjectileCount = 1,
+            InitialSpeedMps = 945.0,
+            CartridgeWeightKg = 0.012,
+            BulletDiameterMm = 5.56,
+        };
+        var mods = new WeaponModInput
+        {
+            BarrelLengthIn = 14.5,
+            PresetBarrelLengthIn = 14.5,
+            RefBarrelLengthIn = 16.0,
+            BarrelVelocityPct = -6.5,
+            BarrelWeightKg = 0.509,
+            MuzzleType = MuzzleType.FlashHider,
+            MuzzleRecoilPct = -5.0,
+            MuzzleWeightKg = 0.064,
+            StockType = StockType.Inline,
+            StockRecoilPct = -22.0,
+            StockWeightKg = 0.857,
+            HandguardReachM = 0.28,
+            TotalErgonomics = 52.0,
+            ChassisMassKg = 1.500,
+            AmmoMassKg = 30 * 0.012,
+        };
+        return (spec, ammo, mods);
+    }
+
+    private static (WeaponArchetype, AmmoPhysicsInput, WeaponModInput) MakeAK74M()
+    {
+        var spec = new WeaponArchetype
+        {
+            Name = "AK-74M 5.45x39",
+            Action = ActionType.LongStrokePiston,
+            Rpm = 650,
+            IsPistol = false,
+            BoreOffsetInlineM = 0.020,
+            BcgMassKg = 0.52,
+            BcgHeightOffsetM = 0.011,
+            BcgTravelM = 0.115,
+            BaseMoa = 1.99,
+            IsSmoothbore = false,
+            RiflingTwistM = 0.200,
+        };
+        var ammo = new AmmoPhysicsInput
+        {
+            Name = "5.45x39 PS",
+            Caliber = "Caliber545x39",
+            BulletMassGrams = 3.4,
+            ProjectileCount = 1,
+            InitialSpeedMps = 890.0,
+            CartridgeWeightKg = 0.010,
+            BulletDiameterMm = 5.45,
+        };
+        var mods = new WeaponModInput
+        {
+            BarrelLengthIn = 16.3,
+            PresetBarrelLengthIn = 16.3,
+            RefBarrelLengthIn = 16.3,
+            BarrelVelocityPct = 1.8,
+            BarrelWeightKg = 0.660,
+            MuzzleType = MuzzleType.MuzzleBrake,
+            MuzzleRecoilPct = -7.0,
+            MuzzleWeightKg = 0.100,
+            StockType = StockType.Inline,
+            StockRecoilPct = -22.0,
+            StockWeightKg = 0.350,
+            HandguardReachM = 0.25,
+            TotalErgonomics = 49.0,
+            ChassisMassKg = 2.490,
+            AmmoMassKg = 30 * 0.010,
+        };
+        return (spec, ammo, mods);
+    }
+
+    private static (WeaponArchetype, AmmoPhysicsInput, WeaponModInput) MakeSaiga12()
+    {
+        var spec = new WeaponArchetype
+        {
+            Name = "Saiga-12K",
+            Action = ActionType.LongStrokePiston,
+            Rpm = 350,
+            IsPistol = false,
+            BoreOffsetInlineM = 0.022,
+            BcgMassKg = 0.62,
+            BcgHeightOffsetM = 0.012,
+            BcgTravelM = 0.125,
+            BaseMoa = 12.0,
+            IsSmoothbore = true,
+            RiflingTwistM = 0.0,
+        };
+        var ammo = new AmmoPhysicsInput
+        {
+            Name = "12/70 Lead Slug",
+            Caliber = "Caliber12g",
+            BulletMassGrams = 36.6,
+            ProjectileCount = 1,
+            InitialSpeedMps = 370.0,
+            CartridgeWeightKg = 0.050,
+            BulletDiameterMm = 18.5,
+            WadMassGrams = 2.5,
+        };
+        var mods = new WeaponModInput
+        {
+            BarrelLengthIn = 17.0,
+            PresetBarrelLengthIn = 17.0,
+            RefBarrelLengthIn = 17.0,
+            BarrelVelocityPct = 2.7,
+            BarrelWeightKg = 0.780,
+            MuzzleType = MuzzleType.Bare,
+            MuzzleRecoilPct = 0.0,
+            MuzzleWeightKg = 0.070,
+            StockType = StockType.DropComb,
+            StockRecoilPct = -24.0,
+            StockWeightKg = 0.350,
+            HandguardReachM = 0.27,
+            TotalErgonomics = 57.0,
+            ChassisMassKg = 2.400,
+            AmmoMassKg = 10 * 0.050,
+        };
+        return (spec, ammo, mods);
+    }
+
+    private static (List<SimOutput>, List<double>) RunBurst(
+        WeaponArchetype spec,
+        AmmoPhysicsInput ammo,
+        WeaponModInput mods,
+        PhysicsOperatorState? op = null,
+        GameAssistConfig? assists = null,
+        int numShots = 10,
+        double settleS = 0.6,
+        double frameHz = 60.0)
+    {
+        var sim = new RecoilSimulator(spec, ammo, mods, op, assists, seed: 42, strictSandboxParity: true);
+        double dt = 1.0 / frameHz;
+        double interval = 60.0 / Math.Max(40.0, spec.Rpm);
+        var samples = new List<SimOutput>();
+        var shotPitches = new List<double>();
+        double nextShot = 0.0;
+        int fired = 0;
+        double tEnd = (numShots - 1) * interval + settleS;
+        int steps = (int)Math.Ceiling(tEnd / dt);
+
+        for (int i = 0; i <= steps; i++)
+        {
+            double now = i * dt;
+            if (fired < numShots && now >= nextShot - 1e-9)
+            {
+                shotPitches.Add(sim.TotalMuzzlePitchRad * SafeMath.RadToDeg);
+                sim.FireShot();
+                fired++;
+                nextShot += interval;
+            }
+            bool held = fired < numShots;
+            samples.Add(sim.Step(dt, held));
+        }
+
+        return (samples, shotPitches);
+    }
+
+    public static int Main()
+    {
+        Console.WriteLine("=== PhysicallyAccurateRecoil.Core Verification Suite ===");
+
+        // 1. Default configuration sanity (Pure Physics / CS + Skills OFF)
+        var defOp = new PhysicsOperatorState();
+        var defAs = new GameAssistConfig();
+        Assert(!defOp.EnableRecoilControl && !defOp.EnableWeaponSkill, "Skills must default to OFF");
+        AssertNear(defAs.AutoRecovery, 0.0, 1e-12, "Default AutoRecovery");
+        AssertNear(defAs.InBurstAutoComp, 0.0, 1e-12, "Default InBurstAutoComp");
+        AssertNear(defAs.CameraClimbScale, 1.0, 1e-12, "Default CameraClimbScale");
+        Assert(defAs.CompensationAware, "Default CompensationAware must be true");
+        Console.WriteLine("[PASS] Defaults: Pure Physics / CS + Skills OFF");
+
+        // 2. Python recoil_sim.py exact numerical parity checks
+        var (m4Spec, m4Ammo, m4Mods) = MakeM4A1();
+        var m4Snap = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Mods, strictSandboxParity: true);
+        AssertNear(m4Snap.WeaponMassKg, 3.29, 1e-6, "M4A1 mass");
+        AssertNear(m4Snap.ActualVelocityMps, 883.575, 1e-3, "M4A1 velocity");
+        AssertNear(m4Snap.TotalImpulseNs, 5.68, 0.015, "M4A1 total impulse");
+
+        var (akSpec, akAmmo, akMods) = MakeAK74M();
+        var akSnap = PhysicsSynthesizer.Synthesize(akSpec, akAmmo, akMods, strictSandboxParity: true);
+        AssertNear(akSnap.WeaponMassKg, 3.90, 1e-6, "AK-74M mass");
+        AssertNear(akSnap.TotalImpulseNs, 3.97, 0.015, "AK-74M total impulse");
+
+        var (sgSpec, sgAmmo, sgMods) = MakeSaiga12();
+        var sgSnap = PhysicsSynthesizer.Synthesize(sgSpec, sgAmmo, sgMods, strictSandboxParity: true);
+        AssertNear(sgSnap.WeaponMassKg, 4.10, 1e-6, "Saiga-12K mass");
+        AssertNear(sgSnap.TotalImpulseNs, 16.80, 0.03, "Saiga-12K total impulse");
+        AssertNear(sgSnap.RiflingRollImpulseNms, 0.0, 1e-12, "Saiga smoothbore zero rifling torque");
+        Assert(m4Snap.RiflingRollImpulseNms < 0.0, "M4A1 right-hand rifling torque < 0");
+        Console.WriteLine($"[PASS] Python parity: M4A1={m4Snap.TotalImpulseNs:F2} N*s, AK-74M={akSnap.TotalImpulseNs:F2} N*s, Saiga={sgSnap.TotalImpulseNs:F2} N*s");
+
+        // 3. FPS invariance (50 Hz EFT FixedUpdate vs 60 Hz vs 240 Hz on identical shot schedule)
+        var sim50 = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42, strictSandboxParity: true);
+        var sim60 = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42, strictSandboxParity: true);
+        var sim240 = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42, strictSandboxParity: true);
+        // Fire 5 shots at 600 RPM (0.10 s interval = exact multiple of 1/50, 1/60, and 1/240!)
+        for (int s = 0; s < 5; s++)
+        {
+            sim50.FireShot(); sim60.FireShot(); sim240.FireShot();
+            for (int k = 0; k < 5; k++) sim50.Step(1.0 / 50.0, isTriggerHeld: true);
+            for (int k = 0; k < 6; k++) sim60.Step(1.0 / 60.0, isTriggerHeld: true);
+            for (int k = 0; k < 24; k++) sim240.Step(1.0 / 240.0, isTriggerHeld: true);
+        }
+        double diff50 = Math.Abs(sim50.TotalMuzzlePitchRad - sim240.TotalMuzzlePitchRad) * SafeMath.RadToDeg;
+        double diff60 = Math.Abs(sim60.TotalMuzzlePitchRad - sim240.TotalMuzzlePitchRad) * SafeMath.RadToDeg;
+        AssertNear(diff50, 0.0, 1e-6, "50Hz EFT FixedUpdate vs 240Hz invariance");
+        AssertNear(diff60, 0.0, 1e-6, "60Hz vs 240Hz invariance");
+        Console.WriteLine($"[PASS] 50/60/240 Hz FPS invariance: 50Hz diff={diff50:E2} deg, 60Hz diff={diff60:E2} deg");
+
+        // 4. Camera Climb Scale invariance (100% vs 0% produces identical physical muzzle trajectory)
+        var (_, shSc1) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { CameraClimbScale = 1.0 });
+        var (_, shSc0) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { CameraClimbScale = 0.0 });
+        double maxScDiff = 0.0;
+        for (int i = 0; i < shSc1.Count; i++)
+            maxScDiff = Math.Max(maxScDiff, Math.Abs(shSc1[i] - shSc0[i]));
+        AssertNear(maxScDiff, 0.0, 1e-9, "CamClimbScale invariance");
+        Console.WriteLine($"[PASS] CamClimbScale invariance: max diff = {maxScDiff:E2} deg");
+
+        // 5. Exact 1st-shot Assist Uncoupling (0% vs 100% assists identical during first 100 ms)
+        var (s0, _) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { AutoRecovery = 0.0, InBurstAutoComp = 0.0 }, numShots: 1, settleS: 0.10);
+        var (s1, _) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { AutoRecovery = 1.0, InBurstAutoComp = 1.0 }, numShots: 1, settleS: 0.10);
+        double maxUnc = 0.0;
+        for (int i = 0; i < Math.Min(s0.Count, s1.Count); i++)
+            maxUnc = Math.Max(maxUnc, Math.Abs(s0[i].TotalMuzzlePitchDeg - s1[i].TotalMuzzlePitchDeg));
+        AssertNear(maxUnc, 0.0, 1e-9, "1st-shot assist uncoupling");
+        Console.WriteLine($"[PASS] 1st-shot assist uncoupling: max diff = {maxUnc:E2} deg");
+
+        // 6. Zero single-shot elastic pitch undershoot (velocity-space Burgers dashpot)
+        var (m4One, _) = RunBurst(m4Spec, m4Ammo, m4Mods, numShots: 1, settleS: 0.6);
+        double minEl = double.PositiveInfinity;
+        foreach (var s in m4One) minEl = Math.Min(minEl, s.ElasticPitchDeg);
+        Assert(minEl > -0.005, $"Unexpected elastic undershoot: {minEl:F4} deg");
+        Console.WriteLine($"[PASS] Zero elastic undershoot: min elastic pitch = {minEl:+0.0000} deg");
+
+        // 7. Live EFT FilterExternalMouseInput 1:1 mouse sensitivity & zero gun-vs-camera split
+        var simTk = new RecoilSimulator(akSpec, akAmmo, akMods,
+            op: new PhysicsOperatorState { EnableRecoilControl = true, RecoilControlLevel = 20 },
+            assists: new GameAssistConfig { AutoRecovery = 0.85, InBurstAutoComp = 0.75, CameraClimbScale = 0.75, CompensationAware = true });
+        double simulatedEftCamPitch = 0.0;
+        for (int burst = 0; burst < 3; burst++)
+        {
+            for (int sh = 0; sh < 12; sh++)
+            {
+                simTk.FireShot();
+                for (int k = 0; k < 22; k++)
+                {
+                    double totalMuz = simulatedEftCamPitch + simTk.HandPitchViewRad * SafeMath.RadToDeg;
+                    if (totalMuz > 0.0)
+                    {
+                        double pullDeg = -totalMuz * 6.0 * RecoilSimulator.SubstepDt;
+                        double handBefore = simTk.HandPitchViewRad * SafeMath.RadToDeg;
+                        simTk.FilterExternalMouseInput(pullDeg, 0.0, out double camDelta, out _);
+                        double handAfter = simTk.HandPitchViewRad * SafeMath.RadToDeg;
+                        // Verify exact 1:1 mouse response: camDelta + (handAfter - handBefore) == pullDeg!
+                        AssertNear(camDelta + (handAfter - handBefore), pullDeg, 1e-9, "1:1 EFT mouse sensitivity");
+                        simulatedEftCamPitch += camDelta;
+                    }
+                    var o = simTk.Step(RecoilSimulator.SubstepDt, isTriggerHeld: true);
+                    simulatedEftCamPitch += o.DeltaCamPitchDeg;
+                }
+            }
+            for (int k = 0; k < 240; k++)
+            {
+                var o = simTk.Step(RecoilSimulator.SubstepDt, isTriggerHeld: false);
+                simulatedEftCamPitch += o.DeltaCamPitchDeg;
+            }
+        }
+        double splitDeg = Math.Abs(simTk.HandPitchViewRad * SafeMath.RadToDeg);
+        Assert(splitDeg < 0.02, $"Permanent gun-vs-cam split in EFT mode: {splitDeg:F4} deg");
+        Console.WriteLine($"[PASS] EFT 1:1 mouse filter & multi-burst alignment: post-settle split = {splitDeg:F4} deg");
+
+        // 8. Pure Physics / CS mouse pass-through check (CamClimbScale == 1.0 modifies NOTHING)
+        var simCs = new RecoilSimulator(m4Spec, m4Ammo, m4Mods);
+        simCs.FireShot();
+        simCs.Step(0.05, true);
+        simCs.FilterExternalMouseInput(-2.5, 1.25, out double csCamP, out double csCamY);
+        AssertNear(csCamP, -2.5, 1e-12, "Pure CS raw mouse pitch passthrough");
+        AssertNear(csCamY, 1.25, 1e-12, "Pure CS raw mouse yaw passthrough");
+        Console.WriteLine("[PASS] Pure Physics / CS mouse passthrough is 100% raw");
+
+        // 9. Shotgun BSG DB typo & 8-pellet perf-cap fallback guard (7mm, 5.25mm, Flechette, KS-23, Volna-R)
+        var ammo7mm = new AmmoPhysicsInput { Caliber = "Caliber12g", BulletMassGrams = 0.09, ProjectileCount = 8, CartridgeWeightKg = 0.050, InitialSpeedMps = 415.0 };
+        var ammoFlech = new AmmoPhysicsInput { Caliber = "Caliber12g", BulletMassGrams = 0.47, ProjectileCount = 8, CartridgeWeightKg = 0.040, InitialSpeedMps = 320.0 };
+        var ammoVolna = new AmmoPhysicsInput { Caliber = "Caliber23x75", BulletMassGrams = 0.0, ProjectileCount = 8, CartridgeWeightKg = 0.080, InitialSpeedMps = 270.0 };
+        var ammoBarrikada = new AmmoPhysicsInput { Caliber = "Caliber23x75", BulletMassGrams = 80.0, ProjectileCount = 1, CartridgeWeightKg = 0.080, InitialSpeedMps = 420.0 };
+        Assert(ammo7mm.ComputeTotalEjectaKg() > 0.030, $"7mm ejecta too small: {ammo7mm.ComputeTotalEjectaKg()}");
+        Assert(ammoFlech.ComputeTotalEjectaKg() > 0.025, $"Flechette ejecta too small: {ammoFlech.ComputeTotalEjectaKg()}");
+        Assert(ammoVolna.ComputeTotalEjectaKg() > 0.045, $"Volna-R ejecta too small: {ammoVolna.ComputeTotalEjectaKg()}");
+        Assert(ammoBarrikada.ComputeTotalEjectaKg() < 0.065, $"Barrikada ejecta over-counted shell: {ammoBarrikada.ComputeTotalEjectaKg()}");
+        Console.WriteLine($"[PASS] Shotgun DB guards: 7mm={ammo7mm.ComputeTotalEjectaKg()*1000:F1}g, Flechette={ammoFlech.ComputeTotalEjectaKg()*1000:F1}g, Volna-R={ammoVolna.ComputeTotalEjectaKg()*1000:F1}g, Barrikada={ammoBarrikada.ComputeTotalEjectaKg()*1000:F1}g");
+
+        // 10. WeaponCustomizer stock & foregrip physics deltas + exploit clamping
+        var (_, _, m4Base) = MakeM4A1();
+        var (_, _, m4StockHigh) = MakeM4A1(); m4StockHigh.StockVerticalDeltaM = 0.010; m4StockHigh.StockAxialDeltaM = 0.06;
+        var (_, _, m4Exploit) = MakeM4A1(); m4Exploit.StockVerticalDeltaM = 5.0; m4Exploit.HandguardReachM = 10.0;
+        var sBase = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Base);
+        var sHigh = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4StockHigh);
+        var sExp = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Exploit);
+        Assert(sHigh.BoreOffsetM < sBase.BoreOffsetM - 0.008, "Raising stock comb must reduce bore offset");
+        Assert(sHigh.PitchInertia > sBase.PitchInertia, "Extending stock rearward must increase pitch inertia");
+        Assert(sExp.BoreOffsetM >= 0.005 && sExp.EffectiveHandguardReachM <= 0.52, "Exploit bone drags must stay clamped");
+        Console.WriteLine($"[PASS] WeaponCustomizer deltas & clamps: h={sBase.BoreOffsetM*1000:F1}mm->{sHigh.BoreOffsetM*1000:F1}mm, clamped h={sExp.BoreOffsetM*1000:F1}mm, reach={sExp.EffectiveHandguardReachM*100:F1}cm");
+
+        // 11. Safety > Correctness: NaN / Infinity / Zero / Extreme modded items fuzz test
+        var toxicSpec = new WeaponArchetype { Rpm = double.NaN, BoreOffsetInlineM = double.PositiveInfinity, BcgMassKg = -5.0, RiflingTwistM = double.NaN };
+        var toxicAmmo = new AmmoPhysicsInput { Caliber = "", BulletMassGrams = double.NaN, ProjectileCount = -3, InitialSpeedMps = double.NegativeInfinity, CartridgeWeightKg = double.NaN };
+        var toxicMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = double.NaN, DirectSpeedFactor = double.PositiveInfinity, BarrelLengthIn = -10.0, MuzzleRecoilPct = -9999.0, StockRecoilPct = double.NaN, TotalErgonomics = double.PositiveInfinity };
+        var toxicMult = new AdvancedMultipliers { GlobalRecoilScale = double.NaN, CheekShockScale = double.PositiveInfinity };
+        var toxicSim = new RecoilSimulator(toxicSpec, toxicAmmo, toxicMods, multipliers: toxicMult);
+        for (int i = 0; i < 100; i++)
+        {
+            toxicSim.FireShot(double.NaN);
+            var outp = toxicSim.Step(double.NaN, true);
+            Assert(SafeMath.IsFinite(outp.HandPitchDeg) && SafeMath.IsFinite(outp.HandPosZMeters) && SafeMath.IsFinite(outp.DeltaCamPitchDeg) && SafeMath.IsFinite(outp.CheekShockDeg),
+                "Toxic NaN/Inf inputs produced non-finite output!");
+            var outp2 = toxicSim.Step(0.02, true);
+            Assert(SafeMath.IsFinite(outp2.HandPitchDeg) && SafeMath.IsFinite(outp2.DeltaCamPitchDeg), "Toxic step non-finite");
+        }
+        Console.WriteLine("[PASS] Safety > Correctness fuzz test: 100 shots with NaN/Inf/extreme modded inputs stayed 100% finite");
+
+        // 12. Real Assembly-CSharp.dll Harmony target & parameter-name verification
+        VerifyHarmonyTargets();
+
+        Console.WriteLine($"\nALL {_passed} CORE + HARMONY ASSERTIONS PASSED!");
+        return 0;
+    }
+
+    private static void VerifyHarmonyTargets()
+    {
+        const string asmPath = @"C:\Games\SPT\EscapeFromTarkov_Data\Managed\Assembly-CSharp.dll";
+        if (!System.IO.File.Exists(asmPath))
+        {
+            Console.WriteLine("[SKIP] Assembly-CSharp.dll not present on this machine.");
+            return;
+        }
+
+        using var asm = Mono.Cecil.AssemblyDefinition.ReadAssembly(asmPath);
+        var mod = asm.MainModule;
+
+        void CheckMethod(string typeFullName, string methodName, string[] expectedParamTypes, string[] requiredParamNames)
+        {
+            Mono.Cecil.TypeDefinition? td = null;
+            if (typeFullName.Contains('+'))
+            {
+                string[] parts = typeFullName.Split('+');
+                var outer = mod.GetType(parts[0]);
+                Assert(outer != null, $"Outer type not found: {parts[0]}");
+                foreach (var nt in outer!.NestedTypes)
+                {
+                    if (nt.Name == parts[1]) { td = nt; break; }
+                }
+            }
+            else
+            {
+                td = mod.GetType(typeFullName);
+            }
+            Assert(td != null, $"Type not found in Assembly-CSharp.dll: {typeFullName}");
+
+            Mono.Cecil.MethodDefinition? match = null;
+            foreach (var m in td!.Methods)
+            {
+                if (m.Name != methodName || m.Parameters.Count != expectedParamTypes.Length)
+                    continue;
+                bool ok = true;
+                for (int i = 0; i < expectedParamTypes.Length; i++)
+                {
+                    if (m.Parameters[i].ParameterType.Name != expectedParamTypes[i])
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (ok) { match = m; break; }
+            }
+            Assert(match != null, $"Method signature not found: {typeFullName}.{methodName}({string.Join(", ", expectedParamTypes)})");
+
+            foreach (string reqName in requiredParamNames)
+            {
+                bool found = false;
+                foreach (var p in match!.Parameters)
+                {
+                    if (p.Name == reqName) { found = true; break; }
+                }
+                Assert(found, $"Harmony injected param '{reqName}' not found on {typeFullName}.{methodName}");
+            }
+        }
+
+        CheckMethod("ShotEffector", "SubscribeToWeapon",
+            new[] { "IWeapon", "WeaponBuffsInfo", "Weapon", "FirearmController" },
+            new[] { "activeWeapon", "mainWeaponInHands", "firearms" });
+        CheckMethod("ShotEffector", "OnWeaponParametersChanged",
+            Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("EFT.Player+FirearmController", "Shot",
+            new[] { "Weapon", "Ammo", "Int32", "Boolean" },
+            new[] { "weapon", "ammo", "multiShot" });
+        CheckMethod("EFT.Player+FirearmController", "LauncherShot",
+            new[] { "Launcher", "Ammo" }, Array.Empty<string>());
+        CheckMethod("EFT.Animations.NewRecoil.NewRecoilShotEffect", "AddRecoilForce",
+            new[] { "Single" }, new[] { "incomingForce" });
+        CheckMethod("EFT.Animations.NewRecoil.NewRecoilShotEffect", "FixedUpdate",
+            new[] { "Single" }, new[] { "deltaTime" });
+        CheckMethod("EFT.Animations.ProceduralWeaponAnimation", "AddHandRecoilRotateToCamera",
+            new[] { "Single" }, Array.Empty<string>());
+        CheckMethod("EFT.Player", "Rotate",
+            new[] { "Vector2", "Boolean" }, new[] { "deltaRotation" });
+        CheckMethod("EFT.GameWorld", "Dispose",
+            Array.Empty<string>(), Array.Empty<string>());
+
+        Console.WriteLine("[PASS] All 9 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
+    }
+}
