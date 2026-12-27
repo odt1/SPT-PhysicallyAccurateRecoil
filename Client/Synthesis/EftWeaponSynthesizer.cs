@@ -200,9 +200,11 @@ internal static class EftWeaponSynthesizer
         mods.BarrelLengthIn = estBarrelIn;
         mods.PresetBarrelLengthIn = estBarrelIn;
 
-        // 2. Muzzle device tree (OUTERMOST-DEVICE RULE: QD suppressor seals inner brake/comp!)
+        // 2. Muzzle device tree (OUTERMOST-DEVICE RULE: QD suppressor seals inner brake/comp;
+        //    if no suppressor is mounted, prefer an active brake/compensator over a 0% thread collar/adapter!)
         MuzzleMod? outermostMuzzle = null;
         MuzzleMod? innerAdapterMuzzle = null;
+        int bestMuzzlePriority = -1;
         int bestMuzzleDepth = -1;
         double totalMuzzleTreeWeight = 0.0;
         int muzzleModCount = 0;
@@ -214,15 +216,16 @@ internal static class EftWeaponSynthesizer
                 muzzleModCount++;
                 totalMuzzleTreeWeight += SafeMath.FiniteClamp(mm.Template?.Weight ?? 0.05, 0.0, 2.0, 0.05);
                 int depth = ComputeParentDepth(mm, weapon);
-                bool isSilencer = mm is Silencer;
-                bool bestIsSilencer = outermostMuzzle is Silencer;
+                int prio = GetMuzzleDevicePriority(mm);
+
                 if (outermostMuzzle == null
-                    || (isSilencer && !bestIsSilencer)
-                    || (isSilencer == bestIsSilencer && depth > bestMuzzleDepth))
+                    || prio > bestMuzzlePriority
+                    || (prio == bestMuzzlePriority && depth > bestMuzzleDepth))
                 {
                     if (outermostMuzzle != null)
                         innerAdapterMuzzle = outermostMuzzle;
                     outermostMuzzle = mm;
+                    bestMuzzlePriority = prio;
                     bestMuzzleDepth = depth;
                 }
                 else if (innerAdapterMuzzle == null)
@@ -286,7 +289,7 @@ internal static class EftWeaponSynthesizer
             mods.MuzzleRecoilPct = 0.0;
         }
 
-        // 3. Stock subtree (buffer tube + buttstock + rubber buttpad + Weapon.Folded + HasShoulderContact)
+        // 3. Stock subtree (buffer tube + buttstock + buttpad ONLY; never swallow barrel/HG/sights mounted on a rifle chassis!)
         double stockWeight = 0.0;
         double stockRecoilSum = 0.0;
         bool hasShoulderContactStock = false;
@@ -296,12 +299,22 @@ internal static class EftWeaponSynthesizer
 
         foreach (Mod m in allMods)
         {
-            bool inStockChain = m is Stock || IsUnderParentType<Stock>(m, weapon);
-            if (!inStockChain)
+            bool isStockPiece = m is Stock;
+            bool isStockButtpad = !isStockPiece
+                && !(m is Barrel || m is MuzzleMod || m is Handguard || m is Foregrip || m is PistolGrip || m is Gasblock)
+                && IsDirectChildOfType<Stock>(m, weapon)
+                && IsButtpadOrStockAccessory(m);
+
+            if (!isStockPiece && !isStockButtpad)
                 continue;
 
             stockSubtreeMods.Add(m);
-            stockWeight += SafeMath.FiniteClamp(m.Template?.Weight ?? 0.0, 0.0, 3.0, 0.0);
+            double pieceWt = SafeMath.FiniteClamp(m.Template?.Weight ?? 0.0, 0.0, 3.0, 0.0);
+            // Full rifle chassis (e.g. AXMC, M700 Archangel) act as both receiver chassis and stock;
+            // cap the stock-end weight so the chassis body mass stays properly distributed in coreMassKg.
+            if (m is Stock stMod && IsChassisStock(stMod))
+                pieceWt = Math.Min(pieceWt, 0.85);
+            stockWeight += pieceWt;
             stockRecoilSum += SafeMath.FiniteClamp(m.Template?.Recoil ?? 0.0, -50.0, 20.0, 0.0);
 
             if (m.Template != null && m.Template.HasShoulderContact)
@@ -382,9 +395,10 @@ internal static class EftWeaponSynthesizer
             }
         }
 
-        // 4. Foregrip, Handguard, & Gas Block (with heavy AK gas-tube handguard disambiguation!)
+        // 4. Foregrip, Handguard, PistolGrip, & Gas Block (with heavy AK gas-tube handguard disambiguation!)
         Foregrip? foregripMod = null;
         Handguard? handguardMod = null;
+        PistolGrip? pistolGripMod = null;
         double foregripRec = 0.0;
         double gasBlockRec = 0.0;
         string fgDetail = "None";
@@ -405,6 +419,10 @@ internal static class EftWeaponSynthesizer
                 handguardMod = hg;
                 if (hg.Template != null)
                     hgDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(hg.Template)} (cells={hg.Template.ExtraSizeLeft} rec={hg.Template.Recoil:0.#}%)";
+            }
+            else if (m is PistolGrip pg)
+            {
+                pistolGripMod = pg;
             }
             else if (m is Gasblock gb)
             {
@@ -439,8 +457,11 @@ internal static class EftWeaponSynthesizer
         mods.HandguardReachM = fallbackReachM;
 
         // 5. Live Unscaled Rigid-Body 3D Geometry + com.tyfon.weaponcustomizer Grip & Stock Bone Integration!
-        // Walking localPosition/localRotation up to HandsContainer.Weapon ignores localScale completely,
-        // making measurements 100% immune to EFT's RibcageScaleCurrent (0.65x) FOV compression and draw animations!
+        // Measure strictly between REAL weapon child bones (PistolGrip -> Fireport / Foregrip) in unscaled
+        // rigid weaponTf space so we are 100% immune to:
+        //   - EFT's RibcageScaleCurrent (0.65x) FOV compression
+        //   - Draw/holster animations and stale 34.9 cm dummy Fireport transforms during weapon swap
+        //   - Differing weapon_root origins across EFT/modded prefabs (buttpad vs receiver vs grip)
         string geoSource = "Template";
         bool usedWcStock = false;
         bool usedWcGrip = false;
@@ -449,96 +470,148 @@ internal static class EftWeaponSynthesizer
         try
         {
             Transform? weaponTf = pwa?.HandsContainer?.Weapon;
-            Transform? fireport = pwa?.HandsContainer?.Fireport;
+            Transform? activeFireport = firearmController?.CurrentFireport?.Original ?? pwa?.HandsContainer?.Fireport;
             ContainerCollectionView? ccv = firearmController?.CCV;
 
-            if (weaponTf != null && fireport != null
-                && TryGetRigidTransformRelativeTo(fireport, weaponTf, out Vector3 fireportRigidPos, out Quaternion fireportRigidRot))
+            bool fireportMatchesController = firearmController?.CurrentFireport?.Original == null
+                || ReferenceEquals(activeFireport, firearmController.CurrentFireport.Original);
+
+            if (weaponTf != null && activeFireport != null && fireportMatchesController
+                && TryGetRigidTransformRelativeTo(activeFireport, weaponTf, out Vector3 fireportRigidPos, out Quaternion fireportRigidRot))
             {
-                // In rigid weaponTf space: -Fireport.up = forward toward muzzle, +Fireport.forward = weapon up
-                Vector3 fwdLocal = (fireportRigidRot * Vector3.down);
-                if (fwdLocal.sqrMagnitude < 1e-4f) fwdLocal = new Vector3(0f, -1f, 0f);
-                else fwdLocal.Normalize();
+                // Verify this is the live weapon prefab (not the empty-hands 34.9cm dummy Fireport!)
+                // by confirming at least one real mod bone from this weapon's CCV is a child of weaponTf.
+                bool hasLiveModBone = false;
+                Vector3 pistolGripRigidPos = Vector3.zero;
+                bool hasPistolGripBone = false;
 
-                Vector3 upLocal = (fireportRigidRot * Vector3.forward);
-                if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
-                else upLocal.Normalize();
-
-                double muzzleAheadOfRoot = Vector3.Dot(fireportRigidPos, fwdLocal);
-
-                bool unstockedPistol = arch.IsPistol && !hasEffectiveStock;
-                double pivotBehindRoot = unstockedPistol
-                    ? 0.08
-                    : (hasEffectiveStock
-                        ? SafeMath.Clamp(Math.Abs(pwa!.HandsContainer.RecoilPivot.y), 0.16, 0.34)
-                        : 0.10);
-
-                double measuredMuzzleDist = muzzleAheadOfRoot + pivotBehindRoot;
-                double minValidMuzzle = unstockedPistol ? 0.14 : 0.28;
-                double maxValidMuzzle = unstockedPistol ? 0.55 : 1.55;
-
-                if (muzzleAheadOfRoot > 0.05 && measuredMuzzleDist >= minValidMuzzle && measuredMuzzleDist <= maxValidMuzzle)
+                if (ccv != null)
                 {
-                    mods.MeasuredMuzzleDistM = measuredMuzzleDist;
-                    geoSource = "3D-Rigid";
-                    Vector3 lossy = weaponTf.lossyScale;
-                    string gripGeoInfo = "no-fg";
-                    string stockGeoInfo = "std";
-
-                    if (ccv != null)
+                    if (pistolGripMod != null && TryFindModBone(ccv, pistolGripMod, out Transform? pgBone)
+                        && pgBone != null && TryGetRigidTransformRelativeTo(pgBone, weaponTf, out pistolGripRigidPos, out _))
                     {
-                        // A. Live Foregrip unscaled rigid reach (automatically includes WeaponCustomizer rail slide!)
-                        if (foregripMod != null && TryFindModBone(ccv, foregripMod, out Transform? gripBone)
-                            && gripBone != null
-                            && TryGetRigidTransformRelativeTo(gripBone, weaponTf, out Vector3 gripRigidPos, out _))
+                        hasPistolGripBone = true;
+                        hasLiveModBone = true;
+                    }
+                    else
+                    {
+                        for (int i = 0; i < allMods.Count; i++)
                         {
-                            double axialGripM = Vector3.Dot(gripRigidPos, fwdLocal);
-                            if (axialGripM > -0.05 && axialGripM < muzzleAheadOfRoot + 0.05)
+                            if (TryFindModBone(ccv, allMods[i], out Transform? anyBone)
+                                && anyBone != null && anyBone.IsChildOf(weaponTf))
                             {
-                                double maxReach = Math.Max(0.20, Math.Min(0.48, measuredMuzzleDist - 0.08));
-                                double liveReachM = SafeMath.Clamp(axialGripM + 0.14, 0.14, maxReach);
-                                mods.HandguardReachM = liveReachM;
-                                usedWcGrip = WeaponCustomizerBridge.TryGetLocalDelta(gripBone, out Vector3 gripWcLocal);
-                                mods.HasCustomForegripReach = usedWcGrip;
-                                if (usedWcGrip)
-                                {
-                                    geoSource += "+WC-Grip";
-                                    gripGeoInfo = $"axial={axialGripM * 100:F1}cm (WC d={gripWcLocal.magnitude * 100:F1}cm)";
-                                }
-                                else
-                                {
-                                    gripGeoInfo = $"axial={axialGripM * 100:F1}cm";
-                                }
-                            }
-                        }
-
-                        // B. WeaponCustomizer Stock unscaled rigid delta projected onto fwdLocal / upLocal
-                        if (hasEffectiveStock && stockSubtreeMods.Count > 0)
-                        {
-                            Vector3 totalStockRigidDelta = Vector3.zero;
-                            for (int i = 0; i < stockSubtreeMods.Count; i++)
-                            {
-                                if (TryFindModBone(ccv, stockSubtreeMods[i], out Transform? stockBone)
-                                    && stockBone != null && stockBone.parent != null
-                                    && WeaponCustomizerBridge.TryGetLocalDelta(stockBone, out Vector3 localDeltaInParent)
-                                    && TryGetRigidTransformRelativeTo(stockBone.parent, weaponTf, out _, out Quaternion parentRigidRot))
-                                {
-                                    totalStockRigidDelta += parentRigidRot * localDeltaInParent;
-                                    usedWcStock = true;
-                                }
-                            }
-
-                            if (usedWcStock)
-                            {
-                                mods.StockAxialDeltaM = -Vector3.Dot(totalStockRigidDelta, fwdLocal);
-                                mods.StockVerticalDeltaM = Vector3.Dot(totalStockRigidDelta, upLocal);
-                                geoSource += "+WC-Stock";
-                                stockGeoInfo = $"WC raw dAx={mods.StockAxialDeltaM * 100:+0.0;-0.0;0.0}cm dVt={mods.StockVerticalDeltaM * 1000:+0.0;-0.0;0.0}mm";
+                                hasLiveModBone = true;
+                                break;
                             }
                         }
                     }
+                }
 
-                    rigidGeoDetail = $"fpAhead={muzzleAheadOfRoot * 100:F1}cm + piv={pivotBehindRoot * 100:F1}cm (lossyScale=({lossy.x:F2},{lossy.y:F2},{lossy.z:F2})) | grip={gripGeoInfo} | stock={stockGeoInfo}";
+                if (hasLiveModBone)
+                {
+                    // In rigid weaponTf space: -Fireport.up = forward toward muzzle, +Fireport.forward = weapon up
+                    Vector3 fwdLocal = fireportRigidRot * Vector3.down;
+                    if (fwdLocal.sqrMagnitude < 1e-4f) fwdLocal = new Vector3(0f, -1f, 0f);
+                    else fwdLocal.Normalize();
+
+                    Vector3 upLocal = fireportRigidRot * Vector3.forward;
+                    if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
+                    else upLocal.Normalize();
+
+                    bool unstockedPistol = arch.IsPistol && !hasEffectiveStock;
+                    double fpDot = Vector3.Dot(fireportRigidPos, fwdLocal);
+                    double measuredMuzzleDist;
+                    string originTag;
+
+                    if (hasPistolGripBone)
+                    {
+                        // Exact physical distance from firing hand (PistolGrip) to Fireport + shoulder-to-grip offset
+                        double pgToMuzzle = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
+                        double shoulderBehindGrip = unstockedPistol ? 0.08 : (hasEffectiveStock ? 0.28 : 0.10);
+                        measuredMuzzleDist = pgToMuzzle + shoulderBehindGrip;
+                        originTag = $"pgToFp={pgToMuzzle * 100:F1}cm+sh={shoulderBehindGrip * 100:F0}cm";
+                    }
+                    else
+                    {
+                        // Fallback when weapon has integral pistol grip (e.g. Glock, MP5, SKS, bolt rifles):
+                        // EFT weapon_root already sits near the rear/grip, so only add small rear margin if fpDot < 0.55m
+                        double rearMargin = unstockedPistol ? 0.06 : (fpDot > 0.55 ? 0.08 : 0.20);
+                        measuredMuzzleDist = fpDot + rearMargin;
+                        originTag = $"fpDot={fpDot * 100:F1}cm+rm={rearMargin * 100:F0}cm";
+                    }
+
+                    double minValidMuzzle = unstockedPistol ? 0.14 : 0.30;
+                    double maxValidMuzzle = unstockedPistol ? 0.55 : 1.50;
+
+                    if (measuredMuzzleDist >= minValidMuzzle && measuredMuzzleDist <= maxValidMuzzle)
+                    {
+                        mods.MeasuredMuzzleDistM = measuredMuzzleDist;
+                        geoSource = "3D-Rigid";
+                        string gripGeoInfo = "no-fg";
+                        string stockGeoInfo = "std";
+
+                        if (ccv != null)
+                        {
+                            // A. Live Foregrip rigid reach measured directly from PistolGrip (or weapon_root fallback)
+                            if (foregripMod != null && TryFindModBone(ccv, foregripMod, out Transform? gripBone)
+                                && gripBone != null
+                                && TryGetRigidTransformRelativeTo(gripBone, weaponTf, out Vector3 gripRigidPos, out _))
+                            {
+                                double gripAheadM;
+                                if (hasPistolGripBone)
+                                {
+                                    // Direct physical hand-to-hand distance along the barrel axis!
+                                    gripAheadM = Vector3.Dot(gripRigidPos - pistolGripRigidPos, fwdLocal);
+                                }
+                                else
+                                {
+                                    // Estimate firing-hand position ~26cm ahead of buttpad/root when pistol grip is integral
+                                    gripAheadM = Vector3.Dot(gripRigidPos, fwdLocal) - (fpDot > 0.55 ? 0.26 : 0.0);
+                                }
+
+                                if (gripAheadM >= 0.08 && gripAheadM <= 0.65)
+                                {
+                                    double maxReach = Math.Max(0.22, Math.Min(0.46, measuredMuzzleDist - 0.10));
+                                    double liveReachM = SafeMath.Clamp(gripAheadM, 0.14, maxReach);
+                                    mods.HandguardReachM = liveReachM;
+                                    usedWcGrip = WeaponCustomizerBridge.TryGetLocalDelta(gripBone, out Vector3 gripWcLocal);
+                                    mods.HasCustomForegripReach = usedWcGrip;
+                                    gripGeoInfo = usedWcGrip
+                                        ? $"handSpan={gripAheadM * 100:F1}cm (WC d={gripWcLocal.magnitude * 100:F1}cm)"
+                                        : $"handSpan={gripAheadM * 100:F1}cm";
+                                    if (usedWcGrip)
+                                        geoSource += "+WC-Grip";
+                                }
+                            }
+
+                            // B. WeaponCustomizer Stock unscaled rigid delta projected onto fwdLocal / upLocal
+                            if (hasEffectiveStock && stockSubtreeMods.Count > 0)
+                            {
+                                Vector3 totalStockRigidDelta = Vector3.zero;
+                                for (int i = 0; i < stockSubtreeMods.Count; i++)
+                                {
+                                    if (TryFindModBone(ccv, stockSubtreeMods[i], out Transform? stockBone)
+                                        && stockBone != null && stockBone.parent != null
+                                        && WeaponCustomizerBridge.TryGetLocalDelta(stockBone, out Vector3 localDeltaInParent)
+                                        && TryGetRigidTransformRelativeTo(stockBone.parent, weaponTf, out _, out Quaternion parentRigidRot))
+                                    {
+                                        totalStockRigidDelta += parentRigidRot * localDeltaInParent;
+                                        usedWcStock = true;
+                                    }
+                                }
+
+                                if (usedWcStock)
+                                {
+                                    mods.StockAxialDeltaM = -Vector3.Dot(totalStockRigidDelta, fwdLocal);
+                                    mods.StockVerticalDeltaM = Vector3.Dot(totalStockRigidDelta, upLocal);
+                                    geoSource += "+WC-Stock";
+                                    stockGeoInfo = $"WC raw dAx={mods.StockAxialDeltaM * 100:+0.0;-0.0;0.0}cm dVt={mods.StockVerticalDeltaM * 1000:+0.0;-0.0;0.0}mm";
+                                }
+                            }
+                        }
+
+                        rigidGeoDetail = $"{originTag} | grip={gripGeoInfo} | stock={stockGeoInfo}";
+                    }
                 }
             }
         }
@@ -634,23 +707,59 @@ internal static class EftWeaponSynthesizer
         return depth;
     }
 
-    private static bool IsUnderParentType<T>(Item item, Weapon rootWeapon) where T : Item
+    private static int GetMuzzleDevicePriority(MuzzleMod mm)
     {
-        int guard = 0;
-        Item? cur = item;
-        while (guard < 12 && cur != null && !ReferenceEquals(cur, rootWeapon))
+        if (mm is Silencer)
+            return 3;
+        if (mm.Template is MuzzleModTemplate mmt)
         {
-            ItemAddress? addr = cur.CurrentAddress;
-            if (addr == null)
-                break;
-            Item? parent = addr.Container?.ParentItem;
-            if (parent == null)
-                break;
-            if (parent is T)
-                return true;
-            cur = parent;
-            guard++;
+            if (mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms)
+                return 3;
+            if (mmt.muzzleModType == EMuzzleType.brake || mmt.muzzleModType == EMuzzleType.conpensator)
+                return 2;
+            if (Math.Abs(mmt.Recoil) > 0.5f)
+                return 1;
         }
+        return 0; // 0% thread adapter / collar (should never override an active brake underneath!)
+    }
+
+    private static bool IsDirectChildOfType<T>(Item item, Weapon rootWeapon) where T : Item
+    {
+        if (ReferenceEquals(item, rootWeapon))
+            return false;
+        ItemAddress? addr = item.CurrentAddress;
+        return addr?.Container?.ParentItem is T;
+    }
+
+    private static bool IsButtpadOrStockAccessory(Mod m)
+    {
+        if (m.Template == null)
+            return false;
+        if (m.Template.HasShoulderContact)
+            return true;
+        string slotId = (m.CurrentAddress?.Container as Slot)?.ID ?? string.Empty;
+        string name = ((m.Template.Name ?? "") + " " + (m.Template.ShortName ?? "")).ToLowerInvariant();
+        return slotId.IndexOf("stock", StringComparison.OrdinalIgnoreCase) >= 0
+            || slotId.IndexOf("pad", StringComparison.OrdinalIgnoreCase) >= 0
+            || name.Contains("buttpad") || name.Contains("pad") || name.Contains("recoil_pad") || name.Contains("тыл");
+    }
+
+    private static bool IsChassisStock(Stock st)
+    {
+        try
+        {
+            Slot[]? slots = st.Slots;
+            if (slots == null) return false;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                string id = slots[i]?.ID ?? string.Empty;
+                if (id.IndexOf("barrel", StringComparison.OrdinalIgnoreCase) >= 0
+                    || id.IndexOf("handguard", StringComparison.OrdinalIgnoreCase) >= 0
+                    || id.IndexOf("pistol_grip", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+        }
+        catch { }
         return false;
     }
 

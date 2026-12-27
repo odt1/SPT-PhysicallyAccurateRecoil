@@ -174,14 +174,15 @@ internal static class RecoilController
             }
 
             Transform? weaponTf = _localPwa?.HandsContainer?.Weapon;
-            Transform? fireport = _localPwa?.HandsContainer?.Fireport;
+            Transform? fireport = _localFirearmController?.CurrentFireport?.Original ?? _localPwa?.HandsContainer?.Fireport;
             bool rigidReady = weaponTf != null && fireport != null && fireport.IsChildOf(weaponTf);
             _deferredResynthRetries--;
 
             if (rigidReady)
             {
-                _deferredResynthRetries = 0;
                 ResynthesizeActiveWeapon(resetSimState: false);
+                if (_lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal))
+                    _deferredResynthRetries = 0;
             }
         }
         catch (Exception ex)
@@ -462,7 +463,7 @@ internal static class RecoilController
                     {
                         Plugin.Log.LogInfo(
                             $"[Burst] {Simulator.Archetype.Name} | {_burstShots} rd ({_burstStance}, {(_burstAds ? "ADS" : "Hip")}) | " +
-                            $"Peak HandP={_burstPeakHandP:+0.00;-0.00}deg HandY=+-{_burstPeakHandYAbs:0.00}deg HandZ={_burstPeakZmm:0.1}mm Shock={_burstPeakShockDeg:+0.00;-0.00}deg | " +
+                            $"Peak HandP={_burstPeakHandP:+0.00;-0.00}deg HandY=+-{_burstPeakHandYAbs:0.00}deg HandZ={_burstPeakZmm:F1}mm Shock={_burstPeakShockDeg:+0.00;-0.00}deg | " +
                             $"Net CamClimb={_burstTotalCamP:+0.00;-0.00}deg CamYaw={_burstTotalCamY:+0.00;-0.00}deg | EndSplit={output.HandPitchDeg:+0.00;-0.00}deg");
                     }
                     ResetBurstStats();
