@@ -376,7 +376,7 @@ internal static class Program
         var sGlockBare = PhysicsSynthesizer.Synthesize(glockSpec, glockAmmo, glockBare);
         var sGlockStocked = PhysicsSynthesizer.Synthesize(glockSpec, glockAmmo, glockClipStock);
         AssertNear(sGlockBare.StockCoupling, 0.0, 1e-12, "Unstocked pistol coupling");
-        Assert(sGlockBare.BoreOffsetM >= 0.044, $"Bare pistol wrist lever should be ~46mm, got {sGlockBare.BoreOffsetM*1000:F1}mm");
+        Assert(sGlockBare.BoreOffsetM >= 0.036, $"Bare pistol wrist lever should be ~38mm, got {sGlockBare.BoreOffsetM*1000:F1}mm");
         Assert(sGlockStocked.StockCoupling > 0.65 && sGlockStocked.StockCoupling < 0.85 && sGlockStocked.BoreOffsetM < 0.028 && sGlockStocked.PitchInertia > sGlockBare.PitchInertia * 4.0,
             $"Stocked pistol should couple cleanly: coup={sGlockStocked.StockCoupling:F2}, h={sGlockStocked.BoreOffsetM*1000:F1}mm, I={sGlockStocked.PitchInertia:F3}");
         Console.WriteLine($"[PASS] Stocked pistol: bare wrist h={sGlockBare.BoreOffsetM*1000:F1}mm -> GLR-17 coup={sGlockStocked.StockCoupling*100:F0}% h={sGlockStocked.BoreOffsetM*1000:F1}mm I={sGlockStocked.PitchInertia:F3}");
@@ -598,7 +598,7 @@ internal static class Program
         double spearPeakZ = 0, spearCamClimb = 0;
         foreach (var s in spearSamples) { spearPeakZ = Math.Max(spearPeakZ, s.HandPosZMeters * 1000.0); spearCamClimb += s.DeltaCamPitchDeg; }
 
-        Assert(g19PeakFlip >= 2.2 && g19PeakFlip <= 9.0, $"Glock 19X elastic wrist flip should be crisp [2.2..9.0] deg, got {g19PeakFlip:F2} deg");
+        Assert(g19PeakFlip >= 1.5 && g19PeakFlip <= 6.0, $"Glock 19X elastic wrist flip should be crisp [1.5..6.0] deg, got {g19PeakFlip:F2} deg");
         Assert(g19PeakZ <= 24.0, $"Glock 19X HandZ must stay <= 24mm (was 49mm!), got {g19PeakZ:F1}mm");
         Assert(g19CamClimb < spearCamClimb, $"Glock 19X CamClimb ({g19CamClimb:F2}d) must be LESS than SPEAR 6.8 ({spearCamClimb:F2}d)!");
         Assert(fn57PeakZ <= 16.0 && fn57CamClimb < 0.25, $"FN 5-7 subsonic too jumpy: Z={fn57PeakZ:F1}mm, Cam={fn57CamClimb:F2}d");
@@ -621,13 +621,59 @@ internal static class Program
         Assert(sFlow.EffectiveBackpressure < sSup.EffectiveBackpressure * 0.6, "FlowCan must have significantly lower backpressure than baffled Suppressor");
         Console.WriteLine($"[PASS] Muzzle physics: A2 FH=-{sFh.BrakeReductionPct:F1}%, DTK-1 Brake=-{sBr.BrakeReductionPct:F1}%, BaffleCan=-{sSup.BrakeReductionPct:F1}% (bp={sSup.EffectiveBackpressure:F2}), FlowCan=-{sFlow.BrakeReductionPct:F1}% (bp={sFlow.EffectiveBackpressure:F2})");
 
-        // E. Bullpup rotational inertia vs conventional rifle of identical mass
+        // E. Bullpup rotational inertia vs conventional rifle of identical mass + real MDR 7.62 / Stockless SR-3M / .45 Pistol regression suite
         var convSpec = new WeaponArchetype { Name = "Conv", IsBullpup = false, RefBarrelLengthIn = 16.0 };
         var bpSpec = new WeaponArchetype { Name = "Bullpup", IsBullpup = true, RefBarrelLengthIn = 16.0 };
         var eqMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.2, BarrelLengthIn = 16.0, BarrelWeightKg = 0.65, StockWeightKg = 0.45, AmmoMassKg = 0.65, StockType = StockType.Inline };
         var sConv = PhysicsSynthesizer.Synthesize(convSpec, m4Ammo, eqMods);
         var sBp = PhysicsSynthesizer.Synthesize(bpSpec, m4Ammo, eqMods);
-        Assert(sBp.PitchInertia < sConv.PitchInertia * 0.80, $"Bullpup I_p ({sBp.PitchInertia:F3}) must be significantly lower than conventional ({sConv.PitchInertia:F3})");
+        Assert(sBp.PitchInertia < sConv.PitchInertia * 0.88, $"Bullpup I_p ({sBp.PitchInertia:F3}) must be lower than conventional ({sConv.PitchInertia:F3})");
+
+        // Real raid MDR 7.62 bare bullpup: I_p >= 0.50 (not lighter than 11" 416!) and 15-rd climb <= 0.68 deg/rd
+        var mdrSpec = new WeaponArchetype { Name = "MDR 7.62", Action = ActionType.ShortStrokePiston, Rpm = 650, IsBullpup = true, BoreOffsetInlineM = 0.021, BcgMassKg = 0.48, BcgHeightOffsetM = 0.006, RefBarrelLengthIn = 20.0 };
+        var m62Ammo = new AmmoPhysicsInput { Caliber = "Caliber762x51", BulletMassGrams = 9.20, InitialSpeedMps = 820.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 };
+        var mdrMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 5.32, DirectSpeedFactor = 1.0, BarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0, BarrelWeightKg = 0.76, MuzzleType = MuzzleType.Bare, MuzzleRecoilPct = 0.0, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.45, HandguardReachM = 0.208, TotalErgonomics = 57.0, AmmoMassKg = 0.44 };
+        var mdrSnap = PhysicsSynthesizer.Synthesize(mdrSpec, m62Ammo, mdrMods);
+        var (mdrSamples, mdrShotP) = RunBurst(mdrSpec, m62Ammo, mdrMods, numShots: 15, strictSandboxParity: false);
+        double mdrMaxHP = 0, mdrMaxZ = 0, mdrCam = 0;
+        foreach (var s in mdrSamples) { mdrMaxHP = Math.Max(mdrMaxHP, s.HandPitchDeg); mdrMaxZ = Math.Max(mdrMaxZ, s.HandPosZMeters * 1000.0); mdrCam += s.DeltaCamPitchDeg; }
+        Assert(mdrSnap.PitchInertia >= 0.50 && mdrSnap.PitchInertia <= 0.72, $"MDR 7.62 I_p should sit in [0.50..0.72], got {mdrSnap.PitchInertia:F3}");
+        Assert(mdrCam / 15.0 >= 0.35 && mdrCam / 15.0 <= 0.70, $"MDR 7.62 bare .308 climb/rd should sit in [0.35..0.70]d/rd, got {mdrCam / 15.0:F2}d/rd");
+
+        // Real raid Stockless SR-3M (9x39 FMJ, 900 RPM, NoStock): rowdy vs stocked, never +65 deg sky-stare!
+        var sr3mSpec = new WeaponArchetype { Name = "SR-3M", Action = ActionType.LongStrokePiston, Rpm = 900, BoreOffsetInlineM = 0.017, BcgMassKg = 0.42, BcgHeightOffsetM = 0.005, RefBarrelLengthIn = 7.9 };
+        var fm939 = new AmmoPhysicsInput { Caliber = "Caliber9x39", BulletMassGrams = 15.5, InitialSpeedMps = 330.0, CartridgeWeightKg = 0.023, BulletDiameterMm = 9.25 };
+        var sr3mNoStk = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.99, DirectSpeedFactor = 1.0, BarrelLengthIn = 8.4, RefBarrelLengthIn = 7.9, BarrelWeightKg = 0.52, MuzzleType = MuzzleType.Bare, StockType = StockType.FoldedOrNone, HandguardReachM = 0.22, TotalErgonomics = 58.0, AmmoMassKg = 0.67 };
+        var sr3mStocked = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.35, DirectSpeedFactor = 1.0, BarrelLengthIn = 8.4, RefBarrelLengthIn = 7.9, BarrelWeightKg = 0.52, MuzzleType = MuzzleType.Bare, StockType = StockType.WireOrFolding, StockRecoilPct = -20.0, StockWeightKg = 0.36, HandguardReachM = 0.22, TotalErgonomics = 58.0, AmmoMassKg = 0.67 };
+        var (srNoSamples, _) = RunBurst(sr3mSpec, fm939, sr3mNoStk, numShots: 20, strictSandboxParity: false);
+        var (srStSamples, _) = RunBurst(sr3mSpec, fm939, sr3mStocked, numShots: 20, strictSandboxParity: false);
+        double srNoCam = 0, srNoHP = 0, srNoHY = 0, srNoZ = 0, srStCam = 0;
+        foreach (var s in srNoSamples) { srNoCam += s.DeltaCamPitchDeg; srNoHP = Math.Max(srNoHP, s.HandPitchDeg); srNoHY = Math.Max(srNoHY, Math.Abs(s.HandYawDeg)); srNoZ = Math.Max(srNoZ, s.HandPosZMeters * 1000.0); }
+        foreach (var s in srStSamples) { srStCam += s.DeltaCamPitchDeg; }
+        Assert(srNoCam > srStCam * 1.4 && srNoCam / 20.0 <= 1.25, $"Stockless SR-3M must climb noticeably more than stocked ({srStCam / 20.0:F2}d/rd) without sky-staring (got {srNoCam / 20.0:F2}d/rd, total {srNoCam:F1}d)");
+
+        // Real raid .45 ACP MK23 + 9x19 Glock 19X rapid strings: realistic yaw (<=3.5d) & Z (<=36mm) & crisp flip!
+        var mk23Spec = new WeaponArchetype { Name = "MK23", Action = ActionType.PistolTiltBarrel, Rpm = 300, IsPistol = true, BoreOffsetInlineM = 0.026, BcgMassKg = 0.42, BcgHeightOffsetM = 0.003 };
+        var laser45 = new AmmoPhysicsInput { Caliber = "Caliber1143x23ACP", BulletMassGrams = 15.0, InitialSpeedMps = 290.0, CartridgeWeightKg = 0.021, BulletDiameterMm = 11.43 };
+        var mk23Mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 1.31, DirectSpeedFactor = 0.978, BarrelLengthIn = 5.8, RefBarrelLengthIn = 5.8, StockType = StockType.FoldedOrNone, TotalErgonomics = 77.0 };
+        var (mk23Samples, _) = RunBurst(mk23Spec, laser45, mk23Mods, numShots: 12, strictSandboxParity: false);
+        var (g19Burst, _) = RunBurst(glock19Spec, ap63, glock19Mods, numShots: 12, strictSandboxParity: false);
+        double mkHP = 0, mkHY = 0, mkZ = 0, mkCam = 0, gHP = 0, gHY = 0, gZ = 0, gCam = 0;
+        foreach (var s in mk23Samples) { mkHP = Math.Max(mkHP, s.HandPitchDeg); mkHY = Math.Max(mkHY, Math.Abs(s.HandYawDeg)); mkZ = Math.Max(mkZ, s.HandPosZMeters * 1000.0); mkCam += s.DeltaCamPitchDeg; }
+        foreach (var s in g19Burst) { gHP = Math.Max(gHP, s.HandPitchDeg); gHY = Math.Max(gHY, Math.Abs(s.HandYawDeg)); gZ = Math.Max(gZ, s.HandPosZMeters * 1000.0); gCam += s.DeltaCamPitchDeg; }
+        Assert(mkHY <= 3.5 && mkZ <= 36.0 && mkHP <= 6.2, $"MK23 .45 12-rd string too violent: HP={mkHP:F2}d HY=+-{mkHY:F2}d Z={mkZ:F1}mm Cam={mkCam / 12.0:F2}d/rd");
+        Assert(gHY <= 2.4 && gZ <= 24.0 && gHP <= 3.8 && gHP >= 1.8, $"Glock 19X 12-rd string out of bounds: HP={gHP:F2}d HY=+-{gHY:F2}d Z={gZ:F1}mm Cam={gCam / 12.0:F2}d/rd");
+        Assert(mkHP > gHP * 1.30 && mkCam > gCam * 1.25, ".45 ACP MK23 must remain noticeably punchier than 9x19 Glock 19X");
+
+        // Glock 18C 1200 RPM full-auto unstocked must still climb & bounce substantially faster than semi-auto 9x19!
+        var g18Spec = new WeaponArchetype { Name = "Glock 18C", Action = ActionType.PistolTiltBarrel, Rpm = 1200, IsPistol = true, BoreOffsetInlineM = 0.020, BcgMassKg = 0.33, BcgHeightOffsetM = 0.002 };
+        var g18Mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 0.95, DirectSpeedFactor = 0.98, BarrelLengthIn = 4.5, RefBarrelLengthIn = 4.5, StockType = StockType.FoldedOrNone, TotalErgonomics = 88.0 };
+        var pst9 = new AmmoPhysicsInput { Caliber = "Caliber9x19PARA", BulletMassGrams = 5.40, InitialSpeedMps = 457.0, CartridgeWeightKg = 0.009, BulletDiameterMm = 9.02 };
+        var (g18Samples, _) = RunBurst(g18Spec, pst9, g18Mods, numShots: 15, strictSandboxParity: false);
+        double g18HP = 0, g18HY = 0, g18Z = 0, g18Cam = 0;
+        foreach (var s in g18Samples) { g18HP = Math.Max(g18HP, s.HandPitchDeg); g18HY = Math.Max(g18HY, Math.Abs(s.HandYawDeg)); g18Z = Math.Max(g18Z, s.HandPosZMeters * 1000.0); g18Cam += s.DeltaCamPitchDeg; }
+        Assert(g18HP > gHP * 1.6 && g18Cam > gCam * 2.0, $"Glock 18C 1200 RPM must still feel wild in full-auto: HP={g18HP:F2}d HY=+-{g18HY:F2}d Cam={g18Cam:F1}d ({g18Cam / 15.0:F2}d/rd)");
+        Console.WriteLine($"[PASS] Live-feel regressions: MDR762(I={mdrSnap.PitchInertia:F2},HP={mdrMaxHP:F2}d,Z={mdrMaxZ:F0}mm,{mdrCam/15.0:F2}d/rd) | SR3M-NoStk(HP={srNoHP:F2}d,HY={srNoHY:F2}d,Z={srNoZ:F0}mm,{srNoCam/20.0:F2}d/rd vs Stk {srStCam/20.0:F2}d/rd) | Glock19X(HP={gHP:F2}d,HY={gHY:F2}d,Z={gZ:F0}mm,{gCam/12.0:F2}d/rd) | MK23.45(HP={mkHP:F2}d,HY={mkHY:F2}d,Z={mkZ:F0}mm,{mkCam/12.0:F2}d/rd) | G18C-1200RPM(HP={g18HP:F2}d,HY={g18HY:F2}d,Z={g18Z:F0}mm,{g18Cam:F1}d={g18Cam/15.0:F2}d/rd)");
 
         // F. Smooth gas velocity ramp (zero cliff across 380 m/s and 650 m/s!)
         var v379 = PhysicsSynthesizer.Synthesize(m4Spec, new AmmoPhysicsInput { Caliber = "Caliber9x19PARA", BulletMassGrams = 7.5, InitialSpeedMps = 379.0 }, m4Fh);

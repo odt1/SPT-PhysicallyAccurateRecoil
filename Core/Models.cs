@@ -263,7 +263,7 @@ public sealed class AdvancedMultipliers
     public double TorsoYawYieldRate { get; set; } = 2.3;
     public double UnanchoredYawPenalty { get; set; } = 1.15;
     public double RapidFireGripShift { get; set; } = 0.95;
-    public double PistolForearmInertia { get; set; } = 0.028;
+    public double PistolForearmInertia { get; set; } = 0.036;
     public double WcMaxStockAxialCm { get; set; } = 10.0;
     public double WcMaxStockVerticalMm { get; set; } = 15.0;
 

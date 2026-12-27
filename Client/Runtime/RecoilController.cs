@@ -111,6 +111,7 @@ internal static class RecoilController
     private static bool _savedWeaponRecoilEnable = true;
 
     private static int _deferredResynthRetries;
+    private static int _rigidReadyAttempts;
     private static int _lastSubscribeFrame = -1;
 
     // Shot handoff from FirearmController.Shot / LauncherShot -> NewRecoilShotEffect.AddRecoilForce
@@ -218,6 +219,7 @@ internal static class RecoilController
         _bypassActive = true;
         _bypassReason = reason;
         _deferredResynthRetries = 0;
+        _rigidReadyAttempts = 0;
         _lastSubscribeFrame = -1;
         _hasPendingShot = false;
         _pendingShotAmmo = null;
@@ -252,6 +254,7 @@ internal static class RecoilController
         _activeWeapon = null;
         _lastAmmoTemplate = null;
         _deferredResynthRetries = 0;
+        _rigidReadyAttempts = 0;
         _hasPendingShot = false;
         _pendingShotAmmo = null;
         _pendingShotBypass = false;
@@ -335,7 +338,10 @@ internal static class RecoilController
             if (rigidReady)
             {
                 ResynthesizeActiveWeapon(resetSimState: false);
-                if (_lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal))
+                _rigidReadyAttempts++;
+                // Stop immediately once 3D-Rigid resolves, OR after at most 2 mounted frames so integral-grip
+                // pistols that legitimately stay on Template never spam 15 consecutive resynths.
+                if (_lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal) || _rigidReadyAttempts >= 2)
                     _deferredResynthRetries = 0;
             }
         }
@@ -416,6 +422,7 @@ internal static class RecoilController
 
             ResynthesizeActiveWeapon(resetSimState: true);
             // Retry up to 15 frames until Fireport is parented under the new Weapon prefab
+            _rigidReadyAttempts = 0;
             _deferredResynthRetries = 15;
         }
         catch (Exception ex)
@@ -446,8 +453,8 @@ internal static class RecoilController
 
             // e.g. stock folded/unfolded, suppressor attached/detached, mag swapped mid-raid!
             ResynthesizeActiveWeapon(resetSimState: false);
-            // Only queue deferred 3D retries if rigid geometry has not resolved yet (avoids duplicate [Synth] logs on reload)
-            if (!_lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal))
+            // Only queue deferred 3D retries if rigid geometry has not resolved yet AND we haven't already tried on this mounted prefab
+            if (!_lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal) && _rigidReadyAttempts < 2)
                 _deferredResynthRetries = 6;
         }
         catch (Exception ex)

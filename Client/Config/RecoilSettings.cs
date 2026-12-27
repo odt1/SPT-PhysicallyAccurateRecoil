@@ -230,8 +230,8 @@ internal static class RecoilSettings
             "[Magic Number] Extra horizontal scatter during fast sprays while the muzzle is still kicked up (makes 1200 RPM machine pistols genuinely rowdy while keeping aimed single shots crisp).",
             new AcceptableValueRange<float>(0.0f, 2.50f), new ConfigurationManagerAttributes { Order = 40, IsAdvanced = true }));
 
-        PistolForearmInertia = config.Bind(secTune, "Unstocked Pistol Arm Inertia (kg*m^2)", 0.028f, new ConfigDescription(
-            "[Approximation] Combined wrist + hand rotational inertia for bare handguns. Lower gives crisp, realistic handgun wrist flip (while keeping permanent camera climb low); raise to flatten bare pistol muzzle jump.",
+        PistolForearmInertia = config.Bind(secTune, "Unstocked Pistol Arm Inertia (kg*m^2)", 0.036f, new ConfigDescription(
+            "[Approximation] Combined wrist + hand pitch inertia for bare handguns. Lower gives sharper wrist flip; raise to flatten bare pistol muzzle jump (yaw uses a firmer locked two-hand triangle automatically).",
             new AcceptableValueRange<float>(0.012f, 0.140f), new ConfigurationManagerAttributes { Order = 30, IsAdvanced = true }));
 
         WcMaxStockAxialCm = config.Bind(secTune, "WeaponCustomizer Max Stock Axial Clamp (cm)", 10.0f, new ConfigDescription(

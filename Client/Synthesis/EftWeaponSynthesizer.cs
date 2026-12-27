@@ -581,22 +581,23 @@ internal static class EftWeaponSynthesizer
 
                     if (hasPistolGripBone)
                     {
-                        // Exact physical distance from firing hand (PistolGrip) to Fireport + shoulder-to-grip offset
+                        // Exact physical distance from firing hand (PistolGrip) to Fireport + shoulder-to-grip offset.
+                        // Bullpups place the pistol grip ~33 cm ahead of the buttpad (vs ~28 cm on conventional rifles).
                         double pgToMuzzle = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
-                        double shoulderBehindGrip = unstockedPistol ? 0.08 : (hasEffectiveStock ? 0.28 : 0.10);
+                        double shoulderBehindGrip = unstockedPistol ? 0.08 : (hasEffectiveStock ? (arch.IsBullpup ? 0.33 : 0.28) : 0.10);
                         measuredMuzzleDist = pgToMuzzle + shoulderBehindGrip;
                         originTag = $"pgToFp={pgToMuzzle * 100:F1}cm+sh={shoulderBehindGrip * 100:F0}cm";
                     }
                     else
                     {
-                        // Fallback when weapon has integral pistol grip (e.g. Glock, MP5, SKS, bolt rifles):
-                        // EFT weapon_root already sits near the rear/grip, so only add small rear margin if fpDot < 0.55m
-                        double rearMargin = unstockedPistol ? 0.06 : (fpDot > 0.55 ? 0.08 : 0.20);
+                        // Fallback when weapon has integral pistol grip (e.g. USP, MK23, 92FS, bare Glock, MP5, SKS, M870):
+                        // On pistols, weapon_root sits near the trigger/frame (~11 cm ahead of wrist pivot).
+                        double rearMargin = unstockedPistol ? 0.11 : (fpDot > 0.55 ? 0.08 : 0.20);
                         measuredMuzzleDist = fpDot + rearMargin;
                         originTag = $"fpDot={fpDot * 100:F1}cm+rm={rearMargin * 100:F0}cm";
                     }
 
-                    double minValidMuzzle = unstockedPistol ? 0.14 : 0.30;
+                    double minValidMuzzle = unstockedPistol ? 0.12 : 0.30;
                     double maxValidMuzzle = unstockedPistol ? 0.55 : 1.50;
 
                     if (measuredMuzzleDist >= minValidMuzzle && measuredMuzzleDist <= maxValidMuzzle)
@@ -607,18 +608,15 @@ internal static class EftWeaponSynthesizer
                         string stockGeoInfo = "std";
 
                         // Refine BarrelLengthIn directly from rigid 3D geometry so uncorkRatio stays accurate
-                        // even when ItemPropertyBackport alters barrel Velocity% or a gun has an integral SBR barrel!
+                        // even when ItemPropertyBackport alters barrel Velocity% or a gun has an integral SBR barrel.
+                        // Note: EFT's CurrentFireport stays on the barrel muzzle crown even with brakes/suppressors
+                        // attached (verified live: bare vs DTK-1 AK-104 both measure pgToFp=46.8cm; 20" ADAR=20.0"),
+                        // so zero muzzleOverhang subtraction is applied.
                         if (hasPistolGripBone)
                         {
                             double pgToMuz = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
-                            double muzzleOverhangM = mods.MuzzleType switch
-                            {
-                                MuzzleType.Suppressor or MuzzleType.FlowSuppressor => outerIsSilencer ? 0.14 : 0.06,
-                                MuzzleType.MuzzleBrake or MuzzleType.Compensator or MuzzleType.FlashHider => 0.04,
-                                _ => 0.0,
-                            };
                             double chamberAheadOfGripM = unstockedPistol ? 0.035 : (arch.IsBullpup ? -0.10 : 0.14);
-                            double geomBarrelIn = (pgToMuz - chamberAheadOfGripM - muzzleOverhangM) / 0.0254;
+                            double geomBarrelIn = (pgToMuz - chamberAheadOfGripM) / 0.0254;
                             double minB = unstockedPistol ? 2.0 : 4.0;
                             double maxB = unstockedPistol ? 10.0 : 32.0;
                             if (geomBarrelIn >= minB && geomBarrelIn <= maxB)
@@ -691,6 +689,14 @@ internal static class EftWeaponSynthesizer
 
                         rigidGeoDetail = $"{originTag} | grip={gripGeoInfo} | stock={stockGeoInfo}";
                     }
+                    else
+                    {
+                        rigidGeoDetail = $"Template fallback ({originTag}, dist={measuredMuzzleDist * 100:F1}cm out of [{minValidMuzzle * 100:F0}..{maxValidMuzzle * 100:F0}]cm)";
+                    }
+                }
+                else
+                {
+                    rigidGeoDetail = $"Template fallback (no CCV mod bone under weaponTf, mods={allMods.Count})";
                 }
             }
         }

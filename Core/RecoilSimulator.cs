@@ -596,8 +596,33 @@ public sealed class RecoilSimulator
 
         // Lack of shoulder anchor (bare pistols / folded stocks) and firing while muzzle is still deflected
         // (rapid bursts / 1200 RPM machine pistols) naturally increase horizontal grip-shift dispersion.
-        double unanchoredYawMult = 1.0 + unanchPen * (1.0 - s.StockCoupling);
-        double rapidGripShift = 1.0 + Math.Min(gripShiftMax, Math.Abs(_pitch) * 18.0);
+        bool unstockedPistol = Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
+        bool stocklessCarbine = !Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
+        double unanchoredYawMult;
+        double rapidGripShift;
+        if (StrictSandboxParity)
+        {
+            unanchoredYawMult = 1.0 + unanchPen * (1.0 - s.StockCoupling);
+            rapidGripShift = 1.0 + Math.Min(gripShiftMax, Math.Abs(_pitch) * 18.0);
+        }
+        else if (unstockedPistol)
+        {
+            // Locked two-hand pistol triangle resists sideways scatter far better than an unanchored rifle,
+            // and 2-5 deg wrist pitch is normal rather than rapid-fire loss of grip.
+            unanchoredYawMult = 1.0 + unanchPen * 0.35;
+            rapidGripShift = 1.0 + Math.Min(gripShiftMax * 0.65, Math.Abs(_pitch) * 5.5);
+        }
+        else if (stocklessCarbine)
+        {
+            // Two-handed stockless/folded carbines wobble noticeably more laterally without 4x explosion.
+            unanchoredYawMult = 1.0 + unanchPen * 0.68;
+            rapidGripShift = 1.0 + Math.Min(gripShiftMax * 0.85, Math.Abs(_pitch) * 9.0);
+        }
+        else
+        {
+            unanchoredYawMult = 1.0 + unanchPen * (1.0 - s.StockCoupling);
+            rapidGripShift = 1.0 + Math.Min(gripShiftMax, Math.Abs(_pitch) * 18.0);
+        }
         double effYawDisc = yawDisc * unanchoredYawMult * rapidGripShift;
 
         // Stage 1: Bullet + Propellant Gas (strict angular momentum conservation in live mode!)
@@ -832,28 +857,70 @@ public sealed class RecoilSimulator
         double effErgoFactor = (1.0 - ergoHalf) + (effErgo / 100.0) * (2.0 * ergoHalf);
 
         bool unstockedPistol = Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
+        bool stocklessCarbine = !Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
         double pistolArmI = StrictSandboxParity
             ? 0.085
-            : SafeMath.FiniteClamp(Multipliers.PistolForearmInertia, 0.012, 0.140, 0.028);
-        double mEff = s.WeaponMassKg + ((unstockedPistol && !StrictSandboxParity) ? 2.2 : (1.6 + 5.2 * s.StockCoupling)) * mM;
-        double armPitchInertia = unstockedPistol ? pistolArmI : (0.04 + 0.14 * s.StockCoupling);
-        double armYawInertia = unstockedPistol ? pistolArmI : (0.04 + 0.13 * s.StockCoupling);
+            : SafeMath.FiniteClamp(Multipliers.PistolForearmInertia, 0.012, 0.140, 0.036);
+
+        double mEff;
+        double armPitchInertia;
+        double armYawInertia;
+        double kZ0;
+        double kP0;
+        double kY0;
+
+        double ctrl = s.HandLeverage * effErgoFactor * kM * gripLock;
+
+        if (StrictSandboxParity)
+        {
+            mEff = s.WeaponMassKg + (1.6 + 5.2 * s.StockCoupling) * mM;
+            armPitchInertia = unstockedPistol ? pistolArmI : (0.04 + 0.14 * s.StockCoupling);
+            armYawInertia = unstockedPistol ? pistolArmI : (0.04 + 0.13 * s.StockCoupling);
+            kZ0 = (620.0 + 1150.0 * s.StockCoupling) * kM * torsoBrace;
+            kP0 = (26.0 + 50.0 * s.StockCoupling) * ctrl;
+            kY0 = (24.0 + 46.0 * s.StockCoupling) * ctrl;
+        }
+        else if (unstockedPistol)
+        {
+            // Two-handed thumbs-forward pistol hold: wrist flexes crisply in pitch (pistolArmI),
+            // while locked arms resist rearward linear punch (kZ0) and sideways yaw (armYawInertia) much more firmly.
+            mEff = s.WeaponMassKg + 2.5 * mM;
+            armPitchInertia = pistolArmI;
+            armYawInertia = Math.Max(pistolArmI * 2.5, 0.090);
+            kZ0 = 2050.0 * kM * torsoBrace;
+            kP0 = 33.0 * ctrl;
+            kY0 = 32.0 * ctrl;
+        }
+        else if (stocklessCarbine)
+        {
+            // Two hands spaced across pistol grip + handguard give real push-pull resistance even with no buttstock.
+            mEff = s.WeaponMassKg + 2.6 * mM;
+            armPitchInertia = 0.080;
+            armYawInertia = 0.115;
+            kZ0 = 1550.0 * kM * torsoBrace;
+            kP0 = 32.0 * ctrl;
+            kY0 = 30.0 * ctrl;
+        }
+        else
+        {
+            mEff = s.WeaponMassKg + (1.6 + 5.2 * s.StockCoupling) * mM;
+            armPitchInertia = 0.04 + 0.14 * s.StockCoupling;
+            armYawInertia = 0.04 + 0.13 * s.StockCoupling;
+            kZ0 = (1150.0 + 2250.0 * s.StockCoupling) * kM * torsoBrace;
+            kP0 = (26.0 + 50.0 * s.StockCoupling) * ctrl;
+            kY0 = (24.0 + 46.0 * s.StockCoupling) * ctrl;
+        }
+
         double iP = s.PitchInertia + armPitchInertia * mM;
         double iY = s.YawInertia + armYawInertia * mM;
         double iR = s.RollInertia + 0.015 * mM;
 
-        double kZ0 = StrictSandboxParity
-            ? ((620.0 + 1150.0 * s.StockCoupling) * kM * torsoBrace)
-            : ((unstockedPistol ? 1350.0 : (1150.0 + 2250.0 * s.StockCoupling)) * kM * torsoBrace);
         double kZ = kZ0 * (1.0 + Math.Min(12.0, 3200.0 * _z * _z));
         double cZ = 2.0 * 0.76 * Math.Sqrt(kZ0 * mEff) * cM;
 
-        double ctrl = s.HandLeverage * effErgoFactor * kM * gripLock;
-        double kP0 = ((unstockedPistol && !StrictSandboxParity) ? 28.0 : (26.0 + 50.0 * s.StockCoupling)) * ctrl;
         double kP = kP0 * (1.0 + Math.Min(15.0, 18.0 * _pitch * _pitch));
         double cP = 2.0 * 0.68 * Math.Sqrt(kP0 * iP) * cM * (0.88 + 0.12 * effErgoFactor);
 
-        double kY0 = (24.0 + 46.0 * s.StockCoupling) * ctrl;
         double kY = kY0 * (1.0 + Math.Min(15.0, 20.0 * _yaw * _yaw));
         double cY = 2.0 * 0.70 * Math.Sqrt(kY0 * iY) * cM;
 
@@ -887,14 +954,16 @@ public sealed class RecoilSimulator
             // Smooth viscoplastic postural yield + rotational inertia / gravitational resistance:
             // - Higher total pitch/yaw inertia (heavy barrel, drum mag, suppressor) reduces impulsive breakaway
             //   velocity (L / I_p) and increases downward gravitational moment (M * g * r_cg) resisting climb.
-            // - Gentle soft Bingham threshold absorbs tiny vibrations elastically without turning meta 5.56 into a laser.
-            double pitchThresh = (unstockedPistol ? 0.020 : 0.0022) * torsoBrace * (0.75 + 0.25 * kM);
-            double yawThresh = (unstockedPistol ? 0.014 : 0.0018) * torsoBrace * (0.75 + 0.25 * kM);
-            double creepFrac = unstockedPistol ? 0.18 : 0.50;
-            double pistolYieldScale = unstockedPistol ? 0.26 : 1.0;
-            double inertiaResistP = unstockedPistol ? 1.0 : SafeMath.Clamp(Math.Pow(0.66 / Math.Max(0.12, iP), 0.42), 0.52, 1.45);
-            double inertiaResistY = unstockedPistol ? 1.0 : SafeMath.Clamp(Math.Pow(0.70 / Math.Max(0.12, iY), 0.35), 0.58, 1.40);
-            double rifleThreshGain = unstockedPistol ? 1.0 : 1.15;
+            // - Without a buttstock anchored to the shoulder (pistols and stockless/folded carbines), recoil goes
+            //   primarily into elastic wrist/arm bounce rather than rotating the shooter's torso backward.
+            bool unanchored = unstockedPistol || stocklessCarbine;
+            double pitchThresh = (unstockedPistol ? 0.006 : (stocklessCarbine ? 0.0045 : 0.0022)) * torsoBrace * (0.75 + 0.25 * kM);
+            double yawThresh = (unstockedPistol ? 0.006 : (stocklessCarbine ? 0.0040 : 0.0018)) * torsoBrace * (0.75 + 0.25 * kM);
+            double creepFrac = unstockedPistol ? 0.26 : (stocklessCarbine ? 0.38 : 0.50);
+            double stockYieldScale = unstockedPistol ? 0.36 : (stocklessCarbine ? 0.68 : 1.0);
+            double inertiaResistP = unanchored ? 1.0 : SafeMath.Clamp(Math.Pow(0.66 / Math.Max(0.12, iP), 0.42), 0.52, 1.32);
+            double inertiaResistY = unanchored ? 1.0 : SafeMath.Clamp(Math.Pow(0.70 / Math.Max(0.12, iY), 0.35), 0.58, 1.30);
+            double rifleThreshGain = unanchored ? 1.0 : 1.15;
 
             double absP = Math.Abs(_pitch);
             double magP = creepFrac * Math.Min(absP, pitchThresh) + Math.Max(0.0, absP - pitchThresh);
@@ -904,8 +973,8 @@ public sealed class RecoilSimulator
             double magY = creepFrac * Math.Min(absY, yawThresh) + Math.Max(0.0, absY - yawThresh);
             double effY = _yaw >= 0.0 ? magY : -magY;
 
-            double effYieldP = yieldRateP * rifleThreshGain * inertiaResistP * pistolYieldScale;
-            double effYieldY = yieldRateY * rifleThreshGain * inertiaResistY * pistolYieldScale;
+            double effYieldP = yieldRateP * rifleThreshGain * inertiaResistP * stockYieldScale;
+            double effYieldY = yieldRateY * rifleThreshGain * inertiaResistY * stockYieldScale;
             torsoVelP = effP >= 0.0 ? (effYieldP * effP) : (0.35 * effYieldP * effP);
             torsoVelY = effYieldY * effY;
         }

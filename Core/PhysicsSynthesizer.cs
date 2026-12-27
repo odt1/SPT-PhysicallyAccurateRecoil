@@ -153,15 +153,17 @@ public static class PhysicsSynthesizer
         {
             // Extending stock rearward shifts shoulder pivot back by stockAxialDeltaM,
             // increasing moment arms of receiver, magazine, barrel, and muzzle.
-            // Bullpups concentrate receiver + magazine mass much closer to the shoulder pocket.
+            // Bullpups concentrate action + magazine closer to the shoulder pocket, while their full-length
+            // chassis, rail, optic, and barrel still contribute distributed rotational inertia.
             double pivotShift = stockAxialDeltaM;
             bool bullpupRig = !strictSandboxParity && spec.IsBullpup && hasStock;
             double rStock = Math.Max(0.03, (hasStock ? 0.10 : 0.04) + pivotShift * 0.35);
-            double rCore = Math.Max(0.08, (bullpupRig ? 0.20 : (hasStock ? 0.30 : 0.13)) + pivotShift);
-            double rMag = Math.Max(0.08, (bullpupRig ? 0.15 : (hasStock ? 0.34 : 0.16)) + pivotShift);
-            double rBarrel = Math.Max(0.12, (bullpupRig ? (0.25 + barrelLenM * 0.45) : (hasStock ? (0.36 + barrelLenM * 0.5) : (0.18 + barrelLenM * 0.5))) + pivotShift);
+            double rCore = Math.Max(0.08, (bullpupRig ? 0.245 : (hasStock ? 0.30 : 0.15)) + pivotShift);
+            double coreDistTerm = bullpupRig ? 0.032 : 0.014;
+            double rMag = Math.Max(0.08, (bullpupRig ? 0.17 : (hasStock ? 0.34 : 0.16)) + pivotShift);
+            double rBarrel = Math.Max(0.12, (bullpupRig ? (0.28 + barrelLenM * 0.48) : (hasStock ? (0.36 + barrelLenM * 0.5) : (0.18 + barrelLenM * 0.5))) + pivotShift);
             iPitch = stockWt * (rStock * rStock + 0.005)
-                   + coreMassKg * (rCore * rCore + 0.014)
+                   + coreMassKg * (rCore * rCore + coreDistTerm)
                    + ammoMassKg * (rMag * rMag)
                    + effBarrelWt * (rBarrel * rBarrel + (barrelLenM * barrelLenM) / 12.0)
                    + muzzleWt * (muzzleDistM * muzzleDistM);
@@ -284,15 +286,16 @@ public static class PhysicsSynthesizer
         if (unstockedPistol)
         {
             stockCoupling = 0.0;
-            // Real unstocked handguns pivot around the wrist joint (~26mm below the web-of-hand HOB).
-            boreOffsetM = strictSandboxParity ? baseInlineOffset : (baseInlineOffset + 0.026);
+            // Trained two-hand thumbs-forward pistol hold pivots around the locked wrist (~20mm below web-of-hand HOB).
+            boreOffsetM = strictSandboxParity ? baseInlineOffset : (baseInlineOffset + 0.020);
             shoulderLateralM = 0.0;
             cheekShockFactor = 0.12;
         }
         else if (mods.StockType == StockType.FoldedOrNone)
         {
             stockCoupling = 0.05;
-            boreOffsetM = baseInlineOffset + 0.028;
+            // Two-handed stockless/folded carbine push-pull grip keeps effective pivot below bore by ~22mm.
+            boreOffsetM = strictSandboxParity ? (baseInlineOffset + 0.028) : (baseInlineOffset + 0.022);
             shoulderLateralM = 0.009;
             cheekShockFactor = 0.28;
         }
@@ -349,7 +352,10 @@ public static class PhysicsSynthesizer
         }
         else
         {
-            double reachFactor = SafeMath.Clamp(effReachM / 0.28, 1.0 - reachHalf, 1.0 + reachHalf);
+            // Bullpups position the pistol grip ~5 cm farther forward from the shoulder buttpad than conventional
+            // rifles, so a 21 cm grip-to-foregrip span places the support hand at the same shoulder distance as ~26 cm on an AR.
+            double bullpupGripShift = (!strictSandboxParity && spec.IsBullpup && hasStock) ? 0.05 : 0.0;
+            double reachFactor = SafeMath.Clamp((effReachM + bullpupGripShift) / 0.28, 1.0 - reachHalf, 1.0 + reachHalf);
             handLeverage = reachFactor * (1.0 + foregripMag * foregripGain);
         }
         handLeverage = SafeMath.Clamp(handLeverage * gripScale, 0.35, 2.20);
