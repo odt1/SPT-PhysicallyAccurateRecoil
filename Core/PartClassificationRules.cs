@@ -247,6 +247,120 @@ public static class PartClassificationRules
     }
 
     /// <summary>
+    /// Extracts an explicit physical barrel length in inches from a barrel's canonical name / template ID
+    /// (supports metric e.g. "508mm", "750мм" and imperial e.g. "14.5 inch", "23.5-inch", "10.3\"").
+    /// Strictly rejects caliber dimensions (&lt; 65 mm or preceded by 'x'/'×') and bare model numbers.
+    /// </summary>
+    public static bool TryParseBarrelLengthInches(string searchText, out double barrelLengthIn)
+    {
+        barrelLengthIn = 0.0;
+        if (string.IsNullOrEmpty(searchText))
+            return false;
+
+        string s = searchText.ToLowerInvariant();
+
+        // 1. Millimeter specification (e.g. "508mm", "685мм", "114 mm") - valid firearm barrels sit in [65..1050] mm,
+        //    which cleanly excludes all small-arms calibers (5.56mm, 7.62mm, 9mm, 12.7mm, 20mm, 40mm).
+        if (TryParseUnitNumber(s, isMillimeters: true, out double mmVal) && mmVal >= 65.0 && mmVal <= 1050.0)
+        {
+            double inches = mmVal / 25.4;
+            if (inches >= 2.5 && inches <= 36.0)
+            {
+                barrelLengthIn = inches;
+                return true;
+            }
+        }
+
+        // 2. Inch specification (e.g. "14.5 inch", "23.5-inch", "10.3\"")
+        if (TryParseUnitNumber(s, isMillimeters: false, out double inVal) && inVal >= 2.5 && inVal <= 36.0)
+        {
+            barrelLengthIn = inVal;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseUnitNumber(string s, bool isMillimeters, out double value)
+    {
+        value = 0.0;
+        int n = s.Length;
+        int i = 0;
+        while (i < n)
+        {
+            if (!char.IsDigit(s[i]))
+            {
+                i++;
+                continue;
+            }
+
+            // Must be preceded by a non-alphanumeric separator (and NEVER 'x'/'×' as in "23x75mm" or "12.7x108mm")
+            if (i > 0)
+            {
+                char prev = s[i - 1];
+                if (char.IsLetterOrDigit(prev) || prev == 'x' || prev == '×' || prev == '.')
+                {
+                    while (i < n && (char.IsDigit(s[i]) || s[i] == '.')) i++;
+                    continue;
+                }
+            }
+
+            int start = i;
+            bool seenDot = false;
+            while (i < n && (char.IsDigit(s[i]) || (!seenDot && s[i] == '.' && i + 1 < n && char.IsDigit(s[i + 1]))))
+            {
+                if (s[i] == '.') seenDot = true;
+                i++;
+            }
+            int end = i;
+
+            // Optional single space / hyphen / underscore before unit (except '"' which must immediately follow the number)
+            int u = end;
+            bool hadSep = false;
+            if (u < n && (s[u] == ' ' || s[u] == '-' || s[u] == '_'))
+            {
+                hadSep = true;
+                u++;
+            }
+
+            bool unitMatched = false;
+            if (isMillimeters)
+            {
+                if (u + 2 <= n && ((s[u] == 'm' && s[u + 1] == 'm') || (s[u] == 'м' && s[u + 1] == 'м')))
+                {
+                    int after = u + 2;
+                    if (after >= n || !char.IsLetterOrDigit(s[after]))
+                        unitMatched = true;
+                }
+            }
+            else
+            {
+                if (!hadSep && u < n && s[u] == '"')
+                {
+                    unitMatched = true;
+                }
+                else if (u + 4 <= n && s[u] == 'i' && s[u + 1] == 'n' && s[u + 2] == 'c' && s[u + 3] == 'h')
+                {
+                    int after = u + 4;
+                    if (after + 2 <= n && s[after] == 'e' && s[after + 1] == 's')
+                        after += 2;
+                    if (after >= n || !char.IsLetterOrDigit(s[after]))
+                        unitMatched = true;
+                }
+            }
+
+            if (unitMatched
+                && double.TryParse(s.Substring(start, end - start), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsed)
+                && SafeMath.IsFinite(parsed))
+            {
+                value = parsed;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Rejects non-buttstock items (pistol grips, receiver end caps, cheek rests, recoil pads, sling adapters,
     /// sawed-off stocks, ammo pouches) even if a mod author set HasShoulderContact = true.
     /// </summary>

@@ -810,6 +810,17 @@ internal static class Program
         Assert(PartClassificationRules.IsPortedCompensatedBarrel(false, false, -2.9, "barrel_glock_glock_18c_114mm_9x19_std G18C comp Glock 18C 9x19 114mm compensated barrel"), "Glock 18C comp barrel (IPB -2.9%) must be detected");
         Assert(!PartClassificationRules.IsPortedCompensatedBarrel(false, true, -2.0, "MPX-SD 9x19 6.5 inch ported barrel"), "Ported barrel with child muzzle slot must NOT be treated as standalone comp");
         Assert(!PartClassificationRules.IsPortedCompensatedBarrel(false, false, 0.0, "Glock 17 plain barrel"), "Plain 0% barrel must NOT be treated as comp");
+
+        // Barrel length parser checks (mm, Russian мм, inch, quotes, caliber rejection)
+        Assert(PartClassificationRules.TryParseBarrelLengthInches("barrel_mr153_750mm MP153 750мм", out double b750) && Math.Abs(b750 - 750.0 / 25.4) < 0.01, $"MP-153 750mm parse failed: {b750}");
+        Assert(PartClassificationRules.TryParseBarrelLengthInches("barrel_trg_sako_m10_685mm_86x70 M10 685мм .338LM Sako TRG M10 .338 LM 27 inch barrel", out double b685) && Math.Abs(b685 - 685.0 / 25.4) < 0.01, $"TRG M10 685mm parse failed: {b685}");
+        Assert(PartClassificationRules.TryParseBarrelLengthInches("barrel_m700_508mm M700 508мм", out double b508) && Math.Abs(b508 - 20.0) < 0.01, $"M700 508mm parse failed: {b508}");
+        Assert(PartClassificationRules.TryParseBarrelLengthInches("AR-15 5.56x45 14.5 inch barrel", out double b145) && Math.Abs(b145 - 14.5) < 0.01, $"14.5 inch parse failed: {b145}");
+        Assert(PartClassificationRules.TryParseBarrelLengthInches("Colt RO991 9x19 13.8\" barrel", out double b138) && Math.Abs(b138 - 13.8) < 0.01, $"13.8\" parse failed: {b138}");
+        Assert(PartClassificationRules.TryParseBarrelLengthInches("barrel_glock_glock_18c_114mm_9x19_std G18C comp", out double b114) && Math.Abs(b114 - 114.0 / 25.4) < 0.01, $"G18C 114mm parse failed: {b114}");
+        Assert(!PartClassificationRules.TryParseBarrelLengthInches("KS-23M 23x75mm standard barrel", out _), "Caliber 23x75mm must NOT parse as barrel length");
+        Assert(!PartClassificationRules.TryParseBarrelLengthInches("AK-50 12.7x99mm 50 BMG barrel", out _), "Caliber 12.7x99mm must NOT parse as barrel length");
+        Assert(!PartClassificationRules.TryParseBarrelLengthInches("MP-153 12ga 9mm barrel", out _), "9mm caliber must NOT parse as barrel length");
         Assert(PartClassificationRules.RequiresPopulatedChildButtstockSlot("M14 TROY S.A.S.S. Chassis stock", -13.0), "IPB-buffed M14 SASS chassis (-13%) must require child buttstock");
         Assert(!PartClassificationRules.RequiresPopulatedChildButtstockSlot("AK-74 polymer stock", -22.0), "AK-74 polymer stock must NOT require optional buttpad");
         Assert(PartClassificationRules.IsNonButtstockAccessoryOrGrip("Browning Auto-5 wooden pistol grip"), "Auto-5 pistol grip must be rejected as buttstock");
@@ -880,6 +891,9 @@ internal static class Program
         const string ShotgunParent = "5447b6094bdc2dc3278b4567";
         var portedBarrels = new List<string>();
         var blastDiffusers = new List<string>();
+        int barrelsTotal = 0, barrelsParsed = 0;
+        var unparsedBarrels = new List<string>();
+        double minParsedBarrelIn = double.PositiveInfinity, maxParsedBarrelIn = 0.0;
 
         string GetName(string tid, JsonElement item)
         {
@@ -993,10 +1007,22 @@ internal static class Program
             }
             else if (parent == BarrelParent)
             {
+                barrelsTotal++;
+                string bSearch = GetFullSearch(tid, item);
+                if (PartClassificationRules.TryParseBarrelLengthInches(bSearch, out double bIn))
+                {
+                    barrelsParsed++;
+                    if (bIn < minParsedBarrelIn) minParsedBarrelIn = bIn;
+                    if (bIn > maxParsedBarrelIn) maxParsedBarrelIn = bIn;
+                }
+                else
+                {
+                    unparsedBarrels.Add($"{tid} {GetName(tid, item)} ({GetString(item, "_name")})");
+                }
                 bool isSil = props.TryGetProperty("IsSilencer", out var isSilProp) && isSilProp.ValueKind == JsonValueKind.True;
                 bool hasSlots = props.TryGetProperty("Slots", out var bSlots) && bSlots.ValueKind == JsonValueKind.Array && bSlots.GetArrayLength() > 0;
                 double rec = GetDouble(props, "Recoil");
-                if (PartClassificationRules.IsPortedCompensatedBarrel(isSil, hasSlots, rec, GetFullSearch(tid, item)))
+                if (PartClassificationRules.IsPortedCompensatedBarrel(isSil, hasSlots, rec, bSearch))
                     portedBarrels.Add($"{tid} {GetName(tid, item)} (rec={rec})");
             }
             else if (parent == GasblockParent)
@@ -1049,6 +1075,14 @@ internal static class Program
         Console.WriteLine($"\nPorted/compensated barrels detected ({portedBarrels.Count}):");
         foreach (string pb in portedBarrels)
             Console.WriteLine("  " + pb);
+
+        Console.WriteLine($"\nBarrel lengths parsed: {barrelsParsed}/{barrelsTotal} (range {minParsedBarrelIn:F1}\"..{maxParsedBarrelIn:F1}\")");
+        if (unparsedBarrels.Count > 0)
+        {
+            Console.WriteLine($"  Unparsed barrels ({unparsedBarrels.Count}):");
+            foreach (string ub in unparsedBarrels)
+                Console.WriteLine("    " + ub);
+        }
 
         Console.WriteLine($"\nGas blocks: {adjGb} Adjustable, {fixedGb} Fixed/Handguard-Combo");
         Console.WriteLine($"Shotguns with ShotgunDispersion != shotgunDispersion: {sgDispMismatch}");

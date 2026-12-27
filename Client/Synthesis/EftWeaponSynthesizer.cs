@@ -192,9 +192,23 @@ internal static class EftWeaponSynthesizer
         }
         mods.BarrelWeightKg = barrelWeight > 0.0 ? barrelWeight : (arch.IsPistol ? 0.14 : 0.52);
 
-        // Estimate barrel length from Barrel ExtraSizeLeft / Weight / Velocity (refined by 3D rigid geometry below!)
+        // Estimate barrel length: prefer explicit barrel spec ("508mm", "14.5 inch", "750мм") from template/name;
+        // otherwise estimate from ExtraSizeLeft / Velocity and refine via 3D rigid geometry below.
         double estBarrelIn = arch.RefBarrelLengthIn;
-        if (barrelMod?.Template != null)
+        bool hasParsedBarrelLen = false;
+        ItemTemplate? activeBarrelTpl = barrelMod?.Template ?? pseudoBarrelMod?.Template;
+        if (activeBarrelTpl != null
+            && PartClassificationRules.TryParseBarrelLengthInches(GetCanonicalSearchText(activeBarrelTpl), out double parsedBarrelIn))
+        {
+            double minB = arch.IsPistol ? 2.5 : 4.0;
+            double maxB = arch.IsPistol ? 12.0 : 36.0;
+            if (parsedBarrelIn >= minB && parsedBarrelIn <= maxB)
+            {
+                estBarrelIn = parsedBarrelIn;
+                hasParsedBarrelLen = true;
+            }
+        }
+        else if (barrelMod?.Template != null)
         {
             int extraLeft = Math.Max(0, barrelMod.Template.ExtraSizeLeft);
             double velPct = SafeMath.FiniteClamp(barrelMod.Template.Velocity, -35.0, 35.0, 0.0);
@@ -612,11 +626,18 @@ internal static class EftWeaponSynthesizer
                     }
                     else
                     {
-                        // Fallback when weapon has integral pistol grip (e.g. USP, MK23, 92FS, bare Glock, MP5, SKS, M870):
-                        // On pistols, weapon_root sits near the trigger/frame (~11 cm ahead of wrist pivot).
-                        double rearMargin = unstockedPistol ? 0.11 : (fpDot > 0.55 ? 0.08 : 0.20);
+                        // Fallback when weapon has integral pistol grip (e.g. USP, MK23, 92FS, bare Glock, MP5, SKS, M870, MP-153):
+                        // - On pistols, weapon_root sits near the trigger/frame (~11 cm ahead of wrist pivot).
+                        // - On stockless rifles/shotguns whose weapon_root stays at the absent buttpad (fpDot > 0.55,
+                        //   e.g. MP-153 with pistol-grip stock), shift pivot forward by ~18 cm to the firing hand
+                        //   (matching the 28 cm -> 10 cm shoulder-to-hand shift on hasPistolGripBone weapons!).
+                        double rearMargin = unstockedPistol
+                            ? 0.11
+                            : (hasEffectiveStock
+                                ? (fpDot > 0.55 ? 0.08 : 0.20)
+                                : (fpDot > 0.55 ? -0.18 : 0.10));
                         measuredMuzzleDist = fpDot + rearMargin;
-                        originTag = $"fpDot={fpDot * 100:F1}cm+rm={rearMargin * 100:F0}cm";
+                        originTag = $"fpDot={fpDot * 100:F1}cm{rearMargin * 100:+0;-0;+0}cm";
                     }
 
                     double minValidMuzzle = unstockedPistol ? 0.12 : 0.30;
@@ -629,34 +650,36 @@ internal static class EftWeaponSynthesizer
                         string gripGeoInfo = "no-fg";
                         string stockGeoInfo = "std";
 
-                        // Refine BarrelLengthIn directly from rigid 3D geometry so uncorkRatio stays accurate
-                        // even when ItemPropertyBackport alters barrel Velocity% or a gun has an integral SBR barrel.
+                        // Refine BarrelLengthIn from rigid 3D geometry only when the barrel did not provide an explicit
+                        // physical length spec ("508mm", "14.5 inch", "750мм"), e.g. integral SBRs or unnamed mod barrels.
                         // Note: EFT's CurrentFireport stays on the barrel muzzle crown even with brakes/suppressors
-                        // attached (verified live: bare vs DTK-1 AK-104 both measure pgToFp=46.8cm; 20" ADAR=20.0"),
-                        // so zero muzzleOverhang subtraction is applied.
-                        if (hasPistolGripBone)
+                        // attached on most weapons, so zero muzzleOverhang subtraction is applied.
+                        if (!hasParsedBarrelLen)
                         {
-                            double pgToMuz = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
-                            double chamberAheadOfGripM = unstockedPistol ? 0.035 : (arch.IsBullpup ? -0.10 : 0.14);
-                            double geomBarrelIn = (pgToMuz - chamberAheadOfGripM) / 0.0254;
-                            double minB = unstockedPistol ? 2.0 : 4.0;
-                            double maxB = unstockedPistol ? 10.0 : 32.0;
-                            if (geomBarrelIn >= minB && geomBarrelIn <= maxB)
+                            if (hasPistolGripBone)
                             {
-                                mods.BarrelLengthIn = geomBarrelIn;
-                                mods.PresetBarrelLengthIn = geomBarrelIn;
+                                double pgToMuz = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
+                                double chamberAheadOfGripM = unstockedPistol ? 0.035 : (arch.IsBullpup ? -0.10 : 0.14);
+                                double geomBarrelIn = (pgToMuz - chamberAheadOfGripM) / 0.0254;
+                                double minB = unstockedPistol ? 2.0 : 4.0;
+                                double maxB = unstockedPistol ? 10.0 : 32.0;
+                                if (geomBarrelIn >= minB && geomBarrelIn <= maxB)
+                                {
+                                    mods.BarrelLengthIn = geomBarrelIn;
+                                    mods.PresetBarrelLengthIn = geomBarrelIn;
+                                }
                             }
-                        }
-                        else if (!arch.IsPistol && (barrelMod != null || arch.IsFallbackArchetype))
-                        {
-                            // Integral-pistol-grip rifles/LMGs/shotguns with swappable barrels or fallback archetypes
-                            // (e.g. M249 508mm, M870, SKS): refine barrel length from buttpad-to-muzzle distance.
-                            double behindChamberM = hasEffectiveStock ? (arch.IsBullpup ? 0.33 : 0.48) : 0.24;
-                            double geomBarrelIn = (measuredMuzzleDist - behindChamberM) / 0.0254;
-                            if (geomBarrelIn >= 4.0 && geomBarrelIn <= 32.0)
+                            else if (!arch.IsPistol && (barrelMod != null || arch.IsFallbackArchetype))
                             {
-                                mods.BarrelLengthIn = geomBarrelIn;
-                                mods.PresetBarrelLengthIn = geomBarrelIn;
+                                // Integral-pistol-grip rifles/LMGs/shotguns without an explicit length tag:
+                                // refine barrel length from buttpad/hand-to-muzzle distance.
+                                double behindChamberM = hasEffectiveStock ? (arch.IsBullpup ? 0.33 : 0.54) : 0.26;
+                                double geomBarrelIn = (measuredMuzzleDist - behindChamberM) / 0.0254;
+                                if (geomBarrelIn >= 4.0 && geomBarrelIn <= 34.0)
+                                {
+                                    mods.BarrelLengthIn = geomBarrelIn;
+                                    mods.PresetBarrelLengthIn = geomBarrelIn;
+                                }
                             }
                         }
 
