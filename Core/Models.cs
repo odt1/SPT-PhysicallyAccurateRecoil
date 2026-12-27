@@ -57,6 +57,14 @@ public enum AssistPreset
     Custom,
 }
 
+public enum RecoilUiFormat
+{
+    [Description("Familiar Score (0-150)")]
+    FamiliarScore,
+    [Description("Real Degrees (deg)")]
+    Degrees,
+}
+
 public static class SafeMath
 {
     public const double DegToRad = Math.PI / 180.0;

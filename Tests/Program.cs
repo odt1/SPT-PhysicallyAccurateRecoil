@@ -434,7 +434,10 @@ internal static class Program
         // 13. NEW: Decoupled BallisticCatalog, AmmoDataSanitizer & PartClassificationRules Matrix
         RunCatalogAndClassifierTests();
 
-        // 14. Real Assembly-CSharp.dll Harmony target & parameter-name verification
+        // 14. NEW: Deterministic Weapon UI Preview Evaluator (scores, degrees, traces, monotonicity)
+        RunWeaponUiPreviewTests();
+
+        // 15. Real Assembly-CSharp.dll Harmony target & parameter-name verification
         VerifyHarmonyTargets();
 
         Console.WriteLine($"\nALL {_passed} CORE + PHYSICS + CLASSIFIER + HARMONY ASSERTIONS PASSED!");
@@ -837,6 +840,97 @@ internal static class Program
         Console.WriteLine($"[PASS] Catalog & PartClassificationRules: Whisper={rWhisp.SanitizedProjectileGrams:F2}g, SS198LF={rSs198.SanitizedProjectileGrams:F2}g, .45Match={rAcpBug.SanitizedProjectileGrams:F1}g, all 9 WTT calibers & 20 part rules verified");
     }
 
+    private static void RunWeaponUiPreviewTests()
+    {
+        var (m4Spec, m4Ammo, m4StockMods) = MakeM4A1();
+        var (_, _, m4BrakeMods) = MakeM4A1();
+        m4BrakeMods.MuzzleType = MuzzleType.MuzzleBrake;
+        m4BrakeMods.MuzzleRecoilPct = -12.0;
+        m4BrakeMods.ForegripRecoilPct = -4.0;
+        m4BrakeMods.TotalErgonomics = 68.0;
+
+        var (_, _, m4FoldMods) = MakeM4A1();
+        m4FoldMods.StockType = StockType.FoldedOrNone;
+        m4FoldMods.StockRecoilPct = 0.0;
+        m4FoldMods.StockWeightKg = 0.0;
+
+        var (akSpec, akAmmo, akMods) = MakeAK74M();
+        var (sgSpec, sgAmmo, sgMods) = MakeSaiga12();
+
+        var boltSpec = new WeaponArchetype
+        {
+            Name = "SV-98 7.62x54R",
+            Action = ActionType.BoltAction,
+            Rpm = 35,
+            BoreOffsetInlineM = 0.028,
+            BcgMassKg = 0.0,
+            DefaultStockType = StockType.DropComb,
+        };
+        var boltAmmo = new AmmoPhysicsInput
+        {
+            Name = "7.62x54R LPS",
+            Caliber = "Caliber762x54R",
+            BulletMassGrams = 9.6,
+            InitialSpeedMps = 865.0,
+            CartridgeWeightKg = 0.023,
+            BulletDiameterMm = 7.92,
+        };
+        var boltMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 4.60,
+            BarrelLengthIn = 25.6,
+            RefBarrelLengthIn = 25.6,
+            MuzzleType = MuzzleType.Bare,
+            StockType = StockType.DropComb,
+            StockRecoilPct = -22.0,
+            TotalErgonomics = 34.0,
+        };
+
+        var pM4Stock = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, m4StockMods, hasAutoOrBurst: true);
+        var pM4StockRepeat = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, m4StockMods, hasAutoOrBurst: true);
+        var pM4Brake = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, m4BrakeMods, hasAutoOrBurst: true);
+        var pM4Fold = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, m4FoldMods, hasAutoOrBurst: true);
+        var pAk74 = WeaponUiPreviewEvaluator.Evaluate(akSpec, akAmmo, akMods, hasAutoOrBurst: true);
+        var pSaiga = WeaponUiPreviewEvaluator.Evaluate(sgSpec, sgAmmo, sgMods, hasAutoOrBurst: false);
+        var pBolt = WeaponUiPreviewEvaluator.Evaluate(boltSpec, boltAmmo, boltMods, hasAutoOrBurst: false);
+
+        // Exact determinism
+        AssertNear(pM4Stock.VerticalScore, pM4StockRepeat.VerticalScore, 1e-12, "UI Preview VerticalScore deterministic");
+        AssertNear(pM4Stock.HorizontalScore, pM4StockRepeat.HorizontalScore, 1e-12, "UI Preview HorizontalScore deterministic");
+        Assert(pM4Stock.ShotPoints.Length == 10 && pM4Stock.TracePoints.Length >= 10, "Auto gun must produce 10 shot points");
+        Assert(pSaiga.BurstMode == PreviewBurstMode.SemiRapid5Rd && pSaiga.ShotPoints.Length == 5, "Semi-auto shotgun must produce 5 rapid shots");
+        Assert(pBolt.BurstMode == PreviewBurstMode.SingleShot1Rd && pBolt.ShotPoints.Length == 1 && pBolt.TracePoints.Length >= 5, "Bolt action must produce 1-shot impulse trace");
+
+        // Monotonic physics ordering
+        Assert(pM4Brake.VerticalScore < pM4Stock.VerticalScore * 0.82,
+            $"M4 Brake ({pM4Brake.VerticalScore:F1}) must clearly beat M4 Flash Hider ({pM4Stock.VerticalScore:F1})");
+        Assert(pM4Brake.KickEnergyJ < pM4Stock.KickEnergyJ * 0.72,
+            $"M4 Brake kick ({pM4Brake.KickEnergyJ:F1}J) must clearly beat Flash Hider ({pM4Stock.KickEnergyJ:F1}J)");
+        Assert(pM4Fold.VerticalScore > pM4Stock.VerticalScore * 1.45,
+            $"Folded M4 ({pM4Fold.VerticalScore:F1}) must clearly kick more than Stocked M4 ({pM4Stock.VerticalScore:F1})");
+        Assert(pM4Fold.HorizontalScore > pM4Stock.HorizontalScore * 1.25,
+            $"Folded M4 horizontal ({pM4Fold.HorizontalScore:F1}) must clearly exceed Stocked M4 ({pM4Stock.HorizontalScore:F1})");
+        Assert(pM4Brake.ControlLockPct > pM4Stock.ControlLockPct && pM4Stock.ControlLockPct > pM4Fold.ControlLockPct + 25.0,
+            $"ControlLockPct ordering broken: Brake={pM4Brake.ControlLockPct:F0}%, Stock={pM4Stock.ControlLockPct:F0}%, Fold={pM4Fold.ControlLockPct:F0}%");
+
+        // Enum descriptions present for F12 dropdown
+        foreach (RecoilUiFormat fmt in Enum.GetValues<RecoilUiFormat>())
+        {
+            var desc = typeof(RecoilUiFormat).GetField(fmt.ToString())?.GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false);
+            Assert(desc != null && desc.Length > 0, $"RecoilUiFormat.{fmt} missing [Description]");
+        }
+
+        Console.WriteLine(
+            $"[PASS] UI Preview calibrated: " +
+            $"M4-Brake={pM4Brake.VerticalScore:F0}V/{pM4Brake.HorizontalScore:F0}H ({pM4Brake.VerticalHeadlineDeg:F2}d/rd, {pM4Brake.KickEnergyJ:F1}J, {pM4Brake.ControlLockPct:F0}%) | " +
+            $"M4-FH={pM4Stock.VerticalScore:F0}V/{pM4Stock.HorizontalScore:F0}H ({pM4Stock.VerticalHeadlineDeg:F2}d/rd, {pM4Stock.KickEnergyJ:F1}J, {pM4Stock.ControlLockPct:F0}%) | " +
+            $"M4-Fold={pM4Fold.VerticalScore:F0}V/{pM4Fold.HorizontalScore:F0}H ({pM4Fold.ControlLockPct:F0}%) | " +
+            $"AK74={pAk74.VerticalScore:F0}V/{pAk74.HorizontalScore:F0}H | " +
+            $"Saiga12={pSaiga.VerticalScore:F0}V/{pSaiga.HorizontalScore:F0}H | " +
+            $"SV98={pBolt.VerticalScore:F0}V/{pBolt.HorizontalScore:F0}H");
+    }
+
     private static int RunDbAudit(string itemsPath, string? enPath)
     {
         if (!File.Exists(itemsPath))
@@ -1177,7 +1271,27 @@ internal static class Program
         CheckMethod("EFT.GameWorld", "Dispose",
             Array.Empty<string>(), Array.Empty<string>());
 
-        Console.WriteLine("[PASS] All 10 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
+        // In-Game Weapon UI & Modding 2D Spray Preview hooks
+        CheckMethod("EFT.UI.ItemSpecificationPanel", "RecreateAttributeBars",
+            Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("EFT.UI.ItemSpecificationPanel", "Compare",
+            new[] { "Item" }, new[] { "compareItem" });
+        CheckMethod("EFT.UI.CharacteristicsPanel", "InstantiateItemFields",
+            new[] { "Item", "Item" }, new[] { "item", "compareItem" });
+        CheckMethod("EFT.UI.CharacteristicsPanel", "OnCompareRequired",
+            new[] { "Item", "Slot" }, new[] { "compareWith" });
+        CheckMethod("EFT.UI.CharacteristicsPanel", "ResetCompare",
+            new[] { "Slot" }, Array.Empty<string>());
+        CheckMethod("EFT.UI.CharacteristicsPanel", "Close",
+            Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("EFT.InventoryLogic.Item", "UpdateAttributes",
+            Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("EFT.UI.CompactCharacteristicPanel", "SetValues",
+            Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("EFT.UI.StaticIcons", "GetAttributeIcon",
+            new[] { "Enum" }, new[] { "id" });
+
+        Console.WriteLine("[PASS] All 19 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
 #endif
     }
 }

@@ -66,6 +66,13 @@ internal static class RecoilSettings
     public static ConfigEntry<float> DebugHudY = null!;
     public static ConfigEntry<bool> VerboseLogging = null!;
 
+    // 07. In-Game Weapon UI (non-advanced so regular players see it right away)
+    public static ConfigEntry<bool> ReworkWeaponUi = null!;
+    public static ConfigEntry<RecoilUiFormat> UiRecoilFormat = null!;
+    public static ConfigEntry<bool> ShowExpandedPhysicsBars = null!;
+    public static ConfigEntry<bool> ShowModdingSprayPreview = null!;
+    public static ConfigEntry<bool> ShowAttachmentRoles = null!;
+
     public static event Action? OnSettingsChanged;
 
     public static void Init(ConfigFile config)
@@ -77,6 +84,7 @@ internal static class RecoilSettings
         const string secAdv = "04. Advanced Multipliers";
         const string secTune = "05. Advanced Tuning (Curves & Clamps)";
         const string secDiag = "06. Diagnostics";
+        const string secUi = "07. In-Game Weapon UI";
 
         // 01. General
         Enabled = config.Bind(secGen, "Enable Mod", true, new ConfigDescription(
@@ -260,6 +268,27 @@ internal static class RecoilSettings
             "[Diagnostics] Logs full weapon build breakdowns on equip and a 1-line summary after each burst to BepInEx LogOutput.log. Useful for tuning or bug reports; leave OFF for normal play.",
             null, new ConfigurationManagerAttributes { Order = 10, IsAdvanced = true }));
 
+        // 07. In-Game Weapon UI
+        ReworkWeaponUi = config.Bind(secUi, "Rework Weapon Inspector & Modding UI", true, new ConfigDescription(
+            "[UI] Replaces the two misleading vanilla recoil bars with real physics-driven Vertical Climb & Horizontal Bounce bars, adds Kick / Action / Muzzle chips, enriches Ergonomics hover info, and fixes Modding compare deltas. Turn OFF (or disable the mod) to restore 100% vanilla UI.",
+            null, new ConfigurationManagerAttributes { Order = 100 }));
+
+        UiRecoilFormat = config.Bind(secUi, "Recoil Bar Format", RecoilUiFormat.FamiliarScore, new ConfigDescription(
+            "[UI] Choose how Vertical Climb and Horizontal Bounce are displayed on the main weapon bars: Familiar Score (Tarkov-like lower-is-better numbers) or Real Degrees (deg/rd & side bounce). Hover tooltips always show exact degrees, Joules, and plain-English breakdowns either way.",
+            null, new ConfigurationManagerAttributes { Order = 90 }));
+
+        ShowExpandedPhysicsBars = config.Bind(secUi, "Show Expanded Physics Bars", false, new ConfigDescription(
+            "[UI] Adds two extra full progress bars below Horizontal Bounce: Kick Energy (Joules, lower is gentler) and Control / Shoulder Lock (%, higher is better). Leave OFF for a compact vanilla-height panel.",
+            null, new ConfigurationManagerAttributes { Order = 80 }));
+
+        ShowModdingSprayPreview = config.Bind(secUi, "Show Modding 2D Spray Preview", true, new ConfigDescription(
+            "[UI] Inside Weapon Modding and Edit Preset, docks a compact live 2D simulated spray plot next to the stats panel (amber = current build, cyan = hovered attachment).",
+            null, new ConfigurationManagerAttributes { Order = 70 }));
+
+        ShowAttachmentRoles = config.Bind(secUi, "Show Attachment PAR Roles", true, new ConfigDescription(
+            "[UI] Adds a PAR Role chip and plain-English hover explanation on individual attachment inspect cards (muzzles, suppressors, barrels, stocks, foregrips, adjustable gas blocks) so you can see what each part really does under physics recoil.",
+            null, new ConfigurationManagerAttributes { Order = 60 }));
+
         ReconcileStartupPreset();
         WireEvents();
     }
@@ -407,6 +436,11 @@ internal static class RecoilSettings
         Watch(PistolForearmInertia);
         Watch(WcMaxStockAxialCm);
         Watch(WcMaxStockVerticalMm);
+        Watch(ReworkWeaponUi);
+        Watch(UiRecoilFormat);
+        Watch(ShowExpandedPhysicsBars);
+        Watch(ShowModdingSprayPreview);
+        Watch(ShowAttachmentRoles);
     }
 
     private static void NotifyChanged()
@@ -456,5 +490,69 @@ internal static class RecoilSettings
         sim.Multipliers.PistolForearmInertia = PistolForearmInertia.Value;
         sim.Multipliers.WcMaxStockAxialCm = WcMaxStockAxialCm.Value;
         sim.Multipliers.WcMaxStockVerticalMm = WcMaxStockVerticalMm.Value;
+    }
+
+    public static void BuildPreviewTemplates(
+        out AdvancedMultipliers mult,
+        out PhysicsOperatorState op,
+        out GameAssistConfig assists,
+        int recoilControlLevel = 10,
+        int weaponSkillLevel = 10)
+    {
+        mult = new AdvancedMultipliers
+        {
+            GlobalRecoilScale = GlobalRecoilScale.Value,
+            VerticalClimbScale = VerticalClimbScale.Value,
+            HorizontalYawScale = HorizontalYawScale.Value,
+            KickBackZScale = KickBackZScale.Value,
+            CheekShockScale = CameraPunchScale.Value,
+            BcgImpulseScale = BcgImpulseScale.Value,
+            MuzzleBrakeScale = MuzzleBrakeScale.Value,
+            CompensatorScale = CompensatorScale.Value,
+            SuppressorBackpressureScale = SuppressorBackpressureScale.Value,
+            StockCouplingScale = StockCouplingScale.Value,
+            ForegripLeverageScale = ForegripLeverageScale.Value,
+            WeaponCustomizerInfluence = WeaponCustomizerInfluence.Value,
+            VisualKickBackGain = VisualKickBackGain.Value,
+            ErgoInfluenceHalfSpan = ErgoInfluenceHalfSpan.Value,
+            MuzzleBrakeMaxGasCut = MuzzleBrakeMaxGasCut.Value,
+            CompensatorMaxPortFrac = CompensatorMaxPortFrac.Value,
+            SuppressorMaxGasCut = SuppressorMaxGasCut.Value,
+            StockBaseQuality = StockBaseQuality.Value,
+            StockBoreTrimGain = StockBoreTrimGain.Value,
+            ForegripRecoilGain = ForegripRecoilGain.Value,
+            ReachInfluenceHalfSpan = ReachInfluenceHalfSpan.Value,
+            GasBlockMaxBcgCut = GasBlockMaxBcgCut.Value,
+            TorsoPitchYieldRate = TorsoPitchYieldRate.Value,
+            TorsoYawYieldRate = TorsoYawYieldRate.Value,
+            UnanchoredYawPenalty = UnanchoredYawPenalty.Value,
+            RapidFireGripShift = RapidFireGripShift.Value,
+            PistolForearmInertia = PistolForearmInertia.Value,
+            WcMaxStockAxialCm = WcMaxStockAxialCm.Value,
+            WcMaxStockVerticalMm = WcMaxStockVerticalMm.Value,
+        };
+
+        op = new PhysicsOperatorState
+        {
+            Stance = Stance.Standing,
+            Ads = true,
+            Moving = false,
+            EnableRecoilControl = EnableRecoilControlSkill.Value,
+            RecoilControlLevel = recoilControlLevel,
+            EnableWeaponSkill = EnableWeaponSkill.Value,
+            WeaponSkillLevel = weaponSkillLevel,
+            Stamina = 1.0,
+            ArmInjured = false,
+            TorsoCompliance = TorsoCompliance.Value,
+            LeftStance = false,
+        };
+
+        assists = new GameAssistConfig
+        {
+            AutoRecovery = AutoRecovery.Value,
+            InBurstAutoComp = InBurstAutoComp.Value,
+            CameraClimbScale = CameraClimbScale.Value,
+            CompensationAware = CompensationAware.Value,
+        };
     }
 }

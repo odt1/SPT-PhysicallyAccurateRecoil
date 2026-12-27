@@ -1,10 +1,13 @@
+using System;
 using System.Reflection;
 using EFT;
 using EFT.Animations;
 using EFT.Animations.NewRecoil;
 using EFT.InventoryLogic;
+using EFT.UI;
 using HarmonyLib;
 using PhysicallyAccurateRecoil.Client.Runtime;
+using PhysicallyAccurateRecoil.Client.UI;
 using SPT.Reflection.Patching;
 using UnityEngine;
 
@@ -177,5 +180,154 @@ internal sealed class GameWorldDisposeResetPatch : ModulePatch
     private static void Prefix()
     {
         RecoilController.ResetSession("Raid/Hideout ended");
+        ModdingSprayPreviewOverlay.DetachPanel(null);
+    }
+}
+
+// =============================================================================
+// IN-GAME WEAPON INSPECTOR, MOD CARD & MODDING 2D SPRAY PREVIEW HOOKS
+// =============================================================================
+
+internal sealed class ItemSpecRecreateAttributeBarsPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(ItemSpecificationPanel), nameof(ItemSpecificationPanel.RecreateAttributeBars));
+    }
+
+    [PatchPrefix]
+    private static void Prefix(ItemSpecificationPanel __instance)
+    {
+        WeaponInspectorUi.OnBeforeItemSpecRecreate(__instance);
+    }
+}
+
+internal sealed class ItemSpecComparePatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(ItemSpecificationPanel), nameof(ItemSpecificationPanel.Compare), new[] { typeof(Item) });
+    }
+
+    [PatchPrefix]
+    private static void Prefix(Item compareItem)
+    {
+        WeaponInspectorUi.OnBeforeItemSpecCompare(compareItem);
+    }
+}
+
+internal sealed class CharacteristicsInstantiateFieldsPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(CharacteristicsPanel),
+            nameof(CharacteristicsPanel.InstantiateItemFields),
+            new[] { typeof(Item), typeof(Item) });
+    }
+
+    [PatchPrefix]
+    private static void Prefix(Item item, Item compareItem)
+    {
+        WeaponInspectorUi.OnBeforeCharacteristicsInstantiate(item, compareItem);
+    }
+
+    [PatchPostfix]
+    private static void Postfix(CharacteristicsPanel __instance, Item item, Item compareItem)
+    {
+        WeaponInspectorUi.OnAfterCharacteristicsInstantiate(__instance, item, compareItem);
+    }
+}
+
+internal sealed class CharacteristicsComparePatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(CharacteristicsPanel),
+            nameof(CharacteristicsPanel.OnCompareRequired),
+            new[] { typeof(Item), typeof(Slot) });
+    }
+
+    [PatchPostfix]
+    private static void Postfix(CharacteristicsPanel __instance, Item compareWith)
+    {
+        WeaponInspectorUi.OnAfterCharacteristicsCompare(__instance, compareWith);
+    }
+}
+
+internal sealed class CharacteristicsResetComparePatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(CharacteristicsPanel),
+            nameof(CharacteristicsPanel.ResetCompare),
+            new[] { typeof(Slot) });
+    }
+
+    [PatchPostfix]
+    private static void Postfix(CharacteristicsPanel __instance)
+    {
+        WeaponInspectorUi.OnAfterCharacteristicsResetCompare(__instance);
+    }
+}
+
+internal sealed class CharacteristicsClosePatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(CharacteristicsPanel), nameof(CharacteristicsPanel.Close));
+    }
+
+    [PatchPostfix]
+    private static void Postfix(CharacteristicsPanel __instance)
+    {
+        WeaponInspectorUi.OnAfterCharacteristicsClose(__instance);
+    }
+}
+
+internal sealed class ItemUpdateAttributesPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(Item), nameof(Item.UpdateAttributes));
+    }
+
+    [PatchPrefix]
+    private static void Prefix(Item __instance)
+    {
+        WeaponInspectorUi.InvalidateItemCache(__instance);
+    }
+}
+
+internal sealed class CompactCharacteristicSetValuesPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(CompactCharacteristicPanel), nameof(CompactCharacteristicPanel.SetValues));
+    }
+
+    [PatchPostfix]
+    private static void Postfix(CompactCharacteristicPanel __instance)
+    {
+        WeaponInspectorUi.OnAfterCompactSetValues(__instance);
+    }
+}
+
+internal sealed class StaticIconsAttributeIconPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(StaticIcons), nameof(StaticIcons.GetAttributeIcon), new[] { typeof(Enum) });
+    }
+
+    [PatchPrefix]
+    private static void Prefix(ref Enum id)
+    {
+        if (WeaponInspectorUi.TryMapParIconId(id, out EItemAttributeId mapped))
+        {
+            id = mapped;
+        }
     }
 }

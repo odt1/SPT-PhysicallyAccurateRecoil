@@ -106,6 +106,32 @@ internal static class EftWeaponSynthesizer
         return BallisticCatalog.CreateFallbackAmmo(caliber);
     }
 
+    internal static bool HasCompatibleLoadedAmmo(Weapon weapon)
+    {
+        try
+        {
+            WeaponTemplate? wt = weapon.Template;
+            AmmoTemplate? chamberAmmo = weapon.CurrentAmmoTemplate;
+            if (chamberAmmo == null)
+            {
+                try { chamberAmmo = weapon.GetCurrentMagazine()?.FirstRealAmmo()?.Template as AmmoTemplate; }
+                catch { }
+            }
+            if (chamberAmmo == null)
+                return false;
+            if (!string.IsNullOrEmpty(wt?.ammoCaliber) && !string.IsNullOrEmpty(chamberAmmo.Caliber)
+                && !string.Equals(chamberAmmo.Caliber, wt!.ammoCaliber, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static (WeaponArchetype archetype, AmmoPhysicsInput ammo, WeaponModInput mods, SynthesisDiagnostics diag) SynthesizeWeapon(
         Weapon weapon,
         Player.FirearmController? firearmController,
@@ -886,7 +912,7 @@ internal static class EftWeaponSynthesizer
         return mag.Count * fallbackRoundKg;
     }
 
-    private static string GetCanonicalSearchText(ItemTemplate? tpl)
+    internal static string GetCanonicalSearchText(ItemTemplate? tpl)
     {
         if (tpl == null)
             return string.Empty;
@@ -954,7 +980,7 @@ internal static class EftWeaponSynthesizer
         return true;
     }
 
-    private static bool HasEmptyButtstockChildSlot(Slot[]? slots)
+    internal static bool HasEmptyButtstockChildSlot(Slot[]? slots)
     {
         if (slots == null)
             return false;
@@ -999,7 +1025,7 @@ internal static class EftWeaponSynthesizer
         return true;
     }
 
-    private static bool HasHandguardComboSlots(Slot[]? slots)
+    internal static bool HasHandguardComboSlots(Slot[]? slots)
     {
         if (slots == null) return false;
         for (int i = 0; i < slots.Length; i++)

@@ -17,6 +17,7 @@ public class Plugin : BaseUnityPlugin
 {
     internal static ManualLogSource Log = null!;
     private PhysicsDebugHudBehaviour? _hudBehaviour;
+    private ModdingSprayPreviewBehaviour? _sprayPreviewBehaviour;
 
     private void Awake()
     {
@@ -24,6 +25,7 @@ public class Plugin : BaseUnityPlugin
 
         RecoilSettings.Init(Config);
         RecoilController.Init();
+        WeaponInspectorUi.Init();
 
         _hudBehaviour = gameObject.AddComponent<PhysicsDebugHudBehaviour>();
         _hudBehaviour.enabled = RecoilSettings.ShowDebugHud.Value;
@@ -32,6 +34,9 @@ public class Plugin : BaseUnityPlugin
             if (_hudBehaviour != null)
                 _hudBehaviour.enabled = RecoilSettings.ShowDebugHud.Value;
         };
+
+        _sprayPreviewBehaviour = gameObject.AddComponent<ModdingSprayPreviewBehaviour>();
+        ModdingSprayPreviewOverlay.BindBehaviour(_sprayPreviewBehaviour);
 
         new PatchManager(this, autoPatch: true).EnablePatches();
     }
@@ -59,6 +64,8 @@ public class Plugin : BaseUnityPlugin
     private void OnDestroy()
     {
         RecoilController.ResetSession("Plugin unloaded");
+        WeaponInspectorUi.Dispose();
+        ModdingSprayPreviewOverlay.Dispose();
         PhysicsDebugHud.Dispose();
     }
 
