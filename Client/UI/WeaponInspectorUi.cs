@@ -1073,19 +1073,51 @@ internal static class WeaponInspectorUi
         if (Math.Abs(bonusPct) < 0.25) bonusPct = 0.0;
         double halfSpanPct = RecoilSettings.ErgoInfluenceHalfSpan.Value * 100.0;
 
-        var sb = new StringBuilder(300);
-        sb.Append($"<b><color={HexAccent}>Ergonomics: {ergo:0.#}</color></b>\n");
-        sb.Append("Controls ADS speed, arm stamina drain, and aim sway.\n\n");
+        var sb = new StringBuilder(520);
+        sb.Append($"<b><color={HexAccent}>Ergonomics: {ergo:0.#}</color></b> (raw interface score; Gunsmith-safe)\n");
+
+        if (RecoilSettings.EnablePhysicsHandling.Value)
+        {
+            HandlingEvaluation he = WeaponHandlingModel.EvaluateHandling(
+                in s, ergo, p.Archetype.IsPistol, Stance.Standing,
+                RecoilSettings.HandlingInertiaScale.Value, RecoilSettings.MassSwingSwayScale.Value);
+            string adsTone = he.AdsSpeedMult >= 0.96 ? HexGood : (he.AdsSpeedMult <= 0.75 ? HexWorse : HexAccent);
+            string rollTone = he.SwayRollMult <= 1.05 ? HexGood : (he.SwayRollMult >= 1.35 ? HexWorse : HexAccent);
+            sb.Append($"- <b>3D Physics ADS Speed:</b> <color={adsTone}>{he.AdsSpeedMult * 100.0:0}%</color> (I_p {s.PitchInertia:F2}, Bal {s.StandingCantileverNm:F0} N*m)\n");
+            sb.Append($"- <b>3D Mass Swing / Roll Sway:</b> Pan {he.SwayYawMult:F2}x, <color={rollTone}>Roll {he.SwayRollMult:F2}x</color>");
+            if (s.TopHeavyLoad > 0.08)
+                sb.Append($" <color={HexWorse}>(top-heavy {s.TopHeavyLoad * 100.0:0}%)</color>");
+            else if (s.KeelStabilityBonus > 0.03)
+                sb.Append($" <color={HexGood}>(below-bore keel -{s.KeelStabilityBonus * 100.0:0}%)</color>");
+            sb.Append('\n');
+        }
+
+        if (RecoilSettings.EnablePhysicsArmStamina.Value)
+        {
+            double holdSec = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(
+                in s, ergo, p.Archetype.IsPistol, RecoilSettings.AdsStaminaHoldScale.Value);
+            double shotDrain = WeaponHandlingModel.ComputeFiringStaminaDrain(
+                in s, Stance.Standing, ads: true, armInjured: false, strengthBuffAimFatigue: 0.0,
+                RecoilSettings.DynamicFiringStaminaDrain.Value);
+            string holdTone = holdSec >= 65.0 ? HexGood : (holdSec <= 38.0 ? HexWorse : HexAccent);
+            sb.Append($"- <b>Standing ADS Stamina:</b> <color={holdTone}>~{holdSec:0}s hold</color>");
+            if (shotDrain > 0.02)
+                sb.Append($" | Fire drain: -{shotDrain:F2}/rd (minimal mounted/bipod)");
+            sb.Append('\n');
+        }
+
+        if (Math.Abs(s.AsymYawLeverM) > 0.001)
+        {
+            string side = s.AsymYawLeverM < 0.0 ? "left" : "right";
+            sb.Append($"- <b>Lateral Balance:</b> Off-axis gear pulls recoil slightly {side} ({Math.Abs(s.ComXMeters) * 100.0:F1} cm CoM offset).\n");
+        }
+
         if (halfSpanPct > 0.1)
         {
             string tone = bonusPct >= 0.0 ? HexGood : HexWorse;
-            sb.Append($"<b>PAR Handling Polish:</b> <color={tone}>{bonusPct:+0.0;-0.0;0}%</color> lateral hold & faster sight settling (scales \u00B1{halfSpanPct:0}% across 0-100 Ergo, without overriding heavy recoil furniture).\n");
-            sb.Append($"<color={HexMuted}>Trade-off: High-Ergo parts give faster ADS, stamina, and sight snap; heavy rails, vertical grips, and cans trade Ergo for flatter recoil.</color>");
+            sb.Append($"\n<b>PAR Recoil Settle Polish:</b> <color={tone}>{bonusPct:+0.0;-0.0;0}%</color> (from {ergo:0} Ergo, \u00B1{halfSpanPct:0}% span).\n");
         }
-        else
-        {
-            sb.Append($"<color={HexMuted}>PAR Ergonomics recoil influence is currently set to 0% in F12 Advanced settings.</color>");
-        }
+        sb.Append($"<color={HexMuted}>Mass, 3D attachment placement, and barrel balance drive ADS snap, roll sway, and arm stamina - crouch/mount/bipod offloads gravity.</color>");
         return sb.ToString();
     }
 

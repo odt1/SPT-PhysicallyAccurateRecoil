@@ -224,6 +224,73 @@ public sealed class WeaponModInput
     public double ChassisMassKg { get; set; } = 1.500;
     public double AmmoMassKg { get; set; } = 0.360;
     public double Durability { get; set; } = 100.0;
+
+    // Optional live 3D rigid-body mass distribution measured from mounted WeaponPrefab mod transforms
+    // relative to the fireport bore centerline (X=right, Y=up) and shoulder/wrist pivot (Z=forward).
+    public MassDistribution3D Mass3D { get; set; } = MassDistribution3D.None;
+}
+
+/// <summary>
+/// Pre-accumulated rigid-body 3D mass moments of all mounted weapon mods (excluding dynamic magazine ammo,
+/// which is evaluated at <see cref="MagX"/>/<see cref="MagY"/>/<see cref="MagZ"/> so per-shot ammo depletion
+/// updates true 3D Center of Mass and (I_pitch, I_yaw, I_roll) in O(1) with zero allocations).
+/// Coordinate frame: X = right of bore (m), Y = above bore (m), Z = forward of shoulder/wrist pivot (m).
+/// </summary>
+public readonly struct MassDistribution3D
+{
+    public static readonly MassDistribution3D None = default;
+
+    public readonly bool HasMeasured3D;
+    public readonly int MeasuredModCount;
+    public readonly double FixedModMassKg;
+    public readonly double SumMx;
+    public readonly double SumMy;
+    public readonly double SumMz;
+    public readonly double SumMxx;
+    public readonly double SumMyy;
+    public readonly double SumMzz;
+    public readonly double MagX;
+    public readonly double MagY;
+    public readonly double MagZ;
+    public readonly double ReceiverZ;
+    public readonly double AboveBoreMassKg;
+    public readonly double BelowBoreMassKg;
+    public readonly double OffAxisMassKg;
+
+    public MassDistribution3D(
+        int measuredModCount,
+        double fixedModMassKg,
+        double sumMx,
+        double sumMy,
+        double sumMz,
+        double sumMxx,
+        double sumMyy,
+        double sumMzz,
+        double magX,
+        double magY,
+        double magZ,
+        double receiverZ,
+        double aboveBoreMassKg,
+        double belowBoreMassKg,
+        double offAxisMassKg)
+    {
+        HasMeasured3D = measuredModCount > 0 && fixedModMassKg > 0.01;
+        MeasuredModCount = measuredModCount;
+        FixedModMassKg = fixedModMassKg;
+        SumMx = sumMx;
+        SumMy = sumMy;
+        SumMz = sumMz;
+        SumMxx = sumMxx;
+        SumMyy = sumMyy;
+        SumMzz = sumMzz;
+        MagX = magX;
+        MagY = magY;
+        MagZ = magZ;
+        ReceiverZ = receiverZ;
+        AboveBoreMassKg = aboveBoreMassKg;
+        BelowBoreMassKg = belowBoreMassKg;
+        OffAxisMassKg = offAxisMassKg;
+    }
 }
 
 public sealed class WeaponArchetype
@@ -254,14 +321,33 @@ public sealed class PhysicsOperatorState
     public Stance Stance { get; set; } = Stance.Standing;
     public bool Ads { get; set; } = true;
 
-    // Continuous horizontal movement speed factor (0 = stationary, 1 = full walk/strafe ~3.0 m/s).
+    // Continuous horizontal movement speed factor (0 = stationary, 1 = full walk/strafe ~2.8 m/s).
     public double MoveSpeedFactor { get; set; } = 0.0;
+
+    // Directional horizontal velocity normalized to [-1, +1] in the shooter's aim frame:
+    //   MoveForwardFactor: +1 = walking forward into recoil, -1 = backpedaling over heels.
+    //   MoveStrafeFactor:  +1 = strafing right, -1 = strafing left.
+    public double MoveForwardFactor { get; set; } = 0.0;
+    public double MoveStrafeFactor { get; set; } = 0.0;
 
     // Compatibility helper: true when MoveSpeedFactor > 0.05; assigning true/false sets 1.0/0.0.
     public bool Moving
     {
         get => MoveSpeedFactor > 0.05;
-        set => MoveSpeedFactor = value ? (MoveSpeedFactor > 0.05 ? MoveSpeedFactor : 1.0) : 0.0;
+        set
+        {
+            if (value)
+            {
+                if (MoveSpeedFactor <= 0.05)
+                    MoveSpeedFactor = 1.0;
+            }
+            else
+            {
+                MoveSpeedFactor = 0.0;
+                MoveForwardFactor = 0.0;
+                MoveStrafeFactor = 0.0;
+            }
+        }
     }
 
     public bool IsAirborne { get; set; } = false;
@@ -321,6 +407,7 @@ public sealed class AdvancedMultipliers
     public double BcgChatterScale { get; set; } = 1.0;
     public double InertiaClimbResist { get; set; } = 1.0;
     public double StandingBalanceScale { get; set; } = 1.0;
+    public double BoreComShiftScale { get; set; } = 1.0;
     public double StanceBonusScale { get; set; } = 1.0;
     public double HipfirePenaltyScale { get; set; } = 1.0;
     public double MovementPenaltyScale { get; set; } = 1.0;
@@ -384,6 +471,13 @@ public readonly struct WeaponPhysicsSnapshot
     public readonly double StandingCantileverNm;
     public readonly double StandingOverload;
     public readonly double RailClutterLoad;
+    public readonly double ComXMeters;
+    public readonly double ComYMeters;
+    public readonly double ComZMeters;
+    public readonly double TopHeavyLoad;
+    public readonly double KeelStabilityBonus;
+    public readonly double AsymYawLeverM;
+    public readonly bool UsedMeasured3DMass;
     public readonly double ErgoFactor;
     public readonly double CheekShockFactor;
     public readonly double BlastConcussion;
@@ -451,7 +545,14 @@ public readonly struct WeaponPhysicsSnapshot
         ForegripPoseMetrics activeForegripPose = default,
         double standingCantileverNm = 0.0,
         double standingOverload = 0.0,
-        double railClutterLoad = 0.0)
+        double railClutterLoad = 0.0,
+        double comXMeters = 0.0,
+        double comYMeters = 0.0,
+        double comZMeters = 0.0,
+        double topHeavyLoad = 0.0,
+        double keelStabilityBonus = 0.0,
+        double asymYawLeverM = 0.0,
+        bool usedMeasured3DMass = false)
     {
         WeaponMassKg = weaponMassKg;
         PitchInertia = pitchInertia;
@@ -487,6 +588,13 @@ public readonly struct WeaponPhysicsSnapshot
         StandingCantileverNm = standingCantileverNm;
         StandingOverload = standingOverload;
         RailClutterLoad = railClutterLoad;
+        ComXMeters = comXMeters;
+        ComYMeters = comYMeters;
+        ComZMeters = comZMeters;
+        TopHeavyLoad = topHeavyLoad;
+        KeelStabilityBonus = keelStabilityBonus;
+        AsymYawLeverM = asymYawLeverM;
+        UsedMeasured3DMass = usedMeasured3DMass;
         ErgoFactor = ergoFactor;
         CheekShockFactor = cheekShockFactor;
         BlastConcussion = blastConcussion;

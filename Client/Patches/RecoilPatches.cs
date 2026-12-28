@@ -177,6 +177,88 @@ internal sealed class FirearmUpdateHipInaccuracyPatch : ModulePatch
     }
 }
 
+internal sealed class PwaUpdateWeaponVariablesPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(ProceduralWeaponAnimation),
+            nameof(ProceduralWeaponAnimation.UpdateWeaponVariables));
+    }
+
+    [PatchPostfix]
+    private static void Postfix(ProceduralWeaponAnimation __instance)
+    {
+        RecoilController.OnAfterUpdateWeaponVariables(__instance);
+    }
+}
+
+internal sealed class PwaUpdateSwayFactorsPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(ProceduralWeaponAnimation),
+            nameof(ProceduralWeaponAnimation.UpdateSwayFactors));
+    }
+
+    [PatchPostfix]
+    private static void Postfix(ProceduralWeaponAnimation __instance)
+    {
+        RecoilController.OnAfterUpdateSwayFactors(__instance);
+    }
+}
+
+internal sealed class PwaUpdateSwaySettingsPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(ProceduralWeaponAnimation),
+            nameof(ProceduralWeaponAnimation.UpdateSwaySettings));
+    }
+
+    [PatchPostfix]
+    private static void Postfix(ProceduralWeaponAnimation __instance)
+    {
+        RecoilController.OnAfterUpdateSwaySettings(__instance);
+    }
+}
+
+internal sealed class PhysicalAimPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(Physical),
+            nameof(Physical.Aim),
+            new[] { typeof(float) });
+    }
+
+    [PatchPrefix]
+    private static void Prefix(Physical __instance, ref float mass)
+    {
+        RecoilController.OnBeforePhysicalAim(__instance, ref mass);
+    }
+}
+
+internal sealed class MovementDirectApplyMotionPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(MovementContext),
+            nameof(MovementContext.DirectApplyMotion),
+            new[] { typeof(Vector3), typeof(float) });
+    }
+
+    [PatchPrefix]
+    private static void Prefix(MovementContext __instance, ref Vector3 motion, float deltaTime)
+    {
+        RecoilController.OnBeforeDirectApplyMotion(__instance, ref motion, deltaTime);
+    }
+}
+
 internal sealed class PlayerRotatePatch : ModulePatch
 {
     protected override MethodBase GetTargetMethod()

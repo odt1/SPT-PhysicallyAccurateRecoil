@@ -38,6 +38,7 @@ public static class PhysicsSynthesizer
         double gasScale = strictSandboxParity ? 1.0 : SafeMath.FiniteClamp(mult.PropellantGasScale, 0.5, 1.5, 1.0);
         double bcgChatterScale = strictSandboxParity ? 1.0 : SafeMath.FiniteClamp(mult.BcgChatterScale, 0.0, 2.5, 1.0);
         double balanceScale = strictSandboxParity ? 0.0 : SafeMath.FiniteClamp(mult.StandingBalanceScale, 0.0, 2.0, 1.0);
+        double boreComScale = strictSandboxParity ? 0.0 : SafeMath.FiniteClamp(mult.BoreComShiftScale, 0.0, 2.0, 1.0);
         double wcInfluence = SafeMath.FiniteClamp(mult.WeaponCustomizerInfluence, 0.0, 1.5, 1.0);
         double parity = strictSandboxParity
             ? 0.0
@@ -191,6 +192,15 @@ public static class PhysicsSynthesizer
         double standingCantileverNm = 0.0;
         double standingOverload = 0.0;
         double railClutterLoad = 0.0;
+        double comXMeters = 0.0;
+        double comYMeters = 0.0;
+        double comZMeters = 0.0;
+        bool usedMeasured3DMass = false;
+        double baseInlineOffsetEst = SafeMath.FiniteClamp(spec.BoreOffsetInlineM, 0.005, 0.065, 0.019);
+        double yPivotEst = -(unstockedPistol
+            ? (baseInlineOffsetEst + 0.020)
+            : (hasStock ? baseInlineOffsetEst : (baseInlineOffsetEst + 0.022)));
+
         if (unstockedPistol)
         {
             double rCore = 0.07;
@@ -201,6 +211,43 @@ public static class PhysicsSynthesizer
                    + ammoMassKg * (0.03 * 0.03);
             iYaw = iPitch * 1.05;
             iRoll = Math.Max(0.002, weaponMassKg * 0.0018);
+
+            if (!strictSandboxParity)
+            {
+                if (mods.Mass3D.HasMeasured3D)
+                {
+                    usedMeasured3DMass = true;
+                    MassDistribution3D m3 = mods.Mass3D;
+                    double fixedBudget = Math.Max(0.0, weaponMassKg - ammoMassKg - 0.20);
+                    double modScale = m3.FixedModMassKg > fixedBudget && m3.FixedModMassKg > 1e-4
+                        ? (fixedBudget / m3.FixedModMassKg)
+                        : 1.0;
+                    double scaledModMass = m3.FixedModMassKg * modScale;
+                    double remCore = Math.Max(0.20, weaponMassKg - scaledModMass - ammoMassKg);
+                    double zCore = SafeMath.FiniteClamp(m3.ReceiverZ, 0.04, 0.25, rCore);
+                    double yCore = -0.024;
+
+                    double totMx = m3.SumMx * modScale + ammoMassKg * m3.MagX;
+                    double totMy = m3.SumMy * modScale + remCore * yCore + ammoMassKg * m3.MagY;
+                    double totMz = m3.SumMz * modScale + remCore * zCore + ammoMassKg * m3.MagZ;
+                    double totMxx = m3.SumMxx * modScale + ammoMassKg * (m3.MagX * m3.MagX);
+                    double totMyy = m3.SumMyy * modScale + remCore * (yCore * yCore) + ammoMassKg * (m3.MagY * m3.MagY);
+                    double totMzz = m3.SumMzz * modScale + remCore * (zCore * zCore + 0.003) + ammoMassKg * (m3.MagZ * m3.MagZ);
+
+                    comXMeters = SafeMath.Clamp(totMx / weaponMassKg, -0.10, 0.10);
+                    comYMeters = SafeMath.Clamp(totMy / weaponMassKg, -0.15, 0.20);
+                    comZMeters = SafeMath.Clamp(totMz / weaponMassKg, 0.02, 0.45);
+                    double yTerm = Math.Max(0.0, totMyy - 2.0 * yPivotEst * totMy + weaponMassKg * yPivotEst * yPivotEst);
+                    iPitch = SafeMath.Clamp(totMzz + yTerm, 0.004, 2.0);
+                    iYaw = SafeMath.Clamp((totMzz + totMxx) * 1.04, 0.004, 2.0);
+                    iRoll = SafeMath.Clamp(totMxx + yTerm + weaponMassKg * 0.0012, 0.0015, 0.5);
+                }
+                else
+                {
+                    comYMeters = (coreMassKg * -0.024 + ammoMassKg * -0.055) / weaponMassKg;
+                    comZMeters = (coreMassKg * rCore + effBarrelWt * rBarrel + muzzleWt * muzzleDistM + ammoMassKg * 0.03) / weaponMassKg;
+                }
+            }
         }
         else
         {
@@ -221,53 +268,131 @@ public static class PhysicsSynthesizer
             double rFrontAcc = SafeMath.Clamp(rHandguard + 0.10, rCore + 0.14, muzzleDistM);
             double rBarrel = Math.Max(0.12, (bullpupRig ? (0.28 + barrelLenM * 0.48) : (hasStock ? (0.36 + barrelLenM * 0.5) : (0.18 + barrelLenM * 0.5))) + pivotShift);
             double rBipod = SafeMath.Clamp(rBarrel + 0.08, rHandguard + 0.08, muzzleDistM);
-            iPitch = stockWt * (rStock * rStock + 0.005)
-                   + coreMassKg * (rCore * rCore + coreDistTerm)
-                   + opticWt * (rOptic * rOptic + 0.005)
-                   + handguardWt * (rHandguard * rHandguard + 0.008)
-                   + bipodWt * (rBipod * rBipod + 0.004)
-                   + frontAccWt * (rFrontAcc * rFrontAcc + 0.004)
-                   + ammoMassKg * (rMag * rMag)
-                   + effBarrelWt * (rBarrel * rBarrel + (barrelLenM * barrelLenM) / 12.0)
-                   + muzzleWt * (muzzleDistM * muzzleDistM);
-            iYaw = iPitch * 1.08;
-            iRoll = Math.Max(0.006, weaponMassKg * 0.0038 + opticWt * 0.008 + frontAccWt * 0.006 + bipodWt * 0.003);
 
-            // Real-world gravitational shoulder-cantilever torque (N*m) + off-axis rail clutter load.
+            if (!strictSandboxParity && mods.Mass3D.HasMeasured3D)
+            {
+                // True 3D rigid-body Center of Mass & Principal Moments of Inertia around shoulder/wrist pivot
+                // measured directly from every mounted WeaponPrefab mod transform relative to the fireport bore axis!
+                usedMeasured3DMass = true;
+                MassDistribution3D m3 = mods.Mass3D;
+                double fixedBudget = Math.Max(0.0, weaponMassKg - ammoMassKg - 0.25);
+                double modScale = m3.FixedModMassKg > fixedBudget && m3.FixedModMassKg > 1e-4
+                    ? (fixedBudget / m3.FixedModMassKg)
+                    : 1.0;
+                double scaledModMass = m3.FixedModMassKg * modScale;
+                double remCore = Math.Max(0.25, weaponMassKg - scaledModMass - ammoMassKg);
+
+                double zCore = Math.Max(0.08, SafeMath.FiniteClamp(m3.ReceiverZ, 0.08, 0.70, rCore) + pivotShift);
+                double yCore = -0.015;
+                double zMag = Math.Max(0.06, m3.MagZ + pivotShift);
+
+                // Parallel-axis shift of pre-accumulated mod Z moments when WeaponCustomizer slides the stock
+                double modMz = m3.SumMz * modScale + scaledModMass * pivotShift;
+                double modMzz = m3.SumMzz * modScale
+                    + 2.0 * pivotShift * (m3.SumMz * modScale)
+                    + scaledModMass * (pivotShift * pivotShift);
+
+                double totMx = m3.SumMx * modScale + ammoMassKg * m3.MagX;
+                double totMy = m3.SumMy * modScale + remCore * yCore + ammoMassKg * m3.MagY;
+                double totMz = modMz + remCore * zCore + ammoMassKg * zMag;
+                double totMxx = m3.SumMxx * modScale + ammoMassKg * (m3.MagX * m3.MagX);
+                double totMyy = m3.SumMyy * modScale + remCore * (yCore * yCore) + ammoMassKg * (m3.MagY * m3.MagY);
+                double totMzz = modMzz + remCore * (zCore * zCore + coreDistTerm) + ammoMassKg * (zMag * zMag + 0.002);
+
+                comXMeters = SafeMath.Clamp(totMx / weaponMassKg, -0.15, 0.15);
+                comYMeters = SafeMath.Clamp(totMy / weaponMassKg, -0.25, 0.30);
+                comZMeters = SafeMath.Clamp(totMz / weaponMassKg, 0.06, 1.35);
+
+                // Parallel-axis vertical inertia around pivot yPivotEst: sum(m_i * (y_i - yPivot)^2)
+                double yTerm = Math.Max(0.0, totMyy - 2.0 * yPivotEst * totMy + weaponMassKg * yPivotEst * yPivotEst);
+                // Distributed barrel-length rod inertia (m*L^2/12) + receiver/handguard spread
+                double rodSpread = effBarrelWt * (barrelLenM * barrelLenM) / 12.0 + handguardWt * 0.008;
+                iPitch = totMzz + yTerm + rodSpread;
+                iYaw = (totMzz + totMxx + rodSpread) * 1.05;
+                iRoll = Math.Max(0.006, totMxx + yTerm + weaponMassKg * 0.0020);
+            }
+            else if (strictSandboxParity)
+            {
+                iPitch = stockWt * (rStock * rStock + 0.005)
+                       + coreMassKg * (rCore * rCore + coreDistTerm)
+                       + opticWt * (rOptic * rOptic + 0.005)
+                       + handguardWt * (rHandguard * rHandguard + 0.008)
+                       + bipodWt * (rBipod * rBipod + 0.004)
+                       + frontAccWt * (rFrontAcc * rFrontAcc + 0.004)
+                       + ammoMassKg * (rMag * rMag)
+                       + effBarrelWt * (rBarrel * rBarrel + (barrelLenM * barrelLenM) / 12.0)
+                       + muzzleWt * (muzzleDistM * muzzleDistM);
+                iYaw = iPitch * 1.08;
+                iRoll = Math.Max(0.006, weaponMassKg * 0.0038 + opticWt * 0.008 + frontAccWt * 0.006 + bipodWt * 0.003);
+            }
+            else
+            {
+                // 3D slot-geometry fallback (used in Stash Inspector when no live 3D WeaponPrefab exists)
+                // mirrors the live 3D frame: X = lateral rail offset, Y = vertical height above bore, Z = pivot arm.
+                double yOptic = 0.072 + Math.Min(0.075, Math.Max(0.0, opticWt - 0.70) * 0.032);
+                double yStock = -0.020;
+                double yCore = -0.015;
+                double yHg = -0.008;
+                double yMag = -0.085;
+                double yBipod = -0.055;
+                double yFrontAcc = 0.005;
+                double xFrontAcc = 0.044;
+
+                double totMy = stockWt * yStock + coreMassKg * yCore + opticWt * yOptic
+                    + handguardWt * yHg + bipodWt * yBipod + frontAccWt * yFrontAcc + ammoMassKg * yMag;
+                double totMz = stockWt * rStock + coreMassKg * rCore + opticWt * rOptic
+                    + handguardWt * rHandguard + bipodWt * rBipod + frontAccWt * rFrontAcc
+                    + ammoMassKg * rMag + effBarrelWt * rBarrel + muzzleWt * muzzleDistM;
+                double totMyy = stockWt * (yStock * yStock) + coreMassKg * (yCore * yCore) + opticWt * (yOptic * yOptic)
+                    + handguardWt * (yHg * yHg) + bipodWt * (yBipod * yBipod) + frontAccWt * (yFrontAcc * yFrontAcc)
+                    + ammoMassKg * (yMag * yMag);
+                double totMxx = frontAccWt * (xFrontAcc * xFrontAcc);
+
+                comXMeters = 0.0;
+                comYMeters = SafeMath.Clamp(totMy / weaponMassKg, -0.25, 0.30);
+                comZMeters = SafeMath.Clamp(totMz / weaponMassKg, 0.06, 1.35);
+
+                double yTerm = Math.Max(0.0, totMyy - 2.0 * yPivotEst * totMy + weaponMassKg * yPivotEst * yPivotEst);
+                iPitch = stockWt * (rStock * rStock + 0.005)
+                       + coreMassKg * (rCore * rCore + coreDistTerm)
+                       + opticWt * (rOptic * rOptic + 0.005)
+                       + handguardWt * (rHandguard * rHandguard + 0.008)
+                       + bipodWt * (rBipod * rBipod + 0.004)
+                       + frontAccWt * (rFrontAcc * rFrontAcc + 0.004)
+                       + ammoMassKg * (rMag * rMag)
+                       + effBarrelWt * (rBarrel * rBarrel + (barrelLenM * barrelLenM) / 12.0)
+                       + muzzleWt * (muzzleDistM * muzzleDistM)
+                       + yTerm;
+                iYaw = iPitch * 1.07 + totMxx;
+                iRoll = Math.Max(0.006, totMxx + yTerm + weaponMassKg * 0.0022 + opticWt * 0.004 + frontAccWt * 0.004);
+            }
+
+            // Real-world gravitational shoulder-cantilever torque (N*m = M * g * CoM_z) + off-axis rail clutter load.
             // Every gram still obeys Newton in M and I_p, while standing offhand support-arm isometric torque
             // budget saturates on nose-heavy / >6 kg guns (e.g. 12 kg PKM offhand) and bulky multi-light rails.
             // Posture-gated in RecoilSimulator: full when Standing, halved Crouched, ZERO when Prone/Mounted/Bipod!
             if (balanceScale > 1e-4)
             {
-                standingCantileverNm = 9.81 * (
-                    stockWt * rStock
-                    + coreMassKg * rCore
-                    + opticWt * rOptic
-                    + ammoMassKg * rMag
-                    + handguardWt * rHandguard
-                    + bipodWt * rBipod
-                    + frontAccWt * rFrontAcc
-                    + effBarrelWt * rBarrel
-                    + muzzleWt * muzzleDistM);
+                standingCantileverNm = 9.81 * weaponMassKg * comZMeters;
 
                 // Standard carbines, battle rifles, and heavy-barrel DMRs up to ~6.5 kg (~12-26 N*m) sit inside
                 // a trained operator's comfortable standing isometric torque budget (0% heavy-MG overload).
-                // Above ~27 N*m / 6.8 kg (RPD ~39 N*m, M249 ~54 N*m, PKM ~56 N*m), standing offhand support-arm
+                // Above ~27 N*m / 6.8 kg (RPD ~39 N*m, M249 ~42 N*m, PKM ~45 N*m), standing offhand support-arm
                 // fatigue/instability ramps smoothly - halved when crouched and zero when prone/mounted/bipod!
                 double excessTorqueNm = Math.Max(0.0, standingCantileverNm - 27.0);
                 double torqueOverload = excessTorqueNm / 110.0;
                 double massOverload = Math.Max(0.0, weaponMassKg - 6.8) / 28.0;
                 standingOverload = SafeMath.Clamp((torqueOverload + massOverload) * balanceScale, 0.0, 0.55);
 
-                // Off-axis front-rail clutter (stacked tacticals/flashlights past 1 standard LAM ~0.30 kg)
-                // and genuine oversized top-mounted bricks (>1.05 kg, e.g. 1.9 kg night scopes; normal LPVOs + rings
-                // sit <= 0.95 kg at 0% clutter). Folded factory bipods add honest standing cantilever torque above
-                // rather than triggering stacked-flashlight rail clutter!
-                double excessFrontKg = Math.Max(0.0, frontAccWt - 0.30);
+                // Off-axis front-rail clutter (stacked tacticals/flashlights past 1 standard LAM ~0.30 kg).
+                // Top-heavy optic height & roll inertia are now handled directly by true 3D TopHeavyLoad below!
+                double effOffAxisKg = usedMeasured3DMass
+                    ? Math.Max(frontAccWt, mods.Mass3D.OffAxisMassKg)
+                    : frontAccWt;
+                double excessFrontKg = Math.Max(0.0, effOffAxisKg - 0.30);
                 int excessFrontCnt = Math.Max(0, frontAccCount - 1);
-                double excessOpticKg = Math.Max(0.0, opticWt - 1.05);
                 railClutterLoad = SafeMath.Clamp(
-                    (excessFrontKg * 0.38 + excessFrontCnt * 0.034 + excessOpticKg * 0.14) * balanceScale,
+                    (excessFrontKg * 0.38 + excessFrontCnt * 0.036) * balanceScale,
                     0.0, 0.42);
             }
         }
@@ -472,6 +597,51 @@ public static class PhysicsSynthesizer
             }
         }
         stockCoupling = SafeMath.Clamp(stockCoupling * stockScale, 0.0, 1.0);
+
+        // 6B. Bore-Centered Recoil Force Attenuation from Above/Below & Lateral 3D Gear Distribution:
+        //   - Recoil force acts rearward along the bore axis (X=0, Y=0).
+        //   - Mass ABOVE the bore raises CoM_y toward/above bore -> mild real inertial pitch reduction
+        //     (bounded so tall bricks can't zero out climb), massively traded for inverted-pendulum
+        //     TopHeavyLoad & high I_roll roll instability!
+        //   - Mass BELOW the bore lowers CoM_y -> acts like a boat keel (calmer roll stability), with a
+        //     small honest vertical bore-to-CoM lever shift.
+        //   - Asymmetric side-rail mass (CoM_x != 0) creates real lateral yaw torque (-CoM_x * F_recoil).
+        double topHeavyLoad = 0.0;
+        double keelStabilityBonus = 0.0;
+        double asymYawLeverM = 0.0;
+        if (!strictSandboxParity)
+        {
+            if (boreComScale > 1e-4)
+            {
+                double comYRef = unstockedPistol ? -0.025 : -0.020;
+                double comYDelta = comYMeters - comYRef;
+                double boreComShiftM = SafeMath.Clamp(-comYDelta * 0.10 * boreComScale, -0.0035, 0.0030);
+                boreOffsetM = SafeMath.Clamp(boreOffsetM + boreComShiftM, 0.006, 0.095);
+
+                // Lateral CoM asymmetry: heavy gear on +X (right rail) shifts CoM right of bore line ->
+                // rearward bore thrust to the left of CoM kicks nose left (-Yaw). Balanced L+R cancels to 0!
+                asymYawLeverM = SafeMath.Clamp(-comXMeters * 0.60 * boreComScale, -0.016, 0.016);
+            }
+
+            if (!unstockedPistol)
+            {
+                double yAboveSupport = comYMeters + boreOffsetM;
+                if (yAboveSupport > 0.008 && balanceScale > 1e-4)
+                {
+                    double topHeavyTorqueNm = weaponMassKg * 9.81 * (yAboveSupport - 0.008);
+                    double rollRef = 0.012 + weaponMassKg * 0.0038;
+                    double rollBulkExcess = Math.Max(0.0, iRoll - rollRef);
+                    topHeavyLoad = SafeMath.Clamp(
+                        (topHeavyTorqueNm / 3.6 + rollBulkExcess / 0.052) * balanceScale,
+                        0.0, 1.0);
+                }
+                else if (yAboveSupport < -0.004 && boreComScale > 1e-4)
+                {
+                    // Below-bore keel (heavy mag/underbarrel mass below support axis) calms roll cant wobble
+                    keelStabilityBonus = SafeMath.Clamp((-yAboveSupport - 0.004) * 5.0 * boreComScale, 0.0, 0.18);
+                }
+            }
+        }
 
         // Keep compensator downward torque bounded below upward bore torque so extreme comps/sliders never dive muzzle downward
         compTorqueNms = Math.Min(compTorqueNms, 0.85 * pTotal * boreOffsetM);
@@ -825,7 +995,14 @@ public static class PhysicsSynthesizer
             activeForegripPose: unstockedPistol ? ForegripPoseMetrics.None : activePose,
             standingCantileverNm: standingCantileverNm,
             standingOverload: standingOverload,
-            railClutterLoad: railClutterLoad
+            railClutterLoad: railClutterLoad,
+            comXMeters: comXMeters,
+            comYMeters: comYMeters,
+            comZMeters: comZMeters,
+            topHeavyLoad: topHeavyLoad,
+            keelStabilityBonus: keelStabilityBonus,
+            asymYawLeverM: asymYawLeverM,
+            usedMeasured3DMass: usedMeasured3DMass
         );
     }
 }

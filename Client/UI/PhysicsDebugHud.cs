@@ -316,8 +316,12 @@ internal static class PhysicsDebugHud
 
         var ax = RecoilController.Axes;
         string guardNote = !string.IsNullOrEmpty(s.AmmoSanitizerTag) ? $" [{s.AmmoSanitizerTag}]" : "";
-        _cachedDevSiLine = $"DEV SI: p_b={s.BulletImpulseNs:F2} + p_g={s.EffectiveGasImpulseNs:F2} = {s.TotalImpulseNs:F2} N*s{guardNote} | I_p={s.PitchInertia:F3}";
-        _cachedDevRigPrefix = $"DEV RIG: Geo={Trunc(d.GeometrySource, 20)} | bbl={sim.Mods.BarrelLengthIn:F1}\" L_muz={s.MuzzleDistM * 100:F1}cm | {AxisName(ax.PosKickAxis, ax.PosKickSign)}/{AxisName(ax.RotPitchAxis, ax.RotPitchSign)}/{AxisName(ax.RotYawAxis, ax.RotYawSign)}";
+        double holdSec = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(
+            in s, sim.Mods.TotalErgonomics, sim.Archetype.IsPistol, RecoilSettings.AdsStaminaHoldScale.Value);
+        HandlingEvaluation he = RecoilController.LastHandlingEval;
+        string comSrc = s.UsedMeasured3DMass ? "3D" : "Slot";
+        _cachedDevSiLine = $"DEV SI: p={s.TotalImpulseNs:F2}N*s{guardNote} | I=({s.PitchInertia:F2},{s.RollInertia:F3}) | CoM[{comSrc}] Y{s.ComYMeters * 100:+0.0;-0.0;0} X{s.ComXMeters * 100:+0.0;-0.0;0}cm | TopH {s.TopHeavyLoad * 100:F0}%";
+        _cachedDevRigPrefix = $"DEV RIG: {Trunc(d.GeometrySource, 16)} | ADS {he.AdsSpeedMult:F2}x Roll {he.SwayRollMult:F2}x | Hold {holdSec:F0}s | {AxisName(ax.PosKickAxis, ax.PosKickSign)}/{AxisName(ax.RotPitchAxis, ax.RotPitchSign)}/{AxisName(ax.RotYawAxis, ax.RotYawSign)}";
         _lastDynamicFormatTime = -1f; // Force immediate dynamic line refresh
     }
 
@@ -375,10 +379,19 @@ internal static class PhysicsDebugHud
         string flags = string.Empty;
         bool hasPenalty = op.Moving || op.IsAirborne || op.IsBlindfiring || op.ArmInjured || op.Stamina < 0.35;
         if (op.IsAirborne) flags += " | AIRBORNE";
-        else if (op.Moving) flags += $" | MOVE {op.MoveSpeedFactor * 100:F0}%";
+        else if (op.Moving)
+        {
+            string dirTag = Math.Abs(op.MoveForwardFactor) >= Math.Abs(op.MoveStrafeFactor)
+                ? (op.MoveForwardFactor >= 0.0 ? "FWD" : "BACK")
+                : (op.MoveStrafeFactor >= 0.0 ? "STR-R" : "STR-L");
+            flags += $" | {dirTag} {op.MoveSpeedFactor * 100:F0}%";
+        }
         if (op.IsBlindfiring) flags += " | BLINDFIRE";
         if (op.ArmInjured) flags += " | INJURED";
         if (op.Stamina < 0.35) flags += " | LOW STAM";
+        double thrustN = RecoilController.LastRecoilThrustN;
+        if (thrustN > 12.0 && op.MoveForwardFactor > 0.05 && RecoilSettings.EnableRecoilWalkDrag.Value)
+            flags += $" | DRAG {thrustN:F0}N";
 
         _cachedStanceSeverity = op.ArmInjured ? 2 : (hasPenalty ? 1 : 0);
         _cachedStanceLine = $"Stance: {FormatStance(op.Stance)} | {(op.Ads ? "ADS" : "Point-Fire")} | Stamina {op.Stamina * 100:F0}%{flags}";

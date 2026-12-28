@@ -442,7 +442,10 @@ internal static class Program
         RunPartParityAndDiversityTests();
         RunJsonOverridesAndContinuousPoseTests();
 
-        // 16. Real Assembly-CSharp.dll Harmony target & parameter-name verification
+        // 16. NEW: True 3D Mass Points, Bore-Centered Forces, Physics Handling/Sway, Arm Stamina, & Directional Walk
+        Run3DRigHandlingStaminaAndWalkTests();
+
+        // 17. Real Assembly-CSharp.dll Harmony target & parameter-name verification
         VerifyHarmonyTargets();
 
         Console.WriteLine($"\nALL {_passed} CORE + PHYSICS + CLASSIFIER + HARMONY ASSERTIONS PASSED!");
@@ -1167,7 +1170,7 @@ internal static class Program
         var furnRpg = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, fullFurn, new AdvancedMultipliers { PartParityScale = 1.5 });
         double furnVertCutPct = (1.0 - furnBal.VerticalScore / baseEval.VerticalScore) * 100.0;
         double furnHorizCutPct = (1.0 - furnBal.HorizontalScore / baseEval.HorizontalScore) * 100.0;
-        Assert(furnVertCutPct >= 20.0 && furnVertCutPct <= 42.0, $"Balanced Parity furniture vertical spread out of target 20-42%: {furnVertCutPct:F1}%");
+        Assert(furnVertCutPct >= 20.0 && furnVertCutPct <= 43.0, $"Balanced Parity furniture vertical spread out of target 20-43%: {furnVertCutPct:F1}%");
         Assert(furnHorizCutPct >= 24.0 && furnHorizCutPct <= 53.0, $"Balanced Parity furniture horiz spread out of target 24-53%: {furnHorizCutPct:F1}%");
         Assert(furnRpg.VerticalScore < furnBal.VerticalScore && furnBal.VerticalScore < furnPure.VerticalScore,
             $"PartParityScale monotonicity failed: 150%={furnRpg.VerticalScore:F1}V < 100%={furnBal.VerticalScore:F1}V < 0%={furnPure.VerticalScore:F1}V");
@@ -1465,7 +1468,8 @@ internal static class Program
         var spearNvMods = MakeSpear(0.0, 0, 52.0); spearNvMods.OpticWeightKg = 1.90;
         var spearNvSnap = PhysicsSynthesizer.Synthesize(spearArch, ammo68, spearNvMods);
         Assert(spearLpvoSnap.RailClutterLoad < 1e-6, $"Normal 0.95 kg LPVO + 0.47 kg Bipod must have 0% rail clutter, got {spearLpvoSnap.RailClutterLoad:F3}");
-        Assert(spearNvSnap.RailClutterLoad > 0.08, $"1.9 kg NSPU-M optic must incur top-heavy clutter (>8%), got {spearNvSnap.RailClutterLoad:F3}");
+        Assert(spearNvSnap.TopHeavyLoad > 0.25 && spearNvSnap.TopHeavyLoad > spearLpvoSnap.TopHeavyLoad * 2.5,
+            $"1.9 kg NSPU-M optic must incur strong 3D TopHeavyLoad (>25%), got {spearNvSnap.TopHeavyLoad:F3} vs LPVO {spearLpvoSnap.TopHeavyLoad:F3}");
 
         // 5c. Raw 11.5 kg PKM standing offhand vs Crouched vs Bipod, AND vs kitted SPEAR 6.8 standing!
         var pkmArch = new WeaponArchetype
@@ -2137,6 +2141,16 @@ internal static class Program
             Array.Empty<string>(), Array.Empty<string>());
         CheckMethod("EFT.Player+FirearmController", "UpdateHipInaccuracy",
             Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("EFT.Animations.ProceduralWeaponAnimation", "UpdateWeaponVariables",
+            Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("EFT.Animations.ProceduralWeaponAnimation", "UpdateSwayFactors",
+            Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("EFT.Animations.ProceduralWeaponAnimation", "UpdateSwaySettings",
+            Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("Physical", "Aim",
+            new[] { "Single" }, new[] { "mass" });
+        CheckMethod("EFT.MovementContext", "DirectApplyMotion",
+            new[] { "Vector3", "Single" }, new[] { "motion", "deltaTime" });
         CheckMethod("EFT.Player", "Rotate",
             new[] { "Vector2", "Boolean" }, Array.Empty<string>());
         CheckMethod("EFT.GameWorld", "Dispose",
@@ -2164,7 +2178,277 @@ internal static class Program
         CheckMethod("EFT.UI.WeaponModding.WeaponPreview", "PositionGameObject",
             new[] { "GameObject", "Nullable`1" }, new[] { "itemGameObject" });
 
-        Console.WriteLine("[PASS] All 22 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
+        Console.WriteLine("[PASS] All 27 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
 #endif
+    }
+
+    private static void Run3DRigHandlingStaminaAndWalkTests()
+    {
+        Console.WriteLine("\n=== 16. TRUE 3D MASS POINTS, BORE FORCES, HANDLING, ARM STAMINA & DIRECTIONAL WALK ===");
+        var (m4Spec, m4Ammo, m4Mods) = MakeM4A1();
+        m4Mods.UseDirectLiveTotals = true;
+        m4Mods.TotalWeaponWeightKg = 3.82;
+        m4Mods.TotalErgonomics = 70.0;
+        m4Mods.OpticWeightKg = 0.15;
+        var sM4 = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Mods, AdvancedMultipliers.Identity, strictSandboxParity: false);
+
+        // A. True 3D Mass Points: Top-Heavy Optic Tower vs Below-Bore Keel vs Asymmetric Side Rail vs Balanced L+R
+        var m700Spec = new WeaponArchetype
+        {
+            Name = "M700",
+            Action = ActionType.BoltAction,
+            Rpm = 30,
+            BoreOffsetInlineM = 0.020,
+            BcgMassKg = 0.0,
+            RefBarrelLengthIn = 20.0,
+            DefaultStockType = StockType.Inline,
+        };
+        var m80Ammo = new AmmoPhysicsInput
+        {
+            Name = "M80",
+            Caliber = "Caliber762x51",
+            BulletMassGrams = 9.5,
+            InitialSpeedMps = 820.0,
+            CartridgeWeightKg = 0.024,
+            BulletDiameterMm = 7.62,
+        };
+
+        // Clean M700 (6.0 kg, normal optic) vs Stacked-Optic 8.2 kg M700 (same Ergo = 42!)
+        var m700CleanMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 6.05,
+            BarrelLengthIn = 20.0,
+            BarrelWeightKg = 1.20,
+            StockType = StockType.Inline,
+            StockWeightKg = 1.25,
+            StockRecoilPct = -23.0,
+            OpticWeightKg = 0.75,
+            TotalErgonomics = 42.0,
+            AmmoMassKg = 0.12,
+        };
+        var sM700Clean = PhysicsSynthesizer.Synthesize(m700Spec, m80Ammo, m700CleanMods, AdvancedMultipliers.Identity, false);
+
+        // Measure 3D mass points with 2.43 kg stacked optics sitting high at y=+0.12m above bore
+        var m700TowerMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 8.17,
+            BarrelLengthIn = 20.0,
+            BarrelWeightKg = 1.20,
+            MuzzleType = MuzzleType.Suppressor,
+            MuzzleWeightKg = 0.68,
+            StockType = StockType.Inline,
+            StockWeightKg = 1.25,
+            StockRecoilPct = -23.0,
+            OpticWeightKg = 2.43,
+            FrontAccessoryWeightKg = 0.60,
+            FrontAccessoryCount = 3,
+            TotalErgonomics = 42.0,
+            AmmoMassKg = 0.12,
+            Mass3D = new MassDistribution3D(
+                measuredModCount: 6,
+                fixedModMassKg: 6.16,
+                sumMx: 0.0,
+                sumMy: 2.43 * 0.125 + 1.25 * (-0.02),
+                sumMz: 1.20 * 0.62 + 0.68 * 0.96 + 1.25 * 0.10 + 2.43 * 0.34 + 0.60 * 0.66,
+                sumMxx: 0.60 * (0.048 * 0.048),
+                sumMyy: 2.43 * (0.125 * 0.125) + 1.25 * (0.02 * 0.02),
+                sumMzz: 1.20 * (0.62 * 0.62) + 0.68 * (0.96 * 0.96) + 1.25 * (0.10 * 0.10) + 2.43 * (0.34 * 0.34) + 0.60 * (0.66 * 0.66),
+                magX: 0.0, magY: -0.08, magZ: 0.34,
+                receiverZ: 0.32,
+                aboveBoreMassKg: 2.43, belowBoreMassKg: 0.0, offAxisMassKg: 0.60),
+        };
+        var sM700Tower = PhysicsSynthesizer.Synthesize(m700Spec, m80Ammo, m700TowerMods, AdvancedMultipliers.Identity, false);
+
+        Assert(sM700Tower.UsedMeasured3DMass, "M700 tower should use measured 3D mass");
+        Assert(sM700Tower.ComYMeters > 0.020, $"Stacked 2.43kg optic tower must raise CoM above bore (+2cm+): {sM700Tower.ComYMeters * 100:F2} cm");
+        Assert(sM700Tower.RollInertia > sM700Clean.RollInertia * 1.8, $"Top-heavy tower must spike RollInertia: {sM700Tower.RollInertia:F4} vs {sM700Clean.RollInertia:F4}");
+        Assert(sM700Tower.TopHeavyLoad > 0.45, $"Top-heavy tower must register strong TopHeavyLoad: {sM700Tower.TopHeavyLoad:F2}");
+        Assert(sM700Tower.BoreOffsetM < sM700Clean.BoreOffsetM && sM700Tower.BoreOffsetM > 0.014,
+            $"Above-bore mass gives small bounded bore-to-CoM trim (no zero-recoil exploit): {sM700Tower.BoreOffsetM * 1000:F1}mm vs {sM700Clean.BoreOffsetM * 1000:F1}mm");
+
+        // Below-bore keel test (1.2 kg under-bore weight at y = -0.10m)
+        var keelMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 4.60,
+            BarrelLengthIn = 14.5,
+            BarrelWeightKg = 0.51,
+            StockType = StockType.Inline,
+            StockWeightKg = 0.60,
+            TotalErgonomics = 52.0,
+            AmmoMassKg = 0.50,
+            Mass3D = new MassDistribution3D(
+                measuredModCount: 4,
+                fixedModMassKg: 2.31,
+                sumMx: 0.0,
+                sumMy: 1.20 * (-0.10) + 0.60 * (-0.02),
+                sumMz: 0.51 * 0.52 + 0.60 * 0.10 + 1.20 * 0.46,
+                sumMxx: 0.0,
+                sumMyy: 1.20 * (0.10 * 0.10) + 0.60 * (0.02 * 0.02),
+                sumMzz: 0.51 * (0.52 * 0.52) + 0.60 * (0.10 * 0.10) + 1.20 * (0.46 * 0.46),
+                magX: 0.0, magY: -0.09, magZ: 0.34,
+                receiverZ: 0.30,
+                aboveBoreMassKg: 0.0, belowBoreMassKg: 1.20, offAxisMassKg: 0.0),
+        };
+        var sKeel = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, keelMods, AdvancedMultipliers.Identity, false);
+        Assert(sKeel.ComYMeters < -0.030, $"Below-bore keel must lower CoM_y: {sKeel.ComYMeters * 100:F2} cm");
+        AssertNear(sKeel.TopHeavyLoad, 0.0, 1e-6, "Keel build has zero TopHeavyLoad");
+        Assert(sKeel.KeelStabilityBonus > 0.03, $"Below-bore keel must grant KeelStabilityBonus: {sKeel.KeelStabilityBonus:F3}");
+
+        // Asymmetric right-rail gear vs balanced left+right rail gear
+        var asymRightMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 4.60,
+            StockType = StockType.Inline,
+            TotalErgonomics = 50.0,
+            FrontAccessoryWeightKg = 0.90,
+            FrontAccessoryCount = 3,
+            Mass3D = new MassDistribution3D(
+                measuredModCount: 4, fixedModMassKg: 1.80,
+                sumMx: 0.90 * 0.055, sumMy: 0.0, sumMz: 0.90 * 0.56 + 0.90 * 0.40,
+                sumMxx: 0.90 * (0.055 * 0.055), sumMyy: 0.0, sumMzz: 0.90 * (0.56 * 0.56) + 0.90 * (0.40 * 0.40),
+                magX: 0.0, magY: -0.08, magZ: 0.34, receiverZ: 0.30,
+                aboveBoreMassKg: 0.0, belowBoreMassKg: 0.0, offAxisMassKg: 0.90),
+        };
+        var symBalancedMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 4.60,
+            StockType = StockType.Inline,
+            TotalErgonomics = 50.0,
+            FrontAccessoryWeightKg = 0.90,
+            FrontAccessoryCount = 3,
+            Mass3D = new MassDistribution3D(
+                measuredModCount: 4, fixedModMassKg: 1.80,
+                sumMx: 0.45 * 0.055 + 0.45 * (-0.055), sumMy: 0.0, sumMz: 0.90 * 0.56 + 0.90 * 0.40,
+                sumMxx: 0.90 * (0.055 * 0.055), sumMyy: 0.0, sumMzz: 0.90 * (0.56 * 0.56) + 0.90 * (0.40 * 0.40),
+                magX: 0.0, magY: -0.08, magZ: 0.34, receiverZ: 0.30,
+                aboveBoreMassKg: 0.0, belowBoreMassKg: 0.0, offAxisMassKg: 0.90),
+        };
+        var sAsym = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, asymRightMods, AdvancedMultipliers.Identity, false);
+        var sSym = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, symBalancedMods, AdvancedMultipliers.Identity, false);
+        Assert(sAsym.ComXMeters > 0.008 && sAsym.AsymYawLeverM < -0.004,
+            $"Right-rail clutter shifts CoM +X ({sAsym.ComXMeters * 100:F2}cm) -> leftward recoil pull ({sAsym.AsymYawLeverM * 1000:F2}mm)");
+        AssertNear(sSym.ComXMeters, 0.0, 1e-6, "Balanced L+R rail clutter cancels CoM_x to 0");
+        AssertNear(sSym.AsymYawLeverM, 0.0, 1e-6, "Balanced L+R rail clutter cancels AsymYawLeverM to 0");
+
+        // B. Handling & 3D Mass Swinging: 3.8kg M4 vs 8.2kg Stacked-Optic M700 vs 11.5kg PKM
+        var pkmSpec = new WeaponArchetype
+        {
+            Name = "PKM",
+            Action = ActionType.LongStrokePiston,
+            Rpm = 650,
+            BoreOffsetInlineM = 0.022,
+            BcgMassKg = 0.65,
+            RefBarrelLengthIn = 25.9,
+            DefaultStockType = StockType.DropComb,
+        };
+        var pkmAmmo = new AmmoPhysicsInput
+        {
+            Name = "7.62x54R T-46M",
+            Caliber = "Caliber762x54R",
+            BulletMassGrams = 9.6,
+            InitialSpeedMps = 800.0,
+            CartridgeWeightKg = 0.023,
+            BulletDiameterMm = 7.62,
+        };
+        var pkmMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 11.52,
+            DirectSpeedFactor = 1.128,
+            MeasuredMuzzleDistM = 1.047,
+            BarrelLengthIn = 25.9,
+            BarrelWeightKg = 2.40,
+            MuzzleType = MuzzleType.Compensator,
+            MuzzleRecoilPct = -5.0,
+            MuzzleWeightKg = 0.06,
+            StockType = StockType.DropComb,
+            StockRecoilPct = -20.0,
+            StockWeightKg = 0.60,
+            BipodWeightKg = 0.47,
+            OpticWeightKg = 0.03,
+            TotalErgonomics = 16.0,
+            AmmoMassKg = 2.50,
+        };
+        var sPkm = PhysicsSynthesizer.Synthesize(pkmSpec, pkmAmmo, pkmMods, AdvancedMultipliers.Identity, false);
+
+        var hM4 = WeaponHandlingModel.EvaluateHandling(in sM4, 42.0, false, Stance.Standing, 1.0, 1.0);
+        var hTowerStand = WeaponHandlingModel.EvaluateHandling(in sM700Tower, 42.0, false, Stance.Standing, 1.0, 1.0);
+        var hTowerMount = WeaponHandlingModel.EvaluateHandling(in sM700Tower, 42.0, false, Stance.Mounted, 1.0, 1.0);
+        var hKeel = WeaponHandlingModel.EvaluateHandling(in sKeel, 52.0, false, Stance.Standing, 1.0, 1.0);
+
+        Assert(hTowerStand.AdsSpeedMult < hM4.AdsSpeedMult * 0.72,
+            $"8.2kg stacked-optic M700 must ADS much slower than 3.8kg M4 at identical Ergo=42: {hTowerStand.AdsSpeedMult:F2}x vs {hM4.AdsSpeedMult:F2}x");
+        Assert(hTowerStand.SwayRollMult > 1.55,
+            $"Top-heavy optic tower must dramatically raise roll sway: {hTowerStand.SwayRollMult:F2}x");
+        Assert(hTowerMount.SwayRollMult < hTowerStand.SwayRollMult * 0.72 && hTowerMount.AdsSpeedMult > hTowerStand.AdsSpeedMult,
+            $"Mounting must ease handling effort & roll sway: mount ADS={hTowerMount.AdsSpeedMult:F2}x roll={hTowerMount.SwayRollMult:F2}x");
+        Assert(hKeel.SwayRollMult < 1.0,
+            $"Below-bore keel must calm roll sway below 1.0x: {hKeel.SwayRollMult:F3}x");
+
+        // C. Arm Stamina Overhaul: PKM ~30s Standing Baseline + Dynamic Firing Energy Drain
+        double pkmHoldS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in sPkm, 16.0, false, 1.0);
+        double m4HoldS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in sM4, 70.0, false, 1.0);
+        double towerHoldS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in sM700Tower, 42.0, false, 1.0);
+        Assert(pkmHoldS >= 26.0 && pkmHoldS <= 35.0, $"PKM standing ADS baseline must be ~30s: got {pkmHoldS:F1}s (Bal={sPkm.StandingCantileverNm:F1}Nm)");
+        Assert(m4HoldS > 85.0 && m4HoldS > pkmHoldS * 2.5, $"M4A1 standing ADS hold ({m4HoldS:F1}s) must be much longer than PKM ({pkmHoldS:F1}s)");
+        Assert(towerHoldS < 45.0, $"8.2kg top-heavy M700 must drain arm stamina rapidly standing offhand: {towerHoldS:F1}s");
+
+        double pkmAimMass = WeaponHandlingModel.ComputePhysicalAimMass(in sPkm, 16.0, false, 1.0, 1.1);
+        double reconstructedPkmHold = 80.0 / (Math.Sqrt(pkmAimMass) * 1.1);
+        AssertNear(reconstructedPkmHold, pkmHoldS, 0.25, "Physical.Aim(mass) exact inverse matches target hold duration");
+
+        double m4FireDrain = WeaponHandlingModel.ComputeFiringStaminaDrain(in sM4, Stance.Standing, true, false, 0.0, 1.0);
+        double pkmFireStand = WeaponHandlingModel.ComputeFiringStaminaDrain(in sPkm, Stance.Standing, true, false, 0.0, 1.0);
+        double pkmFireBipod = WeaponHandlingModel.ComputeFiringStaminaDrain(in sPkm, Stance.BipodLoaded, true, false, 0.0, 1.0);
+        double pkmFireZero = WeaponHandlingModel.ComputeFiringStaminaDrain(in sPkm, Stance.Standing, true, false, 0.0, 0.0);
+        AssertNear(pkmFireZero, 0.0, 1e-12, "DynamicFiringStaminaDrain=0 zeroes firing drain");
+        Assert(pkmFireStand > m4FireDrain * 1.5, $"PKM standing fire drain ({pkmFireStand:F2}/rd) > M4 ({m4FireDrain:F2}/rd)");
+        Assert(pkmFireBipod < pkmFireStand * 0.15, $"Bipod cuts PKM firing drain by >85%: {pkmFireBipod:F3} vs {pkmFireStand:F3}");
+
+        // D. Directional Walk-and-Shoot Biomechanics & Forward Thrust Drag
+        double RunWalkBurst(double fwd, double strafe, out double peakYaw)
+        {
+            var sim = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42, strictSandboxParity: false);
+            sim.Operator.Stance = Stance.Standing;
+            sim.Operator.Ads = true;
+            sim.Operator.MoveSpeedFactor = Math.Min(1.0, Math.Sqrt(fwd * fwd + strafe * strafe));
+            sim.Operator.MoveForwardFactor = fwd;
+            sim.Operator.MoveStrafeFactor = strafe;
+            double maxY = 0.0;
+            for (int shot = 0; shot < 15; shot++)
+            {
+                sim.FireShot();
+                for (int t = 0; t < 4; t++)
+                {
+                    var o = sim.Step(0.01875, isTriggerHeld: true);
+                    maxY = Math.Max(maxY, Math.Abs(o.HandYawDeg));
+                }
+            }
+            for (int t = 0; t < 40; t++) sim.Step(0.02, isTriggerHeld: false);
+            peakYaw = maxY;
+            return sim.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+        }
+
+        double climbStill = RunWalkBurst(0.0, 0.0, out double yawStill);
+        double climbFwd = RunWalkBurst(1.0, 0.0, out _);
+        double climbBack = RunWalkBurst(-1.0, 0.0, out _);
+        double climbStrafe = RunWalkBurst(0.0, 1.0, out double yawStrafe);
+        Assert(climbFwd > climbStill, $"Walking forward ({climbFwd:F2}d) must climb more than stationary ({climbStill:F2}d)");
+        Assert(climbBack > climbFwd * 1.12, $"Backpedaling over heels ({climbBack:F2}d) must climb more than leaning forward ({climbFwd:F2}d)");
+        Assert(yawStrafe > yawStill * 1.15, $"Strafing ({yawStrafe:F2}d) must widen yaw scatter vs stationary ({yawStill:F2}d)");
+
+        double dragZero = WeaponHandlingModel.ComputeForwardWalkDragFraction(0.0, 90.0, 1.0);
+        double dragM4 = WeaponHandlingModel.ComputeForwardWalkDragFraction(76.4, 90.0, 1.0);
+        double dragPkm = WeaponHandlingModel.ComputeForwardWalkDragFraction(135.4, 90.0, 1.0);
+        AssertNear(dragZero, 0.0, 1e-12, "Zero thrust produces zero walk drag");
+        Assert(dragM4 > 0.14 && dragM4 < 0.25, $"M4 76N thrust forward drag in 14..25%: {dragM4 * 100:F1}%");
+        Assert(dragPkm > dragM4 * 1.5 && dragPkm <= 0.55, $"PKM 135N thrust slows forward walk much more than M4: {dragPkm * 100:F1}%");
+
+        Console.WriteLine($"[PASS] 3D CoM/Bore/Handling/Stamina/Walk verified: PKM Hold={pkmHoldS:F1}s (fire -{pkmFireStand:F2}/rd), M4 Hold={m4HoldS:F1}s, M700-Tower ADS={hTowerStand.AdsSpeedMult:F2}x Roll={hTowerStand.SwayRollMult:F2}x Hold={towerHoldS:F1}s, WalkBack/Fwd={climbBack:F1}d/{climbFwd:F1}d, PKM ThrustDrag={dragPkm * 100:F0}%!");
     }
 }

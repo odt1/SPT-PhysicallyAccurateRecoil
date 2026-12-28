@@ -1127,6 +1127,121 @@ internal static class EftWeaponSynthesizer
                                     stockGeoInfo = $"WC raw dAx={mods.StockAxialDeltaM * 100:+0.0;-0.0;0.0}cm dVt={mods.StockVerticalDeltaM * 1000:+0.0;-0.0;0.0}mm";
                                 }
                             }
+
+                            // C. True 3D Rigid-Body Point-Mass Accumulation relative to fireport bore centerline (X=0, Y=0)
+                            //    and shoulder/wrist pivot (Z=0). Feeds true 3D CoM, (I_pitch, I_yaw, I_roll), above/below bore
+                            //    attenuation, top-heavy roll inertia, and asymmetric side-rail yaw pull!
+                            double pivotFwd = fpDot - measuredMuzzleDist;
+                            double defaultRecZ = hasPistolGripBone
+                                ? SafeMath.Clamp(Vector3.Dot(pistolGripRigidPos, fwdLocal) - pivotFwd + (arch.IsBullpup ? -0.02 : 0.06), 0.05, measuredMuzzleDist * 0.85)
+                                : SafeMath.Clamp(unstockedPistol ? 0.07 : (hasEffectiveStock ? (arch.IsBullpup ? 0.24 : 0.30) : 0.15), 0.05, measuredMuzzleDist * 0.85);
+                            double barrelLenEstM = SafeMath.Clamp(mods.BarrelLengthIn * 0.0254, 0.06, 0.95);
+
+                            int measuredCount = 0;
+                            double fixedModMass = 0.0;
+                            double sumMx = 0.0, sumMy = 0.0, sumMz = 0.0;
+                            double sumMxx = 0.0, sumMyy = 0.0, sumMzz = 0.0;
+                            double magX = 0.0, magY = -0.065, magZ = SafeMath.Clamp(defaultRecZ + (arch.IsBullpup ? -0.07 : 0.04), 0.04, measuredMuzzleDist);
+                            bool hasMagBone = false;
+                            double aboveBoreKg = 0.0, belowBoreKg = 0.0, offAxisKg = 0.0;
+
+                            for (int i = 0; i < allMods.Count; i++)
+                            {
+                                Mod m = allMods[i];
+                                if (m?.Template == null)
+                                    continue;
+                                double modWt = SafeMath.FiniteClamp(m.Template.Weight, 0.0, 12.0, 0.0);
+                                if (modWt <= 0.001)
+                                    continue;
+
+                                if (!TryFindModBone(ccv, m, weapon, isCompareClone, out Transform? modBone, out _)
+                                    || modBone == null
+                                    || !TryGetRigidTransformRelativeTo(modBone, weaponTf, out Vector3 modPos, out _))
+                                {
+                                    continue;
+                                }
+
+                                double mx = SafeMath.Clamp(Vector3.Dot(modPos - fireportRigidPos, rightLocal), -0.30, 0.30);
+                                double my = SafeMath.Clamp(Vector3.Dot(modPos - fireportRigidPos, upLocal), -0.30, 0.45);
+                                double mz = SafeMath.Clamp(Vector3.Dot(modPos, fwdLocal) - pivotFwd, 0.02, measuredMuzzleDist + 0.15);
+
+                                // Adjust socket-root bones to approximate each component's physical mass centroid
+                                if (m is Barrel || ReferenceEquals(m, pseudoBarrelMod))
+                                {
+                                    mx = 0.0;
+                                    my = 0.0;
+                                    mz = SafeMath.Clamp(mz + 0.45 * barrelLenEstM, 0.08, measuredMuzzleDist);
+                                }
+                                else if (m is Stock && !isFolded)
+                                {
+                                    mz = Math.Max(0.05, mz - 0.11);
+                                }
+                                else if (m is Handguard)
+                                {
+                                    mz = SafeMath.Clamp(mz + 0.09, 0.10, measuredMuzzleDist);
+                                }
+                                else if (m is Silencer)
+                                {
+                                    mz = SafeMath.Clamp(mz + 0.07, 0.12, measuredMuzzleDist + 0.12);
+                                }
+                                else if (m is Magazine)
+                                {
+                                    my = SafeMath.Clamp(my - 0.055, -0.30, 0.15);
+                                    magX = mx;
+                                    magY = my;
+                                    magZ = mz;
+                                    hasMagBone = true;
+                                }
+                                else if (m is SightMod)
+                                {
+                                    my = SafeMath.Clamp(my + 0.025, -0.10, 0.45);
+                                }
+                                else if (m is Bipod)
+                                {
+                                    my = SafeMath.Clamp(my - 0.025, -0.25, 0.15);
+                                }
+
+                                measuredCount++;
+                                fixedModMass += modWt;
+                                sumMx += modWt * mx;
+                                sumMy += modWt * my;
+                                sumMz += modWt * mz;
+                                sumMxx += modWt * (mx * mx);
+                                sumMyy += modWt * (my * my);
+                                sumMzz += modWt * (mz * mz);
+
+                                if (my > 0.025) aboveBoreKg += modWt;
+                                else if (my < -0.025) belowBoreKg += modWt;
+
+                                bool isSideRailGear = m is TacticalCombo || m is Flashlight || (m is Mount && IsMountedOnFrontRail(m, weapon));
+                                if (isSideRailGear && Math.Abs(mx) > 0.028)
+                                    offAxisKg += modWt;
+                            }
+
+                            if (!hasMagBone)
+                            {
+                                magY = unstockedPistol ? -0.055 : -0.075;
+                            }
+
+                            if (measuredCount > 0 && fixedModMass > 0.01)
+                            {
+                                mods.Mass3D = new MassDistribution3D(
+                                    measuredModCount: measuredCount,
+                                    fixedModMassKg: fixedModMass,
+                                    sumMx: sumMx,
+                                    sumMy: sumMy,
+                                    sumMz: sumMz,
+                                    sumMxx: sumMxx,
+                                    sumMyy: sumMyy,
+                                    sumMzz: sumMzz,
+                                    magX: magX,
+                                    magY: magY,
+                                    magZ: magZ,
+                                    receiverZ: defaultRecZ,
+                                    aboveBoreMassKg: aboveBoreKg,
+                                    belowBoreMassKg: belowBoreKg,
+                                    offAxisMassKg: offAxisKg);
+                            }
                         }
 
                         rigidGeoDetail = $"{originTag} | grip={gripGeoInfo} | stock={stockGeoInfo}";

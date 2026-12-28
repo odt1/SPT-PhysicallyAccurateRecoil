@@ -29,6 +29,14 @@ internal static class RecoilSettings
     public static ConfigEntry<bool> EnableWeaponSkill = null!;
     public static ConfigEntry<float> TorsoCompliance = null!;
     public static ConfigEntry<bool> DisableVanillaLaserHipfireMagic = null!;
+    public static ConfigEntry<bool> EnablePhysicsHandling = null!;
+    public static ConfigEntry<float> HandlingInertiaScale = null!;
+    public static ConfigEntry<float> MassSwingSwayScale = null!;
+    public static ConfigEntry<bool> EnablePhysicsArmStamina = null!;
+    public static ConfigEntry<float> AdsStaminaHoldScale = null!;
+    public static ConfigEntry<float> DynamicFiringStaminaDrain = null!;
+    public static ConfigEntry<bool> EnableRecoilWalkDrag = null!;
+    public static ConfigEntry<float> RecoilWalkDragScale = null!;
 
     // 04. Advanced Multipliers (IsAdvanced = true)
     public static ConfigEntry<float> GlobalRecoilScale = null!;
@@ -58,6 +66,8 @@ internal static class RecoilSettings
     public static ConfigEntry<float> BcgChatterScale = null!;
     public static ConfigEntry<float> InertiaClimbResist = null!;
     public static ConfigEntry<float> StandingBalanceScale = null!;
+    public static ConfigEntry<float> BoreComShiftScale = null!;
+    public static ConfigEntry<float> FiringStaminaSoftFloor = null!;
     public static ConfigEntry<float> StanceBonusScale = null!;
     public static ConfigEntry<float> HipfirePenaltyScale = null!;
     public static ConfigEntry<float> MovementPenaltyScale = null!;
@@ -162,6 +172,38 @@ internal static class RecoilSettings
             "[Realism] ON (default) removes BSG's hidden 6x hipfire recoil/sway reduction from toggling on a laser or flashlight (and suppresses BSG's double-dipped BreathEffector hipfire bloom so lasers give you a real aiming dot without magical stability buffs). Turn OFF to restore BSG's laser hipfire bonus.",
             null, new ConfigurationManagerAttributes { Order = 75 }));
 
+        EnablePhysicsHandling = config.Bind(secOp, "Enable Physics Handling & 3D Sway", true, new ConfigDescription(
+            "[Physics Overhaul] ON (default) drives ADS speed, aim-in sway, and pan/roll overshoot from true 3D rotational inertia, shoulder cantilever torque, and top-heavy CoM (e.g. an 8 kg sniper with stacked optics handles far heavier than a 3.8 kg carbine at the same Ergo). Leaves raw Gunsmith Ergonomics untouched.",
+            null, new ConfigurationManagerAttributes { Order = 70 }));
+
+        HandlingInertiaScale = config.Bind(secOp, "Handling Inertia Scale (ADS Speed)", 1.0f, new ConfigDescription(
+            "[Physics Scale] How strongly weapon mass, rotational inertia, and front balance slow down ADS snap speed on heavy/nose-heavy builds (1.0 = realistic default; 0.0 = vanilla ADS speed).",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 65 }));
+
+        MassSwingSwayScale = config.Bind(secOp, "3D Mass Swing & Roll Sway Scale", 1.0f, new ConfigDescription(
+            "[Physics Scale] How strongly 3D attachment mass placement (high optic stacks, heavy suppressors, side lights) increases turn swing, roll cant overshoot, and aim-in settle sway. Lower below-bore mass acts as a keel to calm roll.",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 60 }));
+
+        EnablePhysicsArmStamina = config.Bind(secOp, "Enable Physics Arm Stamina", true, new ConfigDescription(
+            "[Physics Overhaul] ON (default) replaces BSG's flat sqrt(weight) ADS drain with shoulder cantilever torque + top-heavy roll holding effort (~30 s standing ADS for a 11.5 kg PKM, ~100 s for a 3.8 kg M4A1, minimal mounted/bipod/prone) plus dynamic firing recoil energy drain.",
+            null, new ConfigurationManagerAttributes { Order = 55 }));
+
+        AdsStaminaHoldScale = config.Bind(secOp, "ADS Holding Stamina Scale", 1.0f, new ConfigDescription(
+            "[Gameplay / Realism] Scales static arm stamina drain while holding ADS (1.0 = ~30 s standing on PKM, ~100 s on M4A1; Strength skill, arm injuries, crouch, prone, mount, and bipod still apply natively).",
+            new AcceptableValueRange<float>(0.2f, 2.5f), new ConfigurationManagerAttributes { Order = 50 }));
+
+        DynamicFiringStaminaDrain = config.Bind(secOp, "Dynamic Firing Stamina Drain", 1.0f, new ConfigDescription(
+            "[Gameplay / Realism] Scales arm stamina consumed per shot from absorbing recoil energy and torque offhand (tiny on 5.56/9mm, noticeable on mag-dumping heavy LMGs/battle rifles or .338/12g standing; minimal mounted/bipod). Protected by a soft floor so firing never kicks you out of ADS mid-spray; set 0 to disable firing drain.",
+            new AcceptableValueRange<float>(0.0f, 3.0f), new ConfigurationManagerAttributes { Order = 45 }));
+
+        EnableRecoilWalkDrag = config.Bind(secOp, "Recoil Counters Forward Walk", true, new ConfigDescription(
+            "[Physics Overhaul] ON (default) models directional walk-and-shoot physics: sustained rearward recoil thrust slows forward walking speed (most noticeable dumping heavy LMGs/battle rifles), backpedaling over heels increases climb, and strafing increases horizontal scatter.",
+            null, new ConfigurationManagerAttributes { Order = 40 }));
+
+        RecoilWalkDragScale = config.Bind(secOp, "Recoil Forward-Walk Drag Scale", 1.0f, new ConfigDescription(
+            "[Gameplay / Realism] Scales how strongly sustained firing thrust slows forward walking along your aim direction (never pushes stationary players into walls or speeds up backpedaling; 0 = disable slowdown while keeping directional recoil).",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 35 }));
+
         // 04. Advanced Multipliers
         GlobalRecoilScale = config.Bind(secAdv, "Global Recoil Multiplier", 1.0f, new ConfigDescription(
             "[Magic Number] Master dial scaling all physical recoil impulse up or down proportionally. Tweak this first if the whole mod feels too strong or too mild for your taste.",
@@ -263,6 +305,14 @@ internal static class RecoilSettings
         StandingBalanceScale = config.Bind(secTune, "Standing Balance & Rail Clutter Load", 1.0f, new ConfigDescription(
             "[Physics Scale] Models real-world standing support-arm cantilever gravity torque (nose-heavy 9-12 kg machine guns standing offhand) and off-axis front-rail clutter (stacking multiple flashlights/lasers or huge optics). Halved when Crouched, and ZERO when Prone / Mounted / Bipod. Set to 0 for pure bench-rest Newtonian mass.",
             new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 195, IsAdvanced = true }));
+
+        BoreComShiftScale = config.Bind(secTune, "Bore-to-CoM Force Shift Scale", 1.0f, new ConfigDescription(
+            "[Physics Scale] Scales true 3D bore-centered force effects: above/below-bore CoM shift (keel stability vs top-heavy flip trim) and asymmetric side-rail CoM yaw pull (bolting heavy lights on one side pulls yaw; balancing L+R cancels it).",
+            new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 193, IsAdvanced = true }));
+
+        FiringStaminaSoftFloor = config.Bind(secTune, "Firing Stamina Soft Floor", 0.10f, new ConfigDescription(
+            "[Gameplay Guard] Minimum arm stamina reserve protected from Dynamic Firing Stamina Drain so spraying a mag fatigues your arms and loosens recoil control without abruptly kicking you out of ADS mid-burst. Holding ADS past empty still drops ADS normally.",
+            new AcceptableValueRange<float>(0.0f, 0.30f), new ConfigurationManagerAttributes { Order = 192, IsAdvanced = true, ShowRangeAsPercent = true }));
 
         StanceBonusScale = config.Bind(secTune, "Stance Bonus Scale (Crouch / Prone / Mount)", 1.0f, new ConfigDescription(
             "[Approximation] Scales the recoil stability bonus gained from Crouching, Prone, Mounting, and Bipods (relative to Standing). 0 = identical recoil in every stance; 1.0 = realistic default; 1.5+ = stronger tactical stance reward.",
@@ -494,6 +544,14 @@ internal static class RecoilSettings
         Watch(EnableWeaponSkill);
         Watch(TorsoCompliance);
         Watch(DisableVanillaLaserHipfireMagic);
+        Watch(EnablePhysicsHandling);
+        Watch(HandlingInertiaScale);
+        Watch(MassSwingSwayScale);
+        Watch(EnablePhysicsArmStamina);
+        Watch(AdsStaminaHoldScale);
+        Watch(DynamicFiringStaminaDrain);
+        Watch(EnableRecoilWalkDrag);
+        Watch(RecoilWalkDragScale);
         Watch(GlobalRecoilScale);
         Watch(VerticalClimbScale);
         Watch(HorizontalYawScale);
@@ -519,6 +577,8 @@ internal static class RecoilSettings
         Watch(BcgChatterScale);
         Watch(InertiaClimbResist);
         Watch(StandingBalanceScale);
+        Watch(BoreComShiftScale);
+        Watch(FiringStaminaSoftFloor);
         Watch(StanceBonusScale);
         Watch(HipfirePenaltyScale);
         Watch(MovementPenaltyScale);
@@ -589,6 +649,7 @@ internal static class RecoilSettings
         sim.Multipliers.BcgChatterScale = BcgChatterScale.Value;
         sim.Multipliers.InertiaClimbResist = InertiaClimbResist.Value;
         sim.Multipliers.StandingBalanceScale = StandingBalanceScale.Value;
+        sim.Multipliers.BoreComShiftScale = BoreComShiftScale.Value;
         sim.Multipliers.StanceBonusScale = StanceBonusScale.Value;
         sim.Multipliers.HipfirePenaltyScale = HipfirePenaltyScale.Value;
         sim.Multipliers.MovementPenaltyScale = MovementPenaltyScale.Value;
@@ -645,6 +706,7 @@ internal static class RecoilSettings
             BcgChatterScale = BcgChatterScale.Value,
             InertiaClimbResist = InertiaClimbResist.Value,
             StandingBalanceScale = StandingBalanceScale.Value,
+            BoreComShiftScale = BoreComShiftScale.Value,
             StanceBonusScale = StanceBonusScale.Value,
             HipfirePenaltyScale = HipfirePenaltyScale.Value,
             MovementPenaltyScale = MovementPenaltyScale.Value,

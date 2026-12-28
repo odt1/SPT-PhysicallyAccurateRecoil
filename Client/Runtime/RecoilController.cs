@@ -279,11 +279,35 @@ internal static class RecoilController
     private static bool _burstAds;
     private static double _burstMinStam = 1.0;
     private static double _burstPeakMove;
+    private static double _burstPeakMoveFwd;
+    private static double _burstPeakMoveStrafe;
+    private static double _burstTotalStamDrained;
     private static bool _burstAnyAirborne;
     private static bool _burstAnyBlindfire;
     private static BurstSummary _lastSettledBurst;
     private static BurstSummary _prevSettledBurst;
     private static float _lastRibcageScale = 1.0f;
+
+    // True world-space horizontal displacement velocity tracker (immune to EFT SimpleCharacterController._velocity
+    // staying permanently frozen when stationary or mounted!)
+    private static bool _hasLastPlayerPos;
+    private static Vector3 _lastPlayerPos;
+    private static double _smoothedFwdSpeedMps;
+    private static double _smoothedStrafeSpeedMps;
+
+    // Sustained rearward firing thrust (N) integrated with tau = 0.18s (exact steady-state F_avg = p_tot * RPM/60)
+    private static double _recoilThrustN;
+
+    // Cached vanilla handling baselines from ProceduralWeaponAnimation.UpdateWeaponVariables() so live
+    // stance transitions and F12 slider tweaks never compound-multiply on top of modified values!
+    private static bool _hasVanillaHandling;
+    private static float _vanillaAimSpeed;
+    private static float _vanillaAimSway;
+    private static float _vanillaOverweight;
+    private static float _vanillaErgoWeight;
+    private static Stance _lastHandlingStance = Stance.Standing;
+    private static bool _applyingHandling;
+    private static HandlingEvaluation _lastHandlingEval = HandlingEvaluation.Identity;
 
     // Zero-allocation Recoil & Compensation Visualizer ring buffers (fixed capacity, zero per-frame GC)
     private const int MaxTraceSamples = 240;
@@ -344,6 +368,8 @@ internal static class RecoilController
     public static EftWeaponSynthesizer.SynthesisDiagnostics LastDiag => _lastDiag;
     public static AxisMapping Axes => _axes;
     public static float LastRibcageScale => _lastRibcageScale;
+    public static double LastRecoilThrustN => _recoilThrustN;
+    public static HandlingEvaluation LastHandlingEval => _lastHandlingEval;
     public static string ActiveWeaponName => Simulator.Archetype.Name;
     public static string ActiveAmmoName => Simulator.Ammo.Name;
 
@@ -433,6 +459,7 @@ internal static class RecoilController
         }
 
         RefreshLocalHipInaccuracy();
+        RefreshLocalHandlingAndStamina();
         SnapshotVersion++;
     }
 
@@ -444,6 +471,59 @@ internal static class RecoilController
                 _localFirearmController.UpdateHipInaccuracy();
         }
         catch { /* never throw from live F12 toggle */ }
+    }
+
+    private static void RefreshLocalHandlingAndStamina()
+    {
+        try
+        {
+            if (_localPwa != null)
+            {
+                ApplyHandlingToLocalPwa(_localPwa);
+                _localPwa.UpdateSwayFactors();
+                _localPwa.UpdateSwaySettings();
+
+                if (_localPwa.IsAiming && _localPlayer?.Physical != null && _localFirearmController != null)
+                {
+                    _localPlayer.Physical.Aim(_localFirearmController.ErgonomicWeight);
+                }
+            }
+        }
+        catch { /* never throw from live F12 toggle */ }
+    }
+
+    private static void ApplyHandlingToLocalPwa(ProceduralWeaponAnimation pwa)
+    {
+        if (!_hasVanillaHandling || _applyingHandling)
+            return;
+
+        _applyingHandling = true;
+        try
+        {
+            if (IsActive && RecoilSettings.EnablePhysicsHandling.Value)
+            {
+                HandlingEvaluation eval = WeaponHandlingModel.EvaluateHandling(
+                    Simulator.Snapshot,
+                    Simulator.Mods.TotalErgonomics,
+                    Simulator.Archetype.IsPistol,
+                    Simulator.Operator.Stance,
+                    RecoilSettings.HandlingInertiaScale.Value,
+                    RecoilSettings.MassSwingSwayScale.Value);
+                _lastHandlingEval = eval;
+                float adjAimSpeed = Mathf.Clamp(_vanillaAimSpeed * (float)eval.AdsSpeedMult, 0.45f, 8.0f);
+                float adjAimSway = Mathf.Clamp(_vanillaAimSway + (float)eval.AimInSwayAdd, 0f, 1.0f);
+                pwa.ManualSetVariables(adjAimSpeed, adjAimSway, _vanillaOverweight, _vanillaErgoWeight);
+            }
+            else
+            {
+                _lastHandlingEval = HandlingEvaluation.Identity;
+                pwa.ManualSetVariables(_vanillaAimSpeed, _vanillaAimSway, _vanillaOverweight, _vanillaErgoWeight);
+            }
+        }
+        finally
+        {
+            _applyingHandling = false;
+        }
     }
 
     public static void ResetSession(string reason)
@@ -472,6 +552,13 @@ internal static class RecoilController
         _lastSettledBurst = default;
         _prevSettledBurst = default;
         _lastRibcageScale = 1.0f;
+        _hasLastPlayerPos = false;
+        _smoothedFwdSpeedMps = 0.0;
+        _smoothedStrafeSpeedMps = 0.0;
+        _recoilThrustN = 0.0;
+        _hasVanillaHandling = false;
+        _lastHandlingStance = Stance.Standing;
+        _lastHandlingEval = HandlingEvaluation.Identity;
         ResetBurstStats();
         ClearVisualizerTrace(clearMouseRates: true);
         Simulator.ClearTransientState();
@@ -502,6 +589,9 @@ internal static class RecoilController
         _bypassActive = true;
         _bypassReason = "No firearm";
         _lastOutput = default;
+        _recoilThrustN = 0.0;
+        _hasVanillaHandling = false;
+        _lastHandlingEval = HandlingEvaluation.Identity;
         ClearVisualizerTrace(clearMouseRates: true);
         Simulator.ClearTransientState();
         SnapshotVersion++;
@@ -519,6 +609,9 @@ internal static class RecoilController
         _burstTotalCamY = 0.0;
         _burstMinStam = 1.0;
         _burstPeakMove = 0.0;
+        _burstPeakMoveFwd = 0.0;
+        _burstPeakMoveStrafe = 0.0;
+        _burstTotalStamDrained = 0.0;
         _burstAnyAirborne = false;
         _burstAnyBlindfire = false;
     }
@@ -609,7 +702,8 @@ internal static class RecoilController
         if (emitLog && RecoilSettings.VerboseLogging.Value)
         {
             string opFlags = $"Stam={_burstMinStam * 100:F0}%";
-            if (_burstPeakMove > 0.05) opFlags += $", Move={_burstPeakMove:F2}";
+            if (_burstTotalStamDrained > 0.05) opFlags += $" (-{_burstTotalStamDrained:F1})";
+            if (_burstPeakMove > 0.05) opFlags += $", Move={_burstPeakMove:F2}(F{_burstPeakMoveFwd:+0.00;-0.00;0} S{_burstPeakMoveStrafe:+0.00;-0.00;0})";
             if (_burstAnyAirborne) opFlags += ", Air";
             if (_burstAnyBlindfire) opFlags += ", Blind";
             Plugin.Log.LogInfo(
@@ -710,6 +804,14 @@ internal static class RecoilController
             _localFirearmController = firearms;
             _axes = DeriveAxisMapping(newEffect);
             _lastSubscribeFrame = Time.frameCount;
+            if (!_hasVanillaHandling && pwa.AimingSpeed > 0.01f)
+            {
+                _vanillaAimSpeed = pwa.AimingSpeed;
+                _vanillaAimSway = pwa.AimSwayStrength;
+                _vanillaOverweight = pwa.Overweight;
+                _vanillaErgoWeight = firearms.ErgonomicWeight;
+                _hasVanillaHandling = true;
+            }
 
             Weapon? weaponObj = activeWeapon?.Item as Weapon ?? mainWeaponInHands;
             bool isUnderbarrel = activeWeapon != null && activeWeapon.IsUnderbarrelWeapon;
@@ -794,17 +896,25 @@ internal static class RecoilController
         _lastAmmoTemplate = _activeWeapon.CurrentAmmoTemplate;
         Simulator.SetWeapon(arch, ammo, mods, resetState: resetSimState);
         if (resetSimState)
+        {
+            _recoilThrustN = 0.0;
             ClearVisualizerTrace(clearMouseRates: false);
+        }
+        RefreshLocalHandlingAndStamina();
         SnapshotVersion++;
 
         if (RecoilSettings.VerboseLogging.Value)
         {
             WeaponPhysicsSnapshot s = Simulator.Snapshot;
+            HandlingEvaluation he = _lastHandlingEval;
+            double estHoldS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(
+                in s, mods.TotalErgonomics, arch.IsPistol, RecoilSettings.AdsStaminaHoldScale.Value);
             string guardTag = !string.IsNullOrEmpty(s.AmmoSanitizerTag) ? $" [guard:{s.AmmoSanitizerTag}]" : "";
+            string comSrc = s.UsedMeasured3DMass ? "3D" : "Slot";
             Plugin.Log.LogInfo(
                 $"[Synth] {arch.Name} ({diag.WeaponTemplateId}, {diag.WeaponClass}, {arch.Action}{(arch.IsBullpup ? ", Bullpup" : "")}{(arch.IsFallbackArchetype ? ", FALLBACK" : "")}, {arch.Rpm:F0} RPM) | " +
                 $"M={s.WeaponMassKg:F2}kg (bar={mods.BarrelWeightKg:F2} muz={mods.MuzzleWeightKg:F2} stk={mods.StockWeightKg:F2} mag={mods.AmmoMassKg:F2}) | " +
-                $"I_p={s.PitchInertia:F3} I_y={s.YawInertia:F3} | Ergo={mods.TotalErgonomics:F0} Dur={mods.Durability:F0}% SF={mods.DirectSpeedFactor:F3}");
+                $"I_p={s.PitchInertia:F3} I_y={s.YawInertia:F3} I_r={s.RollInertia:F3} | Ergo={mods.TotalErgonomics:F0} Dur={mods.Durability:F0}% SF={mods.DirectSpeedFactor:F3}");
             Plugin.Log.LogInfo(
                 $"  [Ammo] {ammo.Name} ({ammo.TemplateId}, {ammo.Caliber}) | BM={ammo.BulletMassGrams:F2}g x{ammo.ProjectileCount} -> Ejecta={ammo.ComputeTotalEjectaKg() * 1000.0:F1}g Powder={ammo.ComputePowderMassKg() * 1000.0:F2}g{guardTag} | " +
                 $"v={ammo.InitialSpeedMps:F0}->{s.ActualVelocityMps:F0}m/s | p_b={s.BulletImpulseNs:F2} + p_g={s.RawGasImpulseNs:F2}->{s.EffectiveGasImpulseNs:F2} ({s.GasFraction * 100:F0}%) = p_tot={s.TotalImpulseNs:F2}N*s (E_r={s.FreeRecoilEnergyJ:F1}J)");
@@ -814,7 +924,9 @@ internal static class RecoilController
                 $"  [Rig ] Stock: {diag.StockDetail} [coup={s.StockCoupling * 100:F0}%, h={s.BoreOffsetM * 1000:F1}mm] | {diag.ForegripHandguardGasDetail}");
             Plugin.Log.LogInfo(
                 $"  [Geo ] {diag.GeometrySource}: {diag.RigidGeoDetail} | bbl={mods.BarrelLengthIn:F1}\" L_muz={s.MuzzleDistM * 100:F1}cm reach={s.EffectiveHandguardReachM * 100:F1}cm ({s.HandLeverage:F2}x) | " +
+                $"CoM[{comSrc}]=({s.ComXMeters * 100:+0.0;-0.0;0.0},{s.ComYMeters * 100:+0.0;-0.0;0.0},{s.ComZMeters * 100:F1})cm TopH={s.TopHeavyLoad * 100:F0}% Keel={s.KeelStabilityBonus * 100:F0}% AsymY={s.AsymYawLeverM * 1000:+0.0;-0.0;0.0}mm | " +
                 $"Bal={s.StandingCantileverNm:F1}Nm (ov={s.StandingOverload * 100:F0}% clt={s.RailClutterLoad * 100:F0}%) | " +
+                $"Hndl: ADS={he.AdsSpeedMult:F2}x Sway=({he.SwayPitchMult:F2},{he.SwayYawMult:F2},{he.SwayRollMult:F2})x Hold={estHoldS:F0}s | " +
                 $"BCG S2={s.BcgImpulseNs:F2}N*s@{s.BcgBottomTimeS * 1000:F0}ms (lev={s.BcgPitchLeverM * 1000:F1}mm) | " +
                 $"Mults: Glob={Simulator.Multipliers.GlobalRecoilScale:F2} V={Simulator.Multipliers.VerticalClimbScale:F2} H={Simulator.Multipliers.HorizontalYawScale:F2} Z={Simulator.Multipliers.KickBackZScale:F2}x{Simulator.Multipliers.VisualKickBackGain:F1} Punch={Simulator.Multipliers.CheekShockScale:F2} | " +
                 $"Axes: pos=({_axes.PosKickAxis},{_axes.PosKickSign:+0;-0}) pitch=({_axes.RotPitchAxis},{_axes.RotPitchSign:+0;-0}) yaw=({_axes.RotYawAxis},{_axes.RotYawSign:+0;-0}) cam=({_axes.CamShockAxis},{_axes.CamShockSign:+0;-0})");
@@ -919,6 +1031,9 @@ internal static class RecoilController
                 _burstAds = Simulator.Operator.Ads;
                 _burstMinStam = Simulator.Operator.Stamina;
                 _burstPeakMove = Simulator.Operator.MoveSpeedFactor;
+                _burstPeakMoveFwd = Simulator.Operator.MoveForwardFactor;
+                _burstPeakMoveStrafe = Simulator.Operator.MoveStrafeFactor;
+                _burstTotalStamDrained = 0.0;
                 _burstAnyAirborne = Simulator.Operator.IsAirborne;
                 _burstAnyBlindfire = Simulator.Operator.IsBlindfiring;
                 StartVisualizerBurst();
@@ -926,6 +1041,16 @@ internal static class RecoilController
             }
             else
             {
+                if (Simulator.Operator.Stamina < _burstMinStam) _burstMinStam = Simulator.Operator.Stamina;
+                if (Simulator.Operator.MoveSpeedFactor > _burstPeakMove)
+                {
+                    _burstPeakMove = Simulator.Operator.MoveSpeedFactor;
+                    _burstPeakMoveFwd = Simulator.Operator.MoveForwardFactor;
+                    _burstPeakMoveStrafe = Simulator.Operator.MoveStrafeFactor;
+                }
+                if (Simulator.Operator.IsAirborne) _burstAnyAirborne = true;
+                if (Simulator.Operator.IsBlindfiring) _burstAnyBlindfire = true;
+
                 float curCamP = _visLastCamP;
                 float curCamY = _visLastCamY;
                 if (_visHasStartRot && _localPlayer != null && _localPlayer.MovementContext != null)
@@ -941,6 +1066,9 @@ internal static class RecoilController
                 PushVisualizerShot(shotRawP, shotRawY, shotNetP, shotNetY);
             }
             Simulator.FireShot(shotScale);
+            // Integrate shot impulse into sustained rearward firing thrust (tau = 0.18s -> steady-state F_avg = p_tot * f)
+            _recoilThrustN = Math.Min(320.0, _recoilThrustN + Simulator.Snapshot.TotalImpulseNs * shotScale / 0.18);
+            ApplyDynamicFiringStaminaDrain(shotScale);
             _burstShots++;
             _burstIdleTimer = 0.0;
             BurstVersion++;
@@ -1023,12 +1151,19 @@ internal static class RecoilController
                 }
             }
 
-            // Smoothly decay live mouse stroke indicator rates toward zero between strokes
-            float mouseRateDecay = Mathf.Exp(-Mathf.Clamp(deltaTime, 0f, 0.1f) / 0.14f);
+            // Smoothly decay live mouse stroke indicator rates & sustained firing thrust toward zero
+            float dtClamped = Mathf.Clamp(deltaTime, 0f, 0.1f);
+            float mouseRateDecay = Mathf.Exp(-dtClamped / 0.14f);
             _visMouseDownRate *= mouseRateDecay;
             _visMouseRightRate *= mouseRateDecay;
             if (Math.Abs(_visMouseDownRate) < 0.05f) _visMouseDownRate = 0f;
             if (Math.Abs(_visMouseRightRate) < 0.05f) _visMouseRightRate = 0f;
+
+            if (_recoilThrustN > 0.0)
+            {
+                _recoilThrustN *= Math.Exp(-dtClamped / 0.18);
+                if (_recoilThrustN < 0.25) _recoilThrustN = 0.0;
+            }
 
             // Track live burst peaks + 2D recoil visualizer samples (zero allocations)
             if (_burstShots > 0)
@@ -1041,10 +1176,20 @@ internal static class RecoilController
                 if (output.CheekShockDeg > _burstPeakShockDeg) _burstPeakShockDeg = output.CheekShockDeg;
                 _burstTotalCamP += appliedCamP;
                 _burstTotalCamY += appliedCamY;
-                if (Simulator.Operator.Stamina < _burstMinStam) _burstMinStam = Simulator.Operator.Stamina;
-                if (Simulator.Operator.MoveSpeedFactor > _burstPeakMove) _burstPeakMove = Simulator.Operator.MoveSpeedFactor;
-                if (Simulator.Operator.IsAirborne) _burstAnyAirborne = true;
-                if (Simulator.Operator.IsBlindfiring) _burstAnyBlindfire = true;
+                // Only track Move/Air/Blind while actively firing (or on shot fire above), NEVER during
+                // the post-burst 0.35-1.25s settle tail when the player steps away from the shooting bench!
+                if (triggerHeld)
+                {
+                    if (Simulator.Operator.Stamina < _burstMinStam) _burstMinStam = Simulator.Operator.Stamina;
+                    if (Simulator.Operator.MoveSpeedFactor > _burstPeakMove)
+                    {
+                        _burstPeakMove = Simulator.Operator.MoveSpeedFactor;
+                        _burstPeakMoveFwd = Simulator.Operator.MoveForwardFactor;
+                        _burstPeakMoveStrafe = Simulator.Operator.MoveStrafeFactor;
+                    }
+                    if (Simulator.Operator.IsAirborne) _burstAnyAirborne = true;
+                    if (Simulator.Operator.IsBlindfiring) _burstAnyBlindfire = true;
+                }
 
                 // Accumulate pure physics raw climb vs assist pull-back + live burst-relative aim path
                 _visRawTorsoP += (float)(Simulator.LastStepPhysYieldPitchDeg - clippedP);
@@ -1137,6 +1282,201 @@ internal static class RecoilController
             controller.HipInaccuracy = cleanHip;
             if (_localPwa != null && _localPwa.Breath != null)
                 _localPwa.Breath.HipPenalty = cleanHip;
+        }
+        catch { /* non-fatal */ }
+    }
+
+    /// <summary>
+    /// Postfix of ProceduralWeaponAnimation.UpdateWeaponVariables: captures exact vanilla ADS speed &
+    /// aim-in sway baselines, then applies physics-driven rotational inertia / cantilever ADS scaling
+    /// without ever mutating Gunsmith ErgonomicsTotal.
+    /// </summary>
+    public static void OnAfterUpdateWeaponVariables(ProceduralWeaponAnimation pwa)
+    {
+        if (!ReferenceEquals(pwa, _localPwa))
+            return;
+
+        try
+        {
+            _vanillaAimSpeed = pwa.AimingSpeed;
+            _vanillaAimSway = pwa.AimSwayStrength;
+            _vanillaOverweight = pwa.Overweight;
+            _vanillaErgoWeight = _localFirearmController != null ? _localFirearmController.ErgonomicWeight : 3.0f;
+            _hasVanillaHandling = _vanillaAimSpeed > 0.01f;
+            ApplyHandlingToLocalPwa(pwa);
+        }
+        catch { /* non-fatal */ }
+    }
+
+    /// <summary>
+    /// Postfix of ProceduralWeaponAnimation.UpdateSwayFactors: applies true 3D mass-swinging & top-heavy
+    /// roll sway multipliers directly on top of EFT's fresh vanilla MotionReact.SwayFactors (zero compounding).
+    /// </summary>
+    public static void OnAfterUpdateSwayFactors(ProceduralWeaponAnimation pwa)
+    {
+        if (!ReferenceEquals(pwa, _localPwa) || !IsActive || !RecoilSettings.EnablePhysicsHandling.Value)
+            return;
+        if (pwa.MotionReact == null)
+            return;
+
+        try
+        {
+            HandlingEvaluation eval = WeaponHandlingModel.EvaluateHandling(
+                Simulator.Snapshot,
+                Simulator.Mods.TotalErgonomics,
+                Simulator.Archetype.IsPistol,
+                Simulator.Operator.Stance,
+                RecoilSettings.HandlingInertiaScale.Value,
+                RecoilSettings.MassSwingSwayScale.Value);
+            _lastHandlingEval = eval;
+            Vector3 sf = pwa.MotionReact.SwayFactors;
+            pwa.MotionReact.SwayFactors = new Vector3(
+                sf.x * (float)eval.SwayPitchMult,
+                sf.y * (float)eval.SwayYawMult,
+                sf.z * (float)eval.SwayRollMult);
+        }
+        catch { /* non-fatal */ }
+    }
+
+    /// <summary>
+    /// Postfix of ProceduralWeaponAnimation.UpdateSwaySettings: subtly tunes SwaySpring damping & frequency
+    /// on heavy / top-heavy builds so rapid mouse pans have authentic rotational settle overshoot.
+    /// </summary>
+    public static void OnAfterUpdateSwaySettings(ProceduralWeaponAnimation pwa)
+    {
+        if (!ReferenceEquals(pwa, _localPwa) || !IsActive || !RecoilSettings.EnablePhysicsHandling.Value)
+            return;
+        if (pwa.HandsContainer?.SwaySpring == null)
+            return;
+
+        try
+        {
+            HandlingEvaluation eval = WeaponHandlingModel.EvaluateHandling(
+                Simulator.Snapshot,
+                Simulator.Mods.TotalErgonomics,
+                Simulator.Archetype.IsPistol,
+                Simulator.Operator.Stance,
+                RecoilSettings.HandlingInertiaScale.Value,
+                RecoilSettings.MassSwingSwayScale.Value);
+            _lastHandlingEval = eval;
+            pwa.HandsContainer.SwaySpring._dampingRatio = Mathf.Clamp(
+                pwa.HandsContainer.SwaySpring._dampingRatio * (float)eval.SpringDampingMult, 0.25f, 1.5f);
+            pwa.HandsContainer.SwaySpring._angularFrequency = Mathf.Clamp(
+                pwa.HandsContainer.SwaySpring._angularFrequency * (float)eval.SpringFreqMult, 2.0f, 30.0f);
+        }
+        catch { /* non-fatal */ }
+    }
+
+    /// <summary>
+    /// Prefix of Physical.Aim(float mass): replaces EFT's flat sqrt(ErgonomicWeight) ADS holding mass with
+    /// torque-based holding mass (anchored at ~30s PKM standing ADS, ~100s M4A1) while preserving 100% of
+    /// EFT's native Strength skill, arm injuries, painkillers, crouch/prone/mount/bipod, and stim multipliers.
+    /// </summary>
+    public static void OnBeforePhysicalAim(Physical physical, ref float mass)
+    {
+        if (mass <= 0f || !IsActive || !RecoilSettings.EnablePhysicsArmStamina.Value)
+            return;
+        if (_localPlayer == null || !ReferenceEquals(physical, _localPlayer.Physical))
+            return;
+
+        try
+        {
+            double aimDrainRate = physical.StaminaParameters != null
+                ? physical.StaminaParameters.AimDrainRate
+                : WeaponHandlingModel.DefaultAimDrainRate;
+            mass = WeaponHandlingModel.ComputePhysicalAimMass(
+                Simulator.Snapshot,
+                Simulator.Mods.TotalErgonomics,
+                Simulator.Archetype.IsPistol,
+                RecoilSettings.AdsStaminaHoldScale.Value,
+                aimDrainRate);
+        }
+        catch { /* non-fatal */ }
+    }
+
+    /// <summary>
+    /// Prefix of MovementContext.DirectApplyMotion: slows forward walking slightly against sustained
+    /// rearward firing thrust (e.g. advancing while firing a 7.62x54R PKM full-auto), without ever
+    /// reversing velocity into walls or accelerating backpedaling.
+    /// </summary>
+    public static void OnBeforeDirectApplyMotion(MovementContext mc, ref Vector3 motion, float deltaTime)
+    {
+        if (!IsActive || !RecoilSettings.EnableRecoilWalkDrag.Value
+            || RecoilSettings.RecoilWalkDragScale.Value <= 1e-4f
+            || _recoilThrustN <= 1.0)
+            return;
+        if (_localPlayer == null || !ReferenceEquals(mc, _localPlayer.MovementContext))
+            return;
+        if (mc.IsInMountedState || mc.IsInPronePose || !mc.IsGrounded)
+            return;
+
+        try
+        {
+            Vector3 look = _localPlayer.LookDirection;
+            float lx = look.x;
+            float lz = look.z;
+            float magSq = lx * lx + lz * lz;
+            if (magSq < 1e-4f)
+                return;
+            float invMag = 1f / Mathf.Sqrt(magSq);
+            float fx = lx * invMag;
+            float fz = lz * invMag;
+
+            float fwdComp = motion.x * fx + motion.z * fz;
+            if (fwdComp <= 1e-5f)
+                return;
+
+            float gearKg = _localPlayer.Physical != null ? Mathf.Clamp(_localPlayer.Physical.PreviousWeight, 0f, 100f) : 12f;
+            double pmcMassKg = 78.0 + gearKg;
+            double dragFrac = WeaponHandlingModel.ComputeForwardWalkDragFraction(
+                _recoilThrustN, pmcMassKg, RecoilSettings.RecoilWalkDragScale.Value);
+            if (dragFrac > 1e-4)
+            {
+                float cut = fwdComp * (float)dragFrac;
+                motion.x -= fx * cut;
+                motion.z -= fz * cut;
+            }
+        }
+        catch { /* non-fatal */ }
+    }
+
+    private static void ApplyDynamicFiringStaminaDrain(double shotScale)
+    {
+        if (!RecoilSettings.EnablePhysicsArmStamina.Value || RecoilSettings.DynamicFiringStaminaDrain.Value <= 1e-4f)
+            return;
+        if (_localPlayer?.Physical?.HandsStamina == null)
+            return;
+
+        try
+        {
+            Stamina hands = _localPlayer.Physical.HandsStamina;
+            float cap = hands.TotalCapacity.Value;
+            if (cap <= 1f) cap = (float)WeaponHandlingModel.DefaultHandsCapacity;
+            float strBuff = _localPlayer.Skills != null ? (float)_localPlayer.Skills.StrengthBuffAimFatigue : 0f;
+
+            double rawDrain = WeaponHandlingModel.ComputeFiringStaminaDrain(
+                Simulator.Snapshot,
+                Simulator.Operator.Stance,
+                Simulator.Operator.Ads,
+                Simulator.Operator.ArmInjured,
+                strBuff,
+                RecoilSettings.DynamicFiringStaminaDrain.Value,
+                shotScale);
+            if (rawDrain <= 1e-4)
+                return;
+
+            // Soft floor protects a reserve of HandsStamina so mag-dumping fatigues arms & loosens recoil
+            // control without abruptly yanking the player out of ADS mid-burst.
+            float softFloor = cap * Mathf.Clamp(RecoilSettings.FiringStaminaSoftFloor.Value, 0f, 0.30f);
+            float avail = Math.Max(0f, hands.Current - softFloor);
+            float applied = Math.Min((float)rawDrain, avail);
+            if (applied > 1e-4f)
+            {
+                hands.Current = Math.Max(softFloor, hands.Current - applied);
+                hands.DisableRestoration = Math.Max(hands.DisableRestoration, Time.time + 0.45f);
+                hands.InvokeChangedAction();
+                _burstTotalStamDrained += applied;
+            }
         }
         catch { /* non-fatal */ }
     }
@@ -1253,14 +1593,91 @@ internal static class RecoilController
 
         op.Ads = pwa.IsAiming;
         op.LeftStance = pwa.LeftStance;
-        double horizSpeed = 0.0;
-        if (mc != null)
+
+        // Refresh posture-gated handling & sway cleanly whenever stance transitions (Standing/Crouch/Prone/Mounted)
+        if (op.Stance != _lastHandlingStance)
         {
-            Vector3 v = mc.Velocity;
-            horizSpeed = Math.Sqrt((double)v.x * v.x + (double)v.z * v.z);
+            _lastHandlingStance = op.Stance;
+            if (RecoilSettings.EnablePhysicsHandling.Value)
+            {
+                ApplyHandlingToLocalPwa(pwa);
+                pwa.UpdateSwayFactors();
+                pwa.UpdateSwaySettings();
+            }
         }
-        op.MoveSpeedFactor = SafeMath.Clamp((horizSpeed - 0.15) / 2.65, 0.0, 1.0);
-        op.IsAirborne = mc != null && !mc.IsGrounded;
+
+        // Measure TRUE world-space horizontal displacement velocity relative to the shooter's aim frame.
+        // EFT's SimpleCharacterController.Move() skips CalculateVelocity() when motion == 0 or IsMoveIgnored,
+        // leaving MovementContext.Velocity permanently frozen at the last non-zero step (even while Mounted!).
+        Vector3 curPos = player.Position;
+        if (pwa.IsMountedState)
+        {
+            _lastPlayerPos = curPos;
+            _hasLastPlayerPos = true;
+            _smoothedFwdSpeedMps = 0.0;
+            _smoothedStrafeSpeedMps = 0.0;
+            op.MoveSpeedFactor = 0.0;
+            op.MoveForwardFactor = 0.0;
+            op.MoveStrafeFactor = 0.0;
+            op.IsAirborne = false;
+        }
+        else
+        {
+            double instFwd = 0.0;
+            double instStrafe = 0.0;
+            if (_hasLastPlayerPos && deltaTime > 1e-4f)
+            {
+                float dx = curPos.x - _lastPlayerPos.x;
+                float dz = curPos.z - _lastPlayerPos.z;
+                float distSq = dx * dx + dz * dz;
+                // Guard teleports / scene transitions (> 2.5 m in one tick)
+                if (distSq > 1e-8f && distSq < 6.25f)
+                {
+                    Vector3 look = player.LookDirection;
+                    float lx = look.x;
+                    float lz = look.z;
+                    float lMagSq = lx * lx + lz * lz;
+                    if (lMagSq > 1e-4f)
+                    {
+                        float invL = 1f / Mathf.Sqrt(lMagSq);
+                        float fx = lx * invL;
+                        float fz = lz * invL;
+                        // Unity left-handed right vector = Cross(Up=(0,1,0), Fwd=(fx,0,fz)) = (fz, 0, -fx)
+                        float rx = fz;
+                        float rz = -fx;
+                        double invDt = 1.0 / deltaTime;
+                        instFwd = (dx * fx + dz * fz) * invDt;
+                        instStrafe = (dx * rx + dz * rz) * invDt;
+                    }
+                    else
+                    {
+                        instFwd = Math.Sqrt(distSq) / deltaTime;
+                    }
+                }
+            }
+            _lastPlayerPos = curPos;
+            _hasLastPlayerPos = true;
+
+            double alpha = 1.0 - Math.Exp(-Mathf.Clamp(deltaTime, 0f, 0.1f) / 0.07);
+            _smoothedFwdSpeedMps += (instFwd - _smoothedFwdSpeedMps) * alpha;
+            _smoothedStrafeSpeedMps += (instStrafe - _smoothedStrafeSpeedMps) * alpha;
+            if (Math.Abs(_smoothedFwdSpeedMps) < 0.02) _smoothedFwdSpeedMps = 0.0;
+            if (Math.Abs(_smoothedStrafeSpeedMps) < 0.02) _smoothedStrafeSpeedMps = 0.0;
+
+            double horizSpeed = Math.Sqrt(_smoothedFwdSpeedMps * _smoothedFwdSpeedMps + _smoothedStrafeSpeedMps * _smoothedStrafeSpeedMps);
+            op.MoveSpeedFactor = SafeMath.Clamp((horizSpeed - 0.15) / 2.65, 0.0, 1.0);
+            if (op.MoveSpeedFactor > 0.0)
+            {
+                op.MoveForwardFactor = SafeMath.Clamp(_smoothedFwdSpeedMps / 2.80, -1.0, 1.0);
+                op.MoveStrafeFactor = SafeMath.Clamp(_smoothedStrafeSpeedMps / 2.80, -1.0, 1.0);
+            }
+            else
+            {
+                op.MoveForwardFactor = 0.0;
+                op.MoveStrafeFactor = 0.0;
+            }
+            op.IsAirborne = mc != null && !mc.IsGrounded;
+        }
         op.IsBlindfiring = Math.Abs(pwa.BlindfireBlender.Value) > 0.25f;
 
         // 2. Arm stamina (0..1)
