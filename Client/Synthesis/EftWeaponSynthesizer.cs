@@ -645,6 +645,7 @@ internal static class EftWeaponSynthesizer
         double gasBlockRec = 0.0;
         double frontAccWt = 0.0;
         int frontAccCount = 0;
+        double bipodWt = 0.0;
         double opticWt = 0.0;
         string fgDetail = "None";
         string hgDetail = "None";
@@ -726,11 +727,17 @@ internal static class EftWeaponSynthesizer
                 if (gb.Template != null)
                     gbDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(gb.Template)} (wt={gbWt:F2}kg rec={gb.Template.Recoil:0.#}% {(isAdj ? "ADJ" : (hasHandguardRailSlots ? "HG-Combo" : "Fixed"))})";
             }
-            else if (m is TacticalCombo || m is Flashlight || m is Bipod)
+            else if (m is TacticalCombo || m is Flashlight)
             {
                 double accWt = SafeMath.FiniteClamp(m.Template?.Weight ?? 0.0, 0.0, 2.0, 0.0);
                 frontAccWt += accWt;
                 frontAccCount++;
+            }
+            else if (m is Bipod)
+            {
+                // Factory/rail bipods add honest forward cantilever weight when standing offhand (and 0% when
+                // deployed on Bipod/Prone), without triggering the stacked-flashlight off-axis rail clutter penalty.
+                bipodWt += SafeMath.FiniteClamp(m.Template?.Weight ?? 0.0, 0.0, 2.5, 0.0);
             }
             else if (m is SightMod)
             {
@@ -764,6 +771,7 @@ internal static class EftWeaponSynthesizer
         mods.HandguardRecoilPct = SafeMath.Clamp(handguardRec, -12.0, 10.0);
         mods.FrontAccessoryWeightKg = SafeMath.Clamp(frontAccWt, 0.0, 4.0);
         mods.FrontAccessoryCount = frontAccCount;
+        mods.BipodWeightKg = SafeMath.Clamp(bipodWt, 0.0, 2.5);
         mods.OpticWeightKg = SafeMath.Clamp(opticWt, 0.0, 3.5);
         mods.ReceiverRecoilPct = SafeMath.Clamp(receiverRec, -12.0, 10.0);
 
@@ -788,8 +796,8 @@ internal static class EftWeaponSynthesizer
         mods.GasBlockRecoilPct = gasBlockRec;
 
         string rcvDetail = Math.Abs(receiverRec) > 0.05 ? $"{receiverName} (rec={receiverRec:0.#}%)" : "Std";
-        string accDetail = (frontAccWt > 0.01 || opticWt > 0.01)
-            ? $" | Acc={frontAccWt:F2}kg/{frontAccCount} Opt={opticWt:F2}kg"
+        string accDetail = (frontAccWt > 0.01 || bipodWt > 0.01 || opticWt > 0.01)
+            ? $" | Acc={frontAccWt:F2}kg/{frontAccCount}{(bipodWt > 0.01 ? $" Bip={bipodWt:F2}kg" : "")} Opt={opticWt:F2}kg"
             : string.Empty;
 
         string stockNames = stockSubtreeMods.Count > 0
@@ -1063,9 +1071,25 @@ internal static class EftWeaponSynthesizer
                                 if (isCompareClone)
                                     TryFindEmptySlotBone(ccv, "mod_foregrip", out excludeFgBone);
 
+                                Transform? bareSupportTf = null;
+                                string bareTag = "bare-3D";
                                 if (GripPoseAnalyzer.TryFindDeepestHandPose(weaponTf, GripPose.EHand.Left, excludeFgBone, out Transform? bareLeftPose)
-                                    && bareLeftPose != null
-                                    && TryGetRigidTransformRelativeTo(bareLeftPose, weaponTf, out Vector3 bareLeftPos, out _))
+                                    && bareLeftPose != null)
+                                {
+                                    bareSupportTf = bareLeftPose;
+                                    bareTag = "bare-3D";
+                                }
+                                else if (GripPoseAnalyzer.TryFindWeaponLeftHandMarker(weaponTf, out Transform? bareIkMarker)
+                                    && bareIkMarker != null)
+                                {
+                                    // Bare receivers/barrels with no GripPose (e.g. unmodded PKM at 18.4 cm, M249)
+                                    // anchor EFT's left hand at weapon_L_hand_marker / weapon_L_IK_marker!
+                                    bareSupportTf = bareIkMarker;
+                                    bareTag = "bare-IK";
+                                }
+
+                                if (bareSupportTf != null
+                                    && TryGetRigidTransformRelativeTo(bareSupportTf, weaponTf, out Vector3 bareLeftPos, out _))
                                 {
                                     double bareAheadM = hasPistolGripBone
                                         ? Vector3.Dot(bareLeftPos - pistolGripRigidPos, fwdLocal)
@@ -1074,7 +1098,7 @@ internal static class EftWeaponSynthesizer
                                     {
                                         double maxReach = Math.Max(0.22, Math.Min(0.46, measuredMuzzleDist - 0.10));
                                         mods.HandguardReachM = SafeMath.Clamp(bareAheadM, 0.14, maxReach);
-                                        gripGeoInfo = $"bare-3D={bareAheadM * 100:F1}cm";
+                                        gripGeoInfo = $"{bareTag}={bareAheadM * 100:F1}cm";
                                     }
                                 }
                             }

@@ -175,6 +175,61 @@ internal static class GripPoseAnalyzer
         }
     }
 
+    /// <summary>
+    /// Finds EFT's default bare-weapon left-hand IK marker (<c>weapon_L_hand_marker</c> / <c>weapon_L_IK_marker</c>)
+    /// under <paramref name="weaponTf"/> for weapons whose bare receiver/barrel has no <see cref="GripPose"/> component
+    /// (e.g. unmodded PKM at 18.4 cm beside the box mag, M249, bare receivers).
+    /// </summary>
+    public static bool TryFindWeaponLeftHandMarker(Transform weaponTf, out Transform? marker)
+    {
+        marker = null;
+        if (weaponTf == null)
+            return false;
+
+        try
+        {
+            Transform[] children = weaponTf.GetComponentsInChildren<Transform>(includeInactive: true);
+            Transform? handMarker = null;
+            int handDepth = int.MaxValue;
+            Transform? ikMarker = null;
+            int ikDepth = int.MaxValue;
+
+            for (int i = 0; i < children.Length; i++)
+            {
+                Transform t = children[i];
+                if (t == null || t == weaponTf)
+                    continue;
+                string name = t.name;
+                if (string.Equals(name, "weapon_L_hand_marker", StringComparison.OrdinalIgnoreCase))
+                {
+                    int d = ComputeDepthRelativeTo(t, weaponTf);
+                    if (d >= 0 && d < handDepth)
+                    {
+                        handDepth = d;
+                        handMarker = t;
+                    }
+                }
+                else if (string.Equals(name, "weapon_L_IK_marker", StringComparison.OrdinalIgnoreCase))
+                {
+                    int d = ComputeDepthRelativeTo(t, weaponTf);
+                    if (d >= 0 && d < ikDepth)
+                    {
+                        ikDepth = d;
+                        ikMarker = t;
+                    }
+                }
+            }
+
+            marker = handMarker ?? ikMarker;
+            return marker != null;
+        }
+        catch
+        {
+            marker = null;
+            return false;
+        }
+    }
+
     private static bool IsSameOrDescendant(Transform candidate, Transform ancestor)
     {
         Transform? cur = candidate;

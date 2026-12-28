@@ -1458,6 +1458,15 @@ internal static class Program
         Assert(spear4LightsBench.VerticalScore < spearClean.VerticalScore,
             $"StandingBalanceScale=0 (pure bench-rest) should restore Newtonian dead-mass benefit: Bench={spear4LightsBench.VerticalScore:F1}V vs Clean={spearClean.VerticalScore:F1}V");
 
+        // 5b2. Normal LPVO+mount (0.95 kg) and factory Bipod (0.47 kg) must NOT trigger stacked-flashlight RailClutterLoad,
+        //      while a 1.9 kg night-vision brick (NSPU-M) DOES add top-heavy clutter.
+        var spearLpvoMods = MakeSpear(0.0, 0, 72.0); spearLpvoMods.OpticWeightKg = 0.95; spearLpvoMods.BipodWeightKg = 0.47;
+        var spearLpvoSnap = PhysicsSynthesizer.Synthesize(spearArch, ammo68, spearLpvoMods);
+        var spearNvMods = MakeSpear(0.0, 0, 52.0); spearNvMods.OpticWeightKg = 1.90;
+        var spearNvSnap = PhysicsSynthesizer.Synthesize(spearArch, ammo68, spearNvMods);
+        Assert(spearLpvoSnap.RailClutterLoad < 1e-6, $"Normal 0.95 kg LPVO + 0.47 kg Bipod must have 0% rail clutter, got {spearLpvoSnap.RailClutterLoad:F3}");
+        Assert(spearNvSnap.RailClutterLoad > 0.08, $"1.9 kg NSPU-M optic must incur top-heavy clutter (>8%), got {spearNvSnap.RailClutterLoad:F3}");
+
         // 5c. Raw 11.5 kg PKM standing offhand vs Crouched vs Bipod, AND vs kitted SPEAR 6.8 standing!
         var pkmArch = new WeaponArchetype
         {

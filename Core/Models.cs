@@ -212,6 +212,7 @@ public sealed class WeaponModInput
     public double HandguardRecoilPct { get; set; } = 0.0;
     public double FrontAccessoryWeightKg { get; set; } = 0.0;
     public int FrontAccessoryCount { get; set; } = 0;
+    public double BipodWeightKg { get; set; } = 0.0;
     public double OpticWeightKg { get; set; } = 0.0;
     public bool HasPistolGrip { get; set; } = false;
     public double PistolGripErgonomics { get; set; } = 5.0;
