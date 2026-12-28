@@ -32,6 +32,7 @@ internal static class Weapon3DPhysicsOverlay
     // Live first-person Main Camera X-Ray state (Hideout range / raid)
     private static EftWeaponSynthesizer.RigOverlay3DData? _liveData;
     private static int _liveSnapshotVersion = -1;
+    private static int _lastLivePostureKey = -1;
     private static float _lastLiveLabelRefresh = -1f;
     private static float _liveBcgPulse = 0f;
     private static float _lastLiveBcgUpdate = -1f;
@@ -157,6 +158,7 @@ internal static class Weapon3DPhysicsOverlay
     {
         _liveData = null;
         _liveSnapshotVersion = -1;
+        _lastLivePostureKey = -1;
         _lastLiveLabelRefresh = -1f;
         if (HasActiveLiveXRay)
             RebuildLiveDataIfWanted();
@@ -167,6 +169,7 @@ internal static class Weapon3DPhysicsOverlay
     {
         _liveData = null;
         _liveSnapshotVersion = -1;
+        _lastLivePostureKey = -1;
         _lastLiveLabelRefresh = -1f;
         _liveBcgPulse = 0f;
         UpdateBehaviourEnabled();
@@ -264,8 +267,9 @@ internal static class Weapon3DPhysicsOverlay
         RecoilController.LatchedPostureHands liveHands = default;
         bool hasLiveHand = isLiveMainCam
             && RecoilController.TryGetLivePostureHands(ads, leftStance, out liveHands);
+        bool allowLiveHands = hasLiveHand && (!d.Archetype.IsPistol || RecoilController.LastDiag.HasMountedForegrip);
         bool unstockedPistol = d.Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
-        bool applyLiveOverride = hasLiveHand && !unstockedPistol;
+        bool applyLiveOverride = allowLiveHands;
         double liveReachM = applyLiveOverride ? liveHands.ReachM : s.EffectiveHandguardReachM;
         double liveDropM = applyLiveOverride ? liveHands.SupportDropBelowBoreM : s.ArmRig.SupportHandDropM;
 
@@ -341,7 +345,7 @@ internal static class Weapon3DPhysicsOverlay
         }
         else
         {
-            string tag = hasLiveHand ? (unstockedPistol ? "2H-Pistol" : "Live-IK") : d.SupportHandTag;
+            string tag = allowLiveHands ? "Live-IK" : d.SupportHandTag;
             _handLabel = unstockedPistol
                 ? $"2H Pistol Grip ({dispLev:F2}x)"
                 : $"Reach {liveReachM * 100:F0}cm{holdNote} ({tag}, {dispLev:F2}x)";
@@ -449,15 +453,22 @@ internal static class Weapon3DPhysicsOverlay
         if (cam == null || !cam.enabled || !cam.gameObject.activeInHierarchy)
             return;
 
+        if (RecoilController.IsPendingRigidResynth)
+            return;
+
         if (_liveData == null || _liveData.WeaponRoot == null || _liveSnapshotVersion != RecoilController.SnapshotVersion)
             RebuildLiveDataIfWanted();
         if (_liveData == null || _liveData.WeaponRoot == null)
             return;
 
+        var op = RecoilController.Sim.Operator;
+        bool hasLiveHandNow = RecoilController.TryGetLivePostureHands(op.Ads, op.LeftStance, out _);
+        int postureKey = (op.Ads ? 1 : 0) | (op.LeftStance ? 2 : 0) | (hasLiveHandNow ? 4 : 0) | ((int)op.Stance << 3);
         float now = Time.unscaledTime;
-        if (now - _lastLiveLabelRefresh >= 0.10f)
+        if (postureKey != _lastLivePostureKey || now - _lastLiveLabelRefresh >= 0.10f)
         {
             FormatCachedLabels(_liveData, isLiveMainCam: true);
+            _lastLivePostureKey = postureKey;
             _lastLiveLabelRefresh = now;
         }
 
@@ -505,8 +516,26 @@ internal static class Weapon3DPhysicsOverlay
         RecoilController.LatchedPostureHands liveHands = default;
         bool hasLiveHand = isLiveMainCam
             && RecoilController.TryGetLivePostureHands(ads, leftStance, out liveHands);
-        bool unstockedPistol = d.Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
-        bool applyLiveOverride = hasLiveHand && !unstockedPistol;
+        bool allowLiveHands = hasLiveHand && (!d.Archetype.IsPistol || RecoilController.LastDiag.HasMountedForegrip);
+        bool applyLiveOverride = allowLiveHands;
+
+        // Precompute bottom legend / summary footer rect so all floating 3D callout tags clamp strictly above it.
+        float barH = 38f * uiScale;
+        Rect footerRect;
+        if (isLiveMainCam)
+        {
+            float fw = Mathf.Min(viewRect.width * 0.54f, 880f * uiScale);
+            footerRect = new Rect((viewRect.width - fw) * 0.5f, viewRect.height - barH - 10f * uiScale, fw, barH);
+        }
+        else if (isRenderTexture)
+        {
+            footerRect = new Rect(8f * uiScale, viewRect.height - barH - 6f * uiScale, viewRect.width - 16f * uiScale, barH);
+        }
+        else
+        {
+            footerRect = new Rect(8f * uiScale, viewRect.height - barH - 46f * uiScale, viewRect.width - 16f * uiScale, barH);
+        }
+        float tagMaxY = footerRect.y - 4f;
 
         TwoArmEvaluation liveArm = (isLiveMainCam && s.ArmRig.Active)
             ? SupportArmBiomechanics.EvaluatePosture(
@@ -576,13 +605,13 @@ internal static class Weapon3DPhysicsOverlay
             DrawCross(pShoulder, 6f * uiScale, 2f * uiScale, ColPivot);
             DrawLine(pShoulder, pBoreAboveShoulder, 2.5f * uiScale, leverCol);
             Vector2 midLever = (pShoulder + pBoreAboveShoulder) * 0.5f + new Vector2(10f * uiScale, -9f * uiScale);
-            DrawTag(midLever, _leverLabel, leverCol, uiScale, viewRect.width, viewRect.height);
+            DrawTag(midLever, _leverLabel, leverCol, uiScale, viewRect.width, tagMaxY);
         }
 
-        // 3. Firing-Hand <-> Support-Hand Reach Line (tracks live LimbIK palms in FPS, and WeaponCustomizer in Preview!)
-        bool drawHands = hasLiveHand || d.HasHands;
-        Vector3 firingPosLocal = hasLiveHand ? liveHands.FiringHandLocal : d.FiringHandLocal;
-        Vector3 supportPosLocal = hasLiveHand ? liveHands.SupportHandLocal : d.SupportHandLocal;
+        // 3. Firing-Hand <-> Support-Hand Reach Line (rigid HandsHierarchy IK in FPS, WeaponCustomizer in Preview)
+        bool drawHands = d.HasHands || allowLiveHands;
+        Vector3 firingPosLocal = d.HasHands ? d.FiringHandLocal : liveHands.FiringHandLocal;
+        Vector3 supportPosLocal = allowLiveHands ? liveHands.SupportHandLocal : d.SupportHandLocal;
         if (drawHands && ProjectLine(firingPosLocal, supportPosLocal, out Vector2 pRightH, out Vector2 pLeftH))
         {
             bool isOverBoreHold = applyLiveOverride && liveHands.SupportDropBelowBoreM < -0.025;
@@ -593,7 +622,7 @@ internal static class Weapon3DPhysicsOverlay
             if (Project(firingPosLocal, out Vector2 pR)) DrawDot(pR, 4.5f * uiScale, handCol);
             if (Project(supportPosLocal, out Vector2 pL)) DrawDot(pL, 5.5f * uiScale, handCol);
             Vector2 midH = (pRightH + pLeftH) * 0.5f + new Vector2(-12f * uiScale, 20f * uiScale);
-            DrawTag(midH, _handLabel, handCol, uiScale, viewRect.width, viewRect.height);
+            DrawTag(midH, _handLabel, handCol, uiScale, viewRect.width, tagMaxY);
         }
 
         // 4. Reciprocating BCG Mass Stroke (animated preview loop, or live Stage-2 slam in Main Camera!)
@@ -616,7 +645,7 @@ internal static class Weapon3DPhysicsOverlay
             DrawLine(pBcgF, pCarrier, 3.2f * uiScale, ColBcg);
             DrawDot(pCarrier, 6.0f * uiScale, ColBcg);
             DrawDot(pBcgR, 4.0f * uiScale, ColBcg);
-            DrawTag(pBcgR + new Vector2(-10f * uiScale, -32f * uiScale), _bcgLabel, ColBcg, uiScale, viewRect.width, viewRect.height);
+            DrawTag(pBcgR + new Vector2(-10f * uiScale, -32f * uiScale), _bcgLabel, ColBcg, uiScale, viewRect.width, tagMaxY);
         }
 
         // 5. Color-Coded Part Mass Bubbles at Measured 3D Centroids
@@ -699,11 +728,11 @@ internal static class Weapon3DPhysicsOverlay
                 if (Project(asymEnd, out Vector2 pAsym))
                 {
                     DrawArrow(pFp, pAsym, 2.6f * uiScale, 7.5f * uiScale, ColAsym);
-                    DrawTag(pAsym + new Vector2(6f, -8f * uiScale), _asymLabel, ColAsym, uiScale, viewRect.width, viewRect.height);
+                    DrawTag(pAsym + new Vector2(6f, -8f * uiScale), _asymLabel, ColAsym, uiScale, viewRect.width, tagMaxY);
                 }
             }
 
-            DrawTag(pFp + new Vector2(10f * uiScale, -26f * uiScale), _muzzleLabel, ColBullet, uiScale, viewRect.width, viewRect.height);
+            DrawTag(pFp + new Vector2(10f * uiScale, -26f * uiScale), _muzzleLabel, ColBullet, uiScale, viewRect.width, tagMaxY);
         }
 
         // 7. Glowing Gold 3D Center of Mass (CoM) + Cantilever Gravity Arrow + Top-Heavy / Keel Indicator
@@ -730,28 +759,10 @@ internal static class Weapon3DPhysicsOverlay
             DrawRing(pCom, 9f * uiScale, 2.4f * uiScale, ColCom);
             DrawCross(pCom, 12f * uiScale, 1.8f * uiScale, ColCom);
             DrawDot(pCom, 4.5f * uiScale, ColCom);
-            DrawTag(pCom + new Vector2(14f * uiScale, -10f * uiScale), _comLabel, ColCom, uiScale, viewRect.width, viewRect.height);
+            DrawTag(pCom + new Vector2(14f * uiScale, -10f * uiScale), _comLabel, ColCom, uiScale, viewRect.width, tagMaxY);
         }
 
-        // 8. Bottom Legend + Live Handling / Stamina Ribbon
-        //    - Item Inspector (RenderTexture): snug bottom edge
-        //    - Fullscreen Modding / Edit Preset: lifted above Tarkov's bottom navigation bar
-        //    - Live Main Camera: centered cleanly between bottom-left health/posture HUD and bottom-right ammo counter
-        float barH = 38f * uiScale;
-        Rect footerRect;
-        if (isLiveMainCam)
-        {
-            float fw = Mathf.Min(viewRect.width * 0.54f, 880f * uiScale);
-            footerRect = new Rect((viewRect.width - fw) * 0.5f, viewRect.height - barH - 10f * uiScale, fw, barH);
-        }
-        else if (isRenderTexture)
-        {
-            footerRect = new Rect(8f * uiScale, viewRect.height - barH - 6f * uiScale, viewRect.width - 16f * uiScale, barH);
-        }
-        else
-        {
-            footerRect = new Rect(8f * uiScale, viewRect.height - barH - 46f * uiScale, viewRect.width - 16f * uiScale, barH);
-        }
+        // 8. Bottom Legend + Live Handling / Stamina Ribbon (precomputed above for DrawTag clamping)
         DrawRect(footerRect, BgTag);
         DrawBorder(footerRect, BorderSubtle);
 
@@ -868,13 +879,13 @@ internal static class Weapon3DPhysicsOverlay
         return x + dot + w + 2f * uiScale;
     }
 
-    private static void DrawTag(Vector2 pos, string text, Color col, float uiScale, float viewW, float viewH)
+    private static void DrawTag(Vector2 pos, string text, Color col, float uiScale, float viewW, float maxBottomY)
     {
         if (string.IsNullOrEmpty(text)) return;
         float w = Mathf.Min((text.Length * 6.1f + 10f) * uiScale, Mathf.Max(40f, viewW - 8f));
         float h = 15f * uiScale;
         float rx = Mathf.Clamp(pos.x, 4f, Mathf.Max(4f, viewW - w - 4f));
-        float ry = Mathf.Clamp(pos.y, 4f, Mathf.Max(4f, viewH - h - 4f));
+        float ry = Mathf.Clamp(pos.y, 4f, Mathf.Max(4f, maxBottomY - h));
         Rect r = new(rx, ry, w, h);
         DrawRect(r, BgTag);
         DrawBorder(r, new Color(col.r, col.g, col.b, 0.50f));

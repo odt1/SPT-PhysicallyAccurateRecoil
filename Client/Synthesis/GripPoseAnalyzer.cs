@@ -176,10 +176,51 @@ internal static class GripPoseAnalyzer
     }
 
     /// <summary>
+    /// Rigid local-space offset in EFT's <c>Base HumanLPalm</c> / <c>weapon_L_IK_marker</c> / <c>GripPose</c>
+    /// bone frame from the radiocarpal wrist joint to the center of the palm gripping the rail, foregrip, or
+    /// carry handle (calibrated against <c>Base HumanLDigit31</c> at <c>(-10.8, +1.2, +0.9) cm</c> across EFT
+    /// foregrip and weapon bundles).
+    /// </summary>
+    public static readonly Vector3 LeftPalmCenterLocalOffset = new(-0.095f, 0.010f, 0.008f);
+
+    /// <summary>
+    /// Shifts an EFT left-hand wrist IK transform (<c>GripPose</c> or <c>weapon_L_IK_marker</c>) to the actual
+    /// palm-center grip contact point in the same rigid coordinate frame.
+    /// </summary>
+    public static Vector3 WristToLeftPalmCenter(Vector3 wristPos, Quaternion wristRot)
+    {
+        return wristPos + wristRot * LeftPalmCenterLocalOffset;
+    }
+
+    /// <summary>
+    /// Finds EFT's centerline trigger bone (<c>weapon_trigger</c> or <c>mod_trigger</c>) under <paramref name="weaponTf"/>
+    /// for integral-grip weapons (M700, M249, MP5, MP-153, RFB, ASh-12, TRG M10, Obrez) that have no separate
+    /// <c>mod_pistol_grip</c> socket. Sits consistently ~1.9 cm ahead of the pistol-grip screw plane on the bore centerline.
+    /// </summary>
+    public static bool TryFindWeaponTriggerBone(
+        Transform weaponTf,
+        Vector3 fireportRigidPos,
+        Vector3 rightLocal,
+        Vector3 fwdLocal,
+        out Transform? triggerBone,
+        out Vector3 rigidPos)
+    {
+        return TryFindValidatedWeaponHandMarker(
+            weaponTf, fireportRigidPos, rightLocal, fwdLocal,
+            primaryName: "weapon_trigger",
+            secondaryName: "mod_trigger",
+            maxLateralAbsM: 0.08f,
+            minBehindMuzzleM: 0.05f,
+            applyLeftPalmOffset: false,
+            out triggerBone,
+            out rigidPos);
+    }
+
+    /// <summary>
     /// Finds EFT's default bare-weapon left-hand IK marker (<c>weapon_L_hand_marker</c> / <c>weapon_L_IK_marker</c>)
-    /// under <paramref name="weaponTf"/>, validating that the marker lies near the bore centerline
-    /// (<c>|X| &lt;= 10 cm</c> and behind the muzzle) so off-side dummy markers (e.g. PKM's <c>-16.9 cm</c> side
-    /// marker or TRG M10's <c>-69.2 cm</c> T-pose dummy) are cleanly rejected.
+    /// under <paramref name="weaponTf"/>, converts it from wrist joint to palm center, and validates that the palm
+    /// lies near the bore centerline (<c>|X| &lt;= 10 cm</c> and behind the muzzle) so off-side rest-pose dummy markers
+    /// (e.g. PKM's side marker or TRG M10's T-pose dummy) are cleanly rejected.
     /// </summary>
     public static bool TryFindWeaponLeftHandMarker(
         Transform weaponTf,
@@ -195,14 +236,15 @@ internal static class GripPoseAnalyzer
             secondaryName: "weapon_L_IK_marker",
             maxLateralAbsM: 0.10f,
             minBehindMuzzleM: 0.02f,
+            applyLeftPalmOffset: true,
             out marker,
             out rigidPos);
     }
 
     /// <summary>
-    /// Finds EFT's default right-hand firing-grip marker (<c>weapon_R_IK_marker</c> / <c>weapon_R_hand_marker</c>)
-    /// under <paramref name="weaponTf"/> for integral-grip weapons (ASh-12, M249, TRG M10, Glock 18C),
-    /// rejecting T-pose dummy markers far off the bore centerline (<c>|X| &gt; 12 cm</c>, e.g. TRG M10's +74 cm dummy).
+    /// Finds EFT's default right-hand wrist IK marker (<c>weapon_R_IK_marker</c> / <c>weapon_R_hand_marker</c>)
+    /// under <paramref name="weaponTf"/> as a last-resort fallback for custom weapons lacking both
+    /// <c>mod_pistol_grip</c> and <c>weapon_trigger</c>, rejecting off-side T-pose dummies (<c>|X| &gt; 12 cm</c>).
     /// </summary>
     public static bool TryFindWeaponRightHandMarker(
         Transform weaponTf,
@@ -218,6 +260,7 @@ internal static class GripPoseAnalyzer
             secondaryName: "weapon_R_hand_marker",
             maxLateralAbsM: 0.12f,
             minBehindMuzzleM: 0.05f,
+            applyLeftPalmOffset: false,
             out marker,
             out rigidPos);
     }
@@ -231,6 +274,7 @@ internal static class GripPoseAnalyzer
         string secondaryName,
         float maxLateralAbsM,
         float minBehindMuzzleM,
+        bool applyLeftPalmOffset,
         out Transform? marker,
         out Vector3 rigidPos)
     {
@@ -260,9 +304,10 @@ internal static class GripPoseAnalyzer
                 if (!isPrimary && !isSecondary)
                     continue;
 
-                if (!EftWeaponSynthesizer.TryGetRigidTransformRelativeTo(t, weaponTf, out Vector3 pos, out _))
+                if (!EftWeaponSynthesizer.TryGetRigidTransformRelativeTo(t, weaponTf, out Vector3 rawPos, out Quaternion rawRot))
                     continue;
 
+                Vector3 pos = applyLeftPalmOffset ? WristToLeftPalmCenter(rawPos, rawRot) : rawPos;
                 float absLat = Mathf.Abs(Vector3.Dot(pos - fireportRigidPos, rightLocal));
                 float behindMuzzle = Vector3.Dot(fireportRigidPos - pos, fwdLocal);
                 if (absLat > maxLateralAbsM || behindMuzzle < minBehindMuzzleM || behindMuzzle > 1.35f)
