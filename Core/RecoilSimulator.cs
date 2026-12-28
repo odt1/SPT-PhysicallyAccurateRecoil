@@ -776,6 +776,22 @@ public sealed class RecoilSimulator
             rollStab *= SafeMath.Clamp(rollMult, 0.65, 2.50);
         }
 
+        // Receiver cant angle (e.g. -45 deg right-rail canted red dot): EFT applies _scopeRotation AFTER
+        // HandRotationRecoil, so rotating bore-plane pitch/yaw torques by ReceiverCantRad keeps both viewmodel
+        // flip and camera climb aligned along the canted receiver's actual bore-to-stock plane.
+        double cantRad = StrictSandboxParity
+            ? 0.0
+            : SafeMath.FiniteClamp(Operator.ReceiverCantRad, -1.05, 1.05, 0.0);
+        bool hasCant = Math.Abs(cantRad) > 0.03;
+        double cantCos = hasCant ? Math.Cos(cantRad) : 1.0;
+        double cantSin = hasCant ? Math.Sin(cantRad) : 0.0;
+
+        // Asymmetric side-load roll impulse: off-center mass (e.g. M249 left ammo box, folded side stock,
+        // or stacked side-rail lights) resists upward muzzle acceleration off-center, twisting the receiver.
+        double asymRollImpulse = (!StrictSandboxParity && Math.Abs(s.ComXMeters) > 0.0005)
+            ? (pTot * s.ComXMeters * 0.22)
+            : 0.0;
+
         // Stage 1: Bullet + Propellant Gas (strict angular momentum conservation in live mode!)
         // When an internal carrier/piston accelerates rearward to pBcg at height BcgPitchLeverM,
         // Newton's 3rd Law applies an equal forward reaction -pBcg at BcgPitchLeverM, so
@@ -783,7 +799,7 @@ public sealed class RecoilSimulator
         double rawTau1 = StrictSandboxParity
             ? (pS1 * s.BoreOffsetM)
             : (pTot * s.BoreOffsetM - pBcgUsed * s.BcgPitchLeverM);
-        double tauPitch1 = (rawTau1 - s.CompTorqueNms * shotVar * strength) * vertScale;
+        double gunPitch1 = (rawTau1 - s.CompTorqueNms * shotVar * strength) * vertScale;
         // Conserve lateral shoulder-pocket angular momentum cleanly in live mode (total = 0.55 * pTot * ShoulderLateralM)
         // AND keep Stage 1 grip scatter proportional to total cartridge impulse (not pTot - pBcg) so softening bolt-carrier
         // slam (Adjustable Gas Block, Hydraulic Buffer, Balanced Action, Bolt Action) NEVER shifts phantom drift or scatter into Stage 1!
@@ -794,8 +810,11 @@ public sealed class RecoilSimulator
             ? (shoulderSign * pS1 * s.ShoulderLateralM * 0.65 * driftScale)
             : (shoulderSign * pTot * s.ShoulderLateralM * 0.34 * driftScale + pTot * s.AsymYawLeverM);
         double yawJitter = NextGaussian() * jitRef1 * jitCoef1 * effYawDisc * jitterScale;
-        double tauYaw1 = (yawBias + yawJitter) * yawScale;
-        double tauRoll1 = (s.RiflingRollImpulseNms * shotVar * strength + NextGaussian() * jitRef1 * 0.0022 * unanchoredYawMult * jitterScale) * rollStab;
+        double gunYaw1 = (yawBias + yawJitter) * yawScale;
+        double tauPitch1 = hasCant ? (gunPitch1 * cantCos - gunYaw1 * cantSin) : gunPitch1;
+        double tauYaw1 = hasCant ? (gunPitch1 * cantSin + gunYaw1 * cantCos) : gunYaw1;
+        double tauRoll1 = (s.RiflingRollImpulseNms * shotVar * strength + asymRollImpulse
+            + NextGaussian() * jitRef1 * 0.0022 * unanchoredYawMult * jitterScale) * rollStab;
 
         EnqueuePulse(new TimedPulse
         {
@@ -813,11 +832,13 @@ public sealed class RecoilSimulator
         {
             double bcgLever = s.BcgPitchLeverM;
             double chatter = s.BcgChatterMult * bcgChatterScale;
-            double tauPitch2 = pS2 * bcgLever * vertScale;
+            double gunPitch2 = pS2 * bcgLever * vertScale;
             double yawBias2 = StrictSandboxParity
                 ? (shoulderSign * pS2 * s.ShoulderLateralM * 0.40 * driftScale)
                 : (shoulderSign * pTot * s.ShoulderLateralM * 0.13 * driftScale);
-            double tauYaw2 = (yawBias2 + NextGaussian() * pS2 * jitCoef2 * effYawDisc * jitterScale * chatter) * yawScale;
+            double gunYaw2 = (yawBias2 + NextGaussian() * pS2 * jitCoef2 * effYawDisc * jitterScale * chatter) * yawScale;
+            double tauPitch2 = hasCant ? (gunPitch2 * cantCos - gunYaw2 * cantSin) : gunPitch2;
+            double tauYaw2 = hasCant ? (gunPitch2 * cantSin + gunYaw2 * cantCos) : gunYaw2;
             double tauRoll2 = NextGaussian() * pS2 * 0.0032 * unanchoredYawMult * rollStab * chatter;
 
             EnqueuePulse(new TimedPulse
@@ -833,8 +854,10 @@ public sealed class RecoilSimulator
 
             if (Math.Abs(pS3) > 1e-6)
             {
-                double tauPitch3 = pS3 * bcgLever * vertScale;
-                double tauYaw3 = NextGaussian() * Math.Abs(pS3) * 0.005 * effYawDisc * jitterScale * chatter * yawScale;
+                double gunPitch3 = pS3 * bcgLever * vertScale;
+                double gunYaw3 = NextGaussian() * Math.Abs(pS3) * 0.005 * effYawDisc * jitterScale * chatter * yawScale;
+                double tauPitch3 = hasCant ? (gunPitch3 * cantCos - gunYaw3 * cantSin) : gunPitch3;
+                double tauYaw3 = hasCant ? (gunPitch3 * cantSin + gunYaw3 * cantCos) : gunYaw3;
                 EnqueuePulse(new TimedPulse
                 {
                     TStart = SimTime + s.BcgReturnTimeS,

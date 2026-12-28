@@ -7,6 +7,8 @@
     Produces a self-contained release archive containing:
       - BepInEx/plugins/ODT-PhysicallyAccurateRecoil/ODT-PhysicallyAccurateRecoil.dll
       - BepInEx/plugins/ODT-PhysicallyAccurateRecoil/ODT-PhysicallyAccurateRecoil.Core.dll
+      - BepInEx/plugins/ODT-PhysicallyAccurateRecoil/overrides/00-base.jsonc
+      - BepInEx/plugins/ODT-PhysicallyAccurateRecoil/overrides/README.txt
       - BepInEx/plugins/ODT-PhysicallyAccurateRecoil/README.md
       - BepInEx/plugins/ODT-PhysicallyAccurateRecoil/LICENSE
 

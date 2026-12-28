@@ -14,7 +14,7 @@ namespace PhysicallyAccurateRecoil.Client.Synthesis;
 /// transforms) to build safe, slot-aware Core physics inputs. Every branch falls back cleanly
 /// on missing/modded items (safety > correctness).
 /// </summary>
-internal static class EftWeaponSynthesizer
+internal static partial class EftWeaponSynthesizer
 {
     public sealed class PreviewRigContext
     {
@@ -33,105 +33,6 @@ internal static class EftWeaponSynthesizer
         }
 
         public bool IsValid => WeaponRoot != null && Fireport != null && Ccv != null;
-    }
-
-    public enum RigPartCategory
-    {
-        CoreStock,
-        BarrelMuzzle,
-        AboveBore,
-        BelowBoreKeel,
-        SideRail,
-        MagazineAmmo,
-    }
-
-    public readonly struct RigPartMassNode
-    {
-        public readonly Vector3 LocalPos;
-        public readonly float WeightKg;
-        public readonly string Label;
-        public readonly RigPartCategory Category;
-
-        public RigPartMassNode(Vector3 localPos, float weightKg, string label, RigPartCategory category)
-        {
-            LocalPos = localPos;
-            WeightKg = weightKg;
-            Label = label;
-            Category = category;
-        }
-    }
-
-    /// <summary>
-    /// Cached 3D weapon-local anchor points, force vectors, reciprocating BCG stroke, and color-coded
-    /// part mass centroids for the toggleable in-game 3D X-Ray Physics Overlay (rebuilt only on
-    /// weapon/part/WeaponCustomizer change; projected at 60+ FPS with zero allocations).
-    /// </summary>
-    public sealed class RigOverlay3DData
-    {
-        public readonly Transform WeaponRoot;
-        public readonly Vector3 FireportLocal;
-        public readonly Vector3 FwdLocal;
-        public readonly Vector3 UpLocal;
-        public readonly Vector3 RightLocal;
-        public readonly Vector3 PivotBoreLocal;
-        public readonly Vector3 ShoulderPivotLocal;
-        public readonly Vector3 ComLocal;
-        public readonly bool HasHands;
-        public readonly Vector3 FiringHandLocal;
-        public readonly Vector3 SupportHandLocal;
-        public readonly string SupportHandTag;
-        public readonly bool HasBcg;
-        public readonly Vector3 BcgFrontLocal;
-        public readonly Vector3 BcgRearLocal;
-        public readonly bool IsRedirectedBolt;
-        public readonly RigPartMassNode[] Parts;
-        public readonly WeaponArchetype Archetype;
-        public readonly WeaponModInput Mods;
-        public readonly WeaponPhysicsSnapshot Snapshot;
-
-        public RigOverlay3DData(
-            Transform weaponRoot,
-            Vector3 fireportLocal,
-            Vector3 fwdLocal,
-            Vector3 upLocal,
-            Vector3 rightLocal,
-            Vector3 pivotBoreLocal,
-            Vector3 shoulderPivotLocal,
-            Vector3 comLocal,
-            bool hasHands,
-            Vector3 firingHandLocal,
-            Vector3 supportHandLocal,
-            string supportHandTag,
-            bool hasBcg,
-            Vector3 bcgFrontLocal,
-            Vector3 bcgRearLocal,
-            bool isRedirectedBolt,
-            RigPartMassNode[] parts,
-            WeaponArchetype archetype,
-            WeaponModInput mods,
-            WeaponPhysicsSnapshot snapshot)
-        {
-            WeaponRoot = weaponRoot;
-            FireportLocal = fireportLocal;
-            FwdLocal = fwdLocal;
-            UpLocal = upLocal;
-            RightLocal = rightLocal;
-            PivotBoreLocal = pivotBoreLocal;
-            ShoulderPivotLocal = shoulderPivotLocal;
-            ComLocal = comLocal;
-            HasHands = hasHands;
-            FiringHandLocal = firingHandLocal;
-            SupportHandLocal = supportHandLocal;
-            SupportHandTag = supportHandTag;
-            HasBcg = hasBcg;
-            BcgFrontLocal = bcgFrontLocal;
-            BcgRearLocal = bcgRearLocal;
-            IsRedirectedBolt = isRedirectedBolt;
-            Parts = parts;
-            Archetype = archetype;
-            Mods = mods;
-            Snapshot = snapshot;
-        }
     }
 
     public readonly struct SynthesisDiagnostics
@@ -974,93 +875,56 @@ internal static class EftWeaponSynthesizer
                 // Verify this is the live weapon prefab (not the empty-hands 34.9cm dummy Fireport!)
                 // by confirming at least one real mod bone from this weapon's CCV is a child of weaponTf.
                 bool hasLiveModBone = usingPreviewRig;
-                Vector3 pistolGripRigidPos = Vector3.zero;
-                bool hasPistolGripBone = false;
-                bool pistolGripFromTrigger = false;
-                bool pistolGripFromRightPose = false;
-                bool pistolGripFromRightMarker = false;
 
-                if (ccv != null)
+                // In rigid weaponTf space: -Fireport.up = forward toward muzzle, +Fireport.forward = weapon up
+                Vector3 fwdLocal = fireportRigidRot * Vector3.down;
+                if (fwdLocal.sqrMagnitude < 1e-4f) fwdLocal = new Vector3(0f, -1f, 0f);
+                else fwdLocal.Normalize();
+
+                Vector3 upLocal = fireportRigidRot * Vector3.forward;
+                if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
+                else upLocal.Normalize();
+
+                Vector3 rightLocal = Vector3.Cross(upLocal, fwdLocal);
+                if (rightLocal.sqrMagnitude < 1e-4f) rightLocal = fireportRigidRot * Vector3.right;
+                else rightLocal.Normalize();
+
+                bool hasPistolGripBone = TryResolveFiringHandAnchor(
+                    ccv, pistolGripMod, weapon, isCompareClone,
+                    weaponTf, fireportRigidPos, rightLocal, fwdLocal,
+                    allowFallbackMarkers: false,
+                    out Vector3 pistolGripRigidPos, out FiringHandAnchorSource firingSrc);
+                if (hasPistolGripBone)
                 {
-                    if (pistolGripMod != null && TryFindModBone(ccv, pistolGripMod, weapon, isCompareClone, out Transform? pgBone, out _)
-                        && pgBone != null && TryGetRigidTransformRelativeTo(pgBone, weaponTf, out pistolGripRigidPos, out _))
+                    hasLiveModBone = true;
+                }
+                else if (!hasLiveModBone && ccv != null)
+                {
+                    for (int i = 0; i < allMods.Count; i++)
                     {
-                        hasPistolGripBone = true;
-                        hasLiveModBone = true;
-                    }
-                    else
-                    {
-                        // Priority 2: Empty mod_pistol_grip socket bone on the live weapon (e.g. M4A1/AK with Hera CQR stock!).
-                        if (TryFindEmptySlotBone(ccv, "mod_pistol_grip", out Transform? emptyPgBone)
-                            && emptyPgBone != null && TryGetRigidTransformRelativeTo(emptyPgBone, weaponTf, out pistolGripRigidPos, out _))
+                        if (TryFindModBone(ccv, allMods[i], weapon, isCompareClone, out Transform? anyBone, out _)
+                            && anyBone != null && anyBone.IsChildOf(weaponTf))
                         {
-                            hasPistolGripBone = true;
                             hasLiveModBone = true;
-                        }
-
-                        if (!hasLiveModBone)
-                        {
-                            for (int i = 0; i < allMods.Count; i++)
-                            {
-                                if (TryFindModBone(ccv, allMods[i], weapon, isCompareClone, out Transform? anyBone, out _)
-                                    && anyBone != null && anyBone.IsChildOf(weaponTf))
-                                {
-                                    hasLiveModBone = true;
-                                    break;
-                                }
-                            }
+                            break;
                         }
                     }
                 }
 
                 if (hasLiveModBone)
                 {
-                    // In rigid weaponTf space: -Fireport.up = forward toward muzzle, +Fireport.forward = weapon up
-                    Vector3 fwdLocal = fireportRigidRot * Vector3.down;
-                    if (fwdLocal.sqrMagnitude < 1e-4f) fwdLocal = new Vector3(0f, -1f, 0f);
-                    else fwdLocal.Normalize();
-
-                    Vector3 upLocal = fireportRigidRot * Vector3.forward;
-                    if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
-                    else upLocal.Normalize();
-
-                    Vector3 rightLocal = Vector3.Cross(upLocal, fwdLocal);
-                    if (rightLocal.sqrMagnitude < 1e-4f) rightLocal = fireportRigidRot * Vector3.right;
-                    else rightLocal.Normalize();
-
-                    // Priority 3: Centerline weapon_trigger / mod_trigger shifted -2 cm back to pistol-grip plane.
-                    // Fixes integral-grip weapons (M700, M249, MP5, MP-153, RFB, ASh-12, TRG M10, Obrez) whose
-                    // weapon_R_IK_marker sits 15 cm behind the trigger at the right wrist!
-                    if (!hasPistolGripBone
-                        && GripPoseAnalyzer.TryFindWeaponTriggerBone(
+                    if (!hasPistolGripBone)
+                    {
+                        hasPistolGripBone = TryResolveFiringHandAnchor(
+                            ccv: null, pistolGripMod: null, weapon, isCompareClone,
                             weaponTf, fireportRigidPos, rightLocal, fwdLocal,
-                            out _, out Vector3 triggerPos))
-                    {
-                        pistolGripRigidPos = triggerPos - fwdLocal * 0.020f;
-                        hasPistolGripBone = true;
-                        pistolGripFromTrigger = true;
+                            allowFallbackMarkers: true,
+                            out pistolGripRigidPos, out firingSrc);
                     }
 
-                    // Priority 4: Deepest Right-hand GripPose under weaponTf (custom weapons lacking weapon_trigger).
-                    if (!hasPistolGripBone
-                        && GripPoseAnalyzer.TryFindDeepestHandPose(weaponTf, GripPose.EHand.Right, excludeSubtree: null, out Transform? rPoseTf)
-                        && rPoseTf != null && TryGetRigidTransformRelativeTo(rPoseTf, weaponTf, out pistolGripRigidPos, out _))
-                    {
-                        hasPistolGripBone = true;
-                        pistolGripFromRightPose = true;
-                    }
-
-                    // Priority 5: Last-resort centerline weapon_R_IK_marker / weapon_R_hand_marker shifted +13.5 cm
-                    // forward from right wrist to pistol-grip plane for custom mod weapons without weapon_trigger.
-                    if (!hasPistolGripBone
-                        && GripPoseAnalyzer.TryFindWeaponRightHandMarker(
-                            weaponTf, fireportRigidPos, rightLocal, fwdLocal,
-                            out _, out Vector3 rMarkerPos))
-                    {
-                        pistolGripRigidPos = rMarkerPos + fwdLocal * 0.135f;
-                        hasPistolGripBone = true;
-                        pistolGripFromRightMarker = true;
-                    }
+                    bool pistolGripFromTrigger = firingSrc == FiringHandAnchorSource.TriggerBone;
+                    bool pistolGripFromRightPose = firingSrc == FiringHandAnchorSource.RightGripPose;
+                    bool pistolGripFromRightMarker = firingSrc == FiringHandAnchorSource.RightIkMarker;
 
                     if (hasPistolGripBone)
                     {
@@ -1547,312 +1411,6 @@ internal static class EftWeaponSynthesizer
             foregripHandguardGasDetail: gripHgGbDetail,
             rigidGeoDetail: rigidGeoDetail);
         return (arch, ammo, mods, diag);
-    }
-
-    /// <summary>
-    /// Builds a weapon-local 3D visualization snapshot for the toggleable in-game 3D Physics X-Ray Overlay
-    /// in Weapon Modding, Edit Preset, and Item Inspector. Only called when the overlay is enabled.
-    /// </summary>
-    public static RigOverlay3DData? CapturePreviewRigOverlay3D(
-        Weapon weapon,
-        PreviewRigContext previewRig,
-        WeaponArchetype arch,
-        WeaponModInput mods,
-        WeaponPhysicsSnapshot snapshot)
-    {
-        if (weapon == null || previewRig == null || !previewRig.IsValid)
-            return null;
-
-        return CaptureRigOverlay3D(weapon, previewRig.WeaponRoot, previewRig.Fireport, previewRig.Ccv, arch, mods, snapshot);
-    }
-
-    /// <summary>
-    /// Builds a weapon-local 3D visualization snapshot for the player's live held weapon in first-person
-    /// (Hideout shooting range or raid main camera).
-    /// </summary>
-    public static RigOverlay3DData? CaptureLiveWeaponOverlay3D(
-        Weapon? weapon,
-        Player.FirearmController? firearmController,
-        ProceduralWeaponAnimation? pwa,
-        WeaponArchetype arch,
-        WeaponModInput mods,
-        WeaponPhysicsSnapshot snapshot)
-    {
-        if (weapon == null || pwa == null || firearmController == null)
-            return null;
-
-        PlayerSpring? hc = pwa.HandsContainer;
-        Transform? weaponTf = hc != null ? hc.Weapon : null;
-        Transform? fireport = null;
-        if (firearmController.CurrentFireport != null && firearmController.CurrentFireport.Original != null)
-            fireport = firearmController.CurrentFireport.Original;
-        else if (hc != null && hc.Fireport != null)
-            fireport = hc.Fireport;
-
-        ContainerCollectionView? ccv = firearmController.CCV;
-        if (weaponTf == null || fireport == null || ccv == null)
-            return null;
-
-        // Suppress transient pre-mount frames where CurrentFireport is not yet parented under HandsContainer.Weapon
-        // (eliminates 1-3 frame init flashing when equipping or swapping weapons).
-        if (!TryGetRigidTransformRelativeTo(fireport, weaponTf, out _, out _))
-            return null;
-
-        return CaptureRigOverlay3D(weapon, weaponTf, fireport, ccv, arch, mods, snapshot);
-    }
-
-    private static RigOverlay3DData? CaptureRigOverlay3D(
-        Weapon weapon,
-        Transform weaponTf,
-        Transform fireport,
-        ContainerCollectionView ccv,
-        WeaponArchetype arch,
-        WeaponModInput mods,
-        WeaponPhysicsSnapshot snapshot)
-    {
-        if (weapon == null || weaponTf == null || fireport == null || ccv == null)
-            return null;
-
-        try
-        {
-            // Compute exact rigid local frame inside weaponTf (1.0 local unit == 1.0 real meter; TransformPoint
-            // automatically applies WeaponPreview Rotator scale or EFT RibcageScaleCurrent identically to meshes).
-            if (!TryGetRigidTransformRelativeTo(fireport, weaponTf, out Vector3 fpLocal, out Quaternion fpRot))
-            {
-                fpLocal = weaponTf.InverseTransformPoint(fireport.position);
-                fpRot = Quaternion.Inverse(weaponTf.rotation) * fireport.rotation;
-            }
-
-            Vector3 fwdLocal = fpRot * Vector3.down;
-            if (fwdLocal.sqrMagnitude < 1e-4f) fwdLocal = new Vector3(0f, -1f, 0f);
-            else fwdLocal.Normalize();
-
-            Vector3 upLocal = fpRot * Vector3.forward;
-            if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
-            else upLocal.Normalize();
-
-            Vector3 rightLocal = Vector3.Cross(upLocal, fwdLocal);
-            if (rightLocal.sqrMagnitude < 1e-4f) rightLocal = fpRot * Vector3.right;
-            else rightLocal.Normalize();
-
-            // Inside weaponTf's own local space, 1.0 local unit IS 1.0 physical meter (WeaponPreview applies
-            // its camera-fit preview scale on the parent Rotator, so TransformPoint scales gun and overlay 1:1).
-            Vector3 pivotBoreLocal = fpLocal - fwdLocal * (float)snapshot.MuzzleDistM;
-            Vector3 shoulderPivotLocal = pivotBoreLocal - upLocal * (float)snapshot.BoreOffsetM;
-            Vector3 comLocal = pivotBoreLocal
-                + rightLocal * (float)snapshot.ComXMeters
-                + upLocal * (float)snapshot.ComYMeters
-                + fwdLocal * (float)snapshot.ComZMeters;
-
-            // Gather mods for color-coded 3D mass nodes + live hand span anchors
-            List<Mod> allMods = new(24);
-            try
-            {
-                foreach (Mod m in weapon.Mods)
-                {
-                    if (m != null && !PartClassificationRules.IsIgnoredByOverride(m.TemplateId.ToString()))
-                        allMods.Add(m);
-                }
-            }
-            catch { }
-
-            bool isFolded = false;
-            try
-            {
-                FoldableComponent? fold = weapon.GetItemComponent<FoldableComponent>();
-                isFolded = fold != null && fold.Folded;
-            }
-            catch { }
-
-            PistolGrip? pgMod = null;
-            Foregrip? fgMod = null;
-            for (int i = 0; i < allMods.Count; i++)
-            {
-                if (pgMod == null && allMods[i] is PistolGrip pg) pgMod = pg;
-                else if (fgMod == null && allMods[i] is Foregrip fg) fgMod = fg;
-            }
-
-            bool GetRigidPos(Transform tf, out Vector3 loc)
-            {
-                if (TryGetRigidTransformRelativeTo(tf, weaponTf, out loc, out _))
-                    return true;
-                loc = weaponTf.InverseTransformPoint(tf.position);
-                return true;
-            }
-
-            bool hasFiringHand = false;
-            Vector3 firingHandLocal = Vector3.zero;
-            if (pgMod != null && TryFindModBone(ccv, pgMod, weapon, false, out Transform? pgBone, out _) && pgBone != null)
-            {
-                hasFiringHand = GetRigidPos(pgBone, out firingHandLocal);
-            }
-            else if (TryFindEmptySlotBone(ccv, "mod_pistol_grip", out Transform? emptyPg) && emptyPg != null)
-            {
-                hasFiringHand = GetRigidPos(emptyPg, out firingHandLocal);
-            }
-            else if (GripPoseAnalyzer.TryFindWeaponTriggerBone(weaponTf, fpLocal, rightLocal, fwdLocal, out _, out Vector3 trigPos))
-            {
-                firingHandLocal = trigPos - fwdLocal * 0.020f;
-                hasFiringHand = true;
-            }
-            else if (GripPoseAnalyzer.TryFindDeepestHandPose(weaponTf, GripPose.EHand.Right, null, out Transform? rPose) && rPose != null)
-            {
-                hasFiringHand = GetRigidPos(rPose, out firingHandLocal);
-            }
-            else if (GripPoseAnalyzer.TryFindWeaponRightHandMarker(weaponTf, fpLocal, rightLocal, fwdLocal, out _, out Vector3 rMarkerPos))
-            {
-                firingHandLocal = rMarkerPos + fwdLocal * 0.135f;
-                hasFiringHand = true;
-            }
-
-            bool hasSupportHand = false;
-            Vector3 supportHandLocal = Vector3.zero;
-            string supportTag = "bare";
-            if (fgMod != null && TryFindModBone(ccv, fgMod, weapon, false, out Transform? fgBone, out _) && fgBone != null)
-            {
-                hasSupportHand = GetRigidPos(fgBone, out supportHandLocal);
-                supportTag = snapshot.ActiveForegripStyle.ToString();
-            }
-            else if (!arch.IsPistol)
-            {
-                if (GripPoseAnalyzer.TryFindDeepestHandPose(weaponTf, GripPose.EHand.Left, null, out Transform? lPose)
-                    && lPose != null
-                    && TryGetRigidTransformRelativeTo(lPose, weaponTf, out Vector3 lWristPos, out Quaternion lWristRot))
-                {
-                    supportHandLocal = GripPoseAnalyzer.WristToLeftPalmCenter(lWristPos, lWristRot);
-                    hasSupportHand = true;
-                    supportTag = "bare-3D";
-                }
-                else if (GripPoseAnalyzer.TryFindWeaponLeftHandMarker(weaponTf, fpLocal, rightLocal, fwdLocal, out _, out Vector3 lMarkerPos))
-                {
-                    supportHandLocal = lMarkerPos;
-                    hasSupportHand = true;
-                    supportTag = "bare-IK";
-                }
-                else if (hasFiringHand)
-                {
-                    // Static preview fallback when weapon_L_*_marker is off-center (e.g. bare PKM rest pose):
-                    // anchor along the bore centerline at EffectiveHandguardReachM rather than floating off-weapon.
-                    float estReach = (float)SafeMath.Clamp(snapshot.EffectiveHandguardReachM, 0.14, Math.Max(0.20, snapshot.MuzzleDistM - 0.12));
-                    supportHandLocal = firingHandLocal + fwdLocal * estReach;
-                    hasSupportHand = true;
-                    supportTag = "est-hold";
-                }
-            }
-
-            // Reciprocating BCG travel vector inside receiver (in weaponTf local meters)
-            bool hasBcg = arch.Action != ActionType.BoltAction && snapshot.BcgImpulseNs > 0.02;
-            bool isRedirected = arch.Action == ActionType.RedirectedBolt;
-            float recZ = hasFiringHand
-                ? Mathf.Clamp(Vector3.Dot(firingHandLocal - pivotBoreLocal, fwdLocal) + (arch.IsBullpup ? -0.02f : 0.06f), 0.08f, (float)snapshot.MuzzleDistM * 0.78f)
-                : (float)SafeMath.Clamp(snapshot.ComZMeters * 0.75, 0.12, snapshot.MuzzleDistM * 0.70);
-            float travelM = (float)SafeMath.FiniteClamp(arch.BcgTravelM, 0.04, 0.16, 0.095);
-            float bcgH = (float)SafeMath.FiniteClamp(arch.BcgHeightOffsetM, -0.03, 0.04, 0.005);
-            Vector3 bcgFrontLocal = pivotBoreLocal + fwdLocal * (recZ + travelM * 0.45f) + upLocal * bcgH;
-            Vector3 bcgRearLocal = isRedirected
-                ? (bcgFrontLocal - fwdLocal * (travelM * 0.35f) - upLocal * (travelM * 0.90f))
-                : (bcgFrontLocal - fwdLocal * travelM);
-
-            // Collect color-coded 3D part mass nodes at each mod's real LOD0 mesh center
-            List<RigPartMassNode> nodes = new(24);
-            double barrelLenM = SafeMath.Clamp(mods.BarrelLengthIn * 0.0254, 0.06, 0.95);
-            for (int i = 0; i < allMods.Count; i++)
-            {
-                Mod m = allMods[i];
-                if (m?.Template == null) continue;
-                float wt = (float)SafeMath.FiniteClamp(m.Template.Weight, 0.0, 12.0, 0.0);
-                // Include magazines even when empty (ammo adds weight); skip sub-50g tiny sights/covers from cluttering visual rings
-                if (m is not Magazine && wt < 0.05f) continue;
-
-                if (!TryFindModBone(ccv, m, weapon, false, out Transform? bone, out _) || bone == null)
-                    continue;
-
-                bool usedMesh = TryGetModOwnMeshCenterRigid(bone, weaponTf, out Vector3 loc);
-                if (!usedMesh)
-                    loc = weaponTf.InverseTransformPoint(bone.position);
-
-                float relX = Vector3.Dot(loc - fpLocal, rightLocal);
-                float relY = Vector3.Dot(loc - fpLocal, upLocal);
-                RigPartCategory cat;
-
-                if (m is Barrel)
-                {
-                    if (!usedMesh) loc += fwdLocal * (float)(0.45 * barrelLenM);
-                    cat = RigPartCategory.BarrelMuzzle;
-                }
-                else if (m is Silencer || m is MuzzleMod)
-                {
-                    if (!usedMesh && m is Silencer) loc += fwdLocal * 0.07f;
-                    cat = RigPartCategory.BarrelMuzzle;
-                }
-                else if (m is Magazine)
-                {
-                    if (!usedMesh) loc -= upLocal * 0.055f;
-                    wt += (float)SafeMath.Clamp(mods.AmmoMassKg, 0.0, 5.0);
-                    cat = RigPartCategory.MagazineAmmo;
-                }
-                else if (m is Stock)
-                {
-                    if (!usedMesh && !isFolded) loc -= fwdLocal * 0.11f;
-                    cat = RigPartCategory.CoreStock;
-                }
-                else if (m is Handguard)
-                {
-                    if (!usedMesh) loc += fwdLocal * 0.09f;
-                    cat = RigPartCategory.CoreStock;
-                }
-                else if (m is SightMod)
-                {
-                    if (!usedMesh) loc += upLocal * 0.020f;
-                    cat = RigPartCategory.AboveBore;
-                }
-                else if (m is Bipod)
-                {
-                    if (!usedMesh) loc -= upLocal * 0.025f;
-                    cat = RigPartCategory.BelowBoreKeel;
-                }
-                else if (m is TacticalCombo || m is Flashlight || (m is Mount && IsMountedOnFrontRail(m, weapon)))
-                {
-                    cat = Math.Abs(relX) > 0.025f ? RigPartCategory.SideRail : (relY > 0.025f ? RigPartCategory.AboveBore : RigPartCategory.BelowBoreKeel);
-                }
-                else
-                {
-                    cat = relY > 0.028f
-                        ? RigPartCategory.AboveBore
-                        : (relY < -0.028f ? RigPartCategory.BelowBoreKeel : RigPartCategory.CoreStock);
-                }
-
-                string shortName = WeaponArchetypeDatabase.GetLocalizedName(m.Template);
-                if (shortName.Length > 14) shortName = shortName.Substring(0, 13) + ".";
-                nodes.Add(new RigPartMassNode(loc, wt, shortName, cat));
-            }
-
-            return new RigOverlay3DData(
-                weaponRoot: weaponTf,
-                fireportLocal: fpLocal,
-                fwdLocal: fwdLocal,
-                upLocal: upLocal,
-                rightLocal: rightLocal,
-                pivotBoreLocal: pivotBoreLocal,
-                shoulderPivotLocal: shoulderPivotLocal,
-                comLocal: comLocal,
-                hasHands: hasFiringHand && hasSupportHand,
-                firingHandLocal: firingHandLocal,
-                supportHandLocal: supportHandLocal,
-                supportHandTag: supportTag,
-                hasBcg: hasBcg,
-                bcgFrontLocal: bcgFrontLocal,
-                bcgRearLocal: bcgRearLocal,
-                isRedirectedBolt: isRedirected,
-                parts: nodes.ToArray(),
-                archetype: arch,
-                mods: mods,
-                snapshot: snapshot);
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     /// <summary>

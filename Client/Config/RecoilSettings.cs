@@ -89,12 +89,7 @@ internal static class RecoilSettings
     public static ConfigEntry<float> WcMaxStockAxialCm = null!;
     public static ConfigEntry<float> WcMaxStockVerticalMm = null!;
 
-    // 06. Diagnostics (IsAdvanced = true)
-    public static ConfigEntry<float> DebugHudX = null!;
-    public static ConfigEntry<float> DebugHudY = null!;
-    public static ConfigEntry<bool> VerboseLogging = null!;
-
-    // 07. In-Game Weapon UI (non-advanced so regular players see it right away)
+    // 05. In-Game Weapon UI & X-Ray (non-advanced so regular players see it right away)
     public static ConfigEntry<bool> ReworkWeaponUi = null!;
     public static ConfigEntry<RecoilUiFormat> UiRecoilFormat = null!;
     public static ConfigEntry<bool> ShowExpandedPhysicsBars = null!;
@@ -103,6 +98,19 @@ internal static class RecoilSettings
     public static ConfigEntry<bool> Show3DPhysicsXRay = null!;
     public static ConfigEntry<bool> ShowMainCameraXRay = null!;
     public static ConfigEntry<KeyboardShortcut> Toggle3DXRayHotkey = null!;
+    public static ConfigEntry<float> XRayUiScale = null!;
+    public static ConfigEntry<bool> XRayCompactMode = null!;
+    public static ConfigEntry<bool> XRayShowHandGuides = null!;
+    public static ConfigEntry<bool> XRayShowForces = null!;
+    public static ConfigEntry<bool> XRayShowBcg = null!;
+    public static ConfigEntry<bool> XRayShowCom = null!;
+    public static ConfigEntry<bool> XRayShowParts = null!;
+    public static ConfigEntry<bool> XRayShowHands = null!;
+
+    // 08. Diagnostics (IsAdvanced = true)
+    public static ConfigEntry<float> DebugHudX = null!;
+    public static ConfigEntry<float> DebugHudY = null!;
+    public static ConfigEntry<bool> VerboseLogging = null!;
 
     public static event Action? OnSettingsChanged;
 
@@ -111,11 +119,12 @@ internal static class RecoilSettings
         _config = config;
         const string secGen = "01. General";
         const string secAssist = "02. Game Assists (Uncoupled)";
-        const string secOp = "03. Operator & Skills";
-        const string secAdv = "04. Advanced Multipliers";
-        const string secTune = "05. Advanced Tuning (Curves & Clamps)";
-        const string secDiag = "06. Diagnostics";
-        const string secUi = "07. In-Game Weapon UI";
+        const string secHandle = "03. Handling, Stamina & Movement";
+        const string secOp = "04. Operator & Skills";
+        const string secUi = "05. In-Game Weapon UI & X-Ray";
+        const string secAdv = "06. Advanced Multipliers";
+        const string secTune = "07. Advanced Tuning (Curves & Clamps)";
+        const string secDiag = "08. Diagnostics";
 
         // 01. General
         Enabled = config.Bind(secGen, "Enable Mod", true, new ConfigDescription(
@@ -142,6 +151,21 @@ internal static class RecoilSettings
             "Hotkey to toggle the Physics Debug HUD on/off without opening F12.",
             null, new ConfigurationManagerAttributes { Order = 70 }));
 
+        config.Bind(secGen, "Reset All Settings", string.Empty, new ConfigDescription(
+            "Restores every Physically Accurate Recoil slider, toggle, and filter back to its shipped default.",
+            null, new ConfigurationManagerAttributes
+            {
+                Order = 10,
+                HideDefaultButton = true,
+                CustomDrawer = _ =>
+                {
+                    if (GUILayout.Button("Reset All PAR Settings to Defaults", GUILayout.ExpandWidth(true)))
+                    {
+                        ResetAllToDefaults();
+                    }
+                },
+            }));
+
         // 02. Game Assists (Uncoupled)
         AutoRecovery = config.Bind(secAssist, "Auto-Recovery", 0.0f, new ConfigDescription(
             "[Gameplay Assist] Pulls your aim back down after you stop firing. BSG always does this; we default to 0% so your aim stays where the recoil actually pushed it. Raise this if you prefer Tarkov's automatic re-centering.",
@@ -159,7 +183,40 @@ internal static class RecoilSettings
             "[Gameplay Assist] When you manually pull down, this cancels the auto-recovery buffer so letting go of the trigger never yanks your aim into the floor (and keeps gun & camera aligned when Camera Climb Transfer < 100%). Leave ON.",
             null, new ConfigurationManagerAttributes { Order = 70 }));
 
-        // 03. Operator & Skills
+        // 03. Handling, Stamina & Movement
+        EnablePhysicsHandling = config.Bind(secHandle, "Enable Physics Handling & 3D Sway", true, new ConfigDescription(
+            "[Physics Overhaul] ON (default) drives ADS speed, aim-in sway, and pan/roll overshoot from true 3D rotational inertia, shoulder cantilever torque, and top-heavy CoM (e.g. an 8 kg sniper with stacked optics handles far heavier than a 3.8 kg carbine at the same Ergo). Leaves raw Gunsmith Ergonomics untouched.",
+            null, new ConfigurationManagerAttributes { Order = 100 }));
+
+        HandlingInertiaScale = config.Bind(secHandle, "Handling Inertia Scale (ADS Speed)", 1.0f, new ConfigDescription(
+            "[Physics Scale] How strongly weapon mass, rotational inertia, and front balance slow down ADS snap speed on heavy/nose-heavy builds (1.0 = realistic default; 0.0 = vanilla ADS speed).",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 90 }));
+
+        MassSwingSwayScale = config.Bind(secHandle, "3D Mass Swing & Roll Sway Scale", 1.0f, new ConfigDescription(
+            "[Physics Scale] How strongly 3D attachment mass placement (high optic stacks, heavy suppressors, side lights) increases turn swing, roll cant overshoot, and aim-in settle sway. Lower below-bore mass acts as a keel to calm roll.",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 80 }));
+
+        EnablePhysicsArmStamina = config.Bind(secHandle, "Enable Physics Arm Stamina", true, new ConfigDescription(
+            "[Physics Overhaul] ON (default) replaces BSG's flat sqrt(weight) ADS drain with shoulder cantilever torque + top-heavy roll holding effort (~30 s standing ADS for a 11.5 kg PKM, ~100 s for a 3.8 kg M4A1, minimal mounted/bipod/prone) plus dynamic firing recoil energy drain.",
+            null, new ConfigurationManagerAttributes { Order = 70 }));
+
+        AdsStaminaHoldScale = config.Bind(secHandle, "ADS Holding Stamina Scale", 1.0f, new ConfigDescription(
+            "[Gameplay / Realism] Scales static arm stamina drain while holding ADS (1.0 = ~30 s standing on PKM, ~100 s on M4A1; Strength skill, arm injuries, crouch, prone, mount, and bipod still apply natively).",
+            new AcceptableValueRange<float>(0.2f, 2.5f), new ConfigurationManagerAttributes { Order = 60 }));
+
+        DynamicFiringStaminaDrain = config.Bind(secHandle, "Dynamic Firing Stamina Drain", 1.0f, new ConfigDescription(
+            "[Gameplay / Realism] Scales arm stamina consumed per shot from absorbing recoil energy and torque offhand (tiny on 5.56/9mm, noticeable on mag-dumping heavy LMGs/battle rifles or .338/12g standing; minimal mounted/bipod). Protected by a soft floor so firing never kicks you out of ADS mid-spray; set 0 to disable firing drain.",
+            new AcceptableValueRange<float>(0.0f, 3.0f), new ConfigurationManagerAttributes { Order = 50 }));
+
+        EnableRecoilWalkDrag = config.Bind(secHandle, "Recoil Counters Forward Walk", true, new ConfigDescription(
+            "[Physics Overhaul] ON (default) models directional walk-and-shoot physics: sustained rearward recoil thrust slows forward walking speed (most noticeable dumping heavy LMGs/battle rifles), backpedaling over heels increases climb, and strafing increases horizontal scatter.",
+            null, new ConfigurationManagerAttributes { Order = 40 }));
+
+        RecoilWalkDragScale = config.Bind(secHandle, "Recoil Forward-Walk Drag Scale", 1.0f, new ConfigDescription(
+            "[Gameplay / Realism] Scales how strongly sustained firing thrust slows forward walking along your aim direction (never pushes stationary players into walls or speeds up backpedaling; 0 = disable slowdown while keeping directional recoil).",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 30 }));
+
+        // 04. Operator & Skills
         EnableRecoilControlSkill = config.Bind(secOp, "Enable RecoilControl Skill", false, new ConfigDescription(
             "[Gameplay / RPG] OFF (default) locks everyone to a trained neutral baseline so guns behave consistently from Lv 1 to Lv 51. Turn ON if you want your EFT RecoilControl skill to tighten horizontal spread, reaction time, and torso bracing.",
             null, new ConfigurationManagerAttributes { Order = 100 }));
@@ -175,38 +232,6 @@ internal static class RecoilSettings
         DisableVanillaLaserHipfireMagic = config.Bind(secOp, "Disable Vanilla Laser Hipfire Magic", true, new ConfigDescription(
             "[Realism] ON (default) removes BSG's hidden 6x hipfire recoil/sway reduction from toggling on a laser or flashlight (and suppresses BSG's double-dipped BreathEffector hipfire bloom so lasers give you a real aiming dot without magical stability buffs). Turn OFF to restore BSG's laser hipfire bonus.",
             null, new ConfigurationManagerAttributes { Order = 75 }));
-
-        EnablePhysicsHandling = config.Bind(secOp, "Enable Physics Handling & 3D Sway", true, new ConfigDescription(
-            "[Physics Overhaul] ON (default) drives ADS speed, aim-in sway, and pan/roll overshoot from true 3D rotational inertia, shoulder cantilever torque, and top-heavy CoM (e.g. an 8 kg sniper with stacked optics handles far heavier than a 3.8 kg carbine at the same Ergo). Leaves raw Gunsmith Ergonomics untouched.",
-            null, new ConfigurationManagerAttributes { Order = 70 }));
-
-        HandlingInertiaScale = config.Bind(secOp, "Handling Inertia Scale (ADS Speed)", 1.0f, new ConfigDescription(
-            "[Physics Scale] How strongly weapon mass, rotational inertia, and front balance slow down ADS snap speed on heavy/nose-heavy builds (1.0 = realistic default; 0.0 = vanilla ADS speed).",
-            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 65 }));
-
-        MassSwingSwayScale = config.Bind(secOp, "3D Mass Swing & Roll Sway Scale", 1.0f, new ConfigDescription(
-            "[Physics Scale] How strongly 3D attachment mass placement (high optic stacks, heavy suppressors, side lights) increases turn swing, roll cant overshoot, and aim-in settle sway. Lower below-bore mass acts as a keel to calm roll.",
-            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 60 }));
-
-        EnablePhysicsArmStamina = config.Bind(secOp, "Enable Physics Arm Stamina", true, new ConfigDescription(
-            "[Physics Overhaul] ON (default) replaces BSG's flat sqrt(weight) ADS drain with shoulder cantilever torque + top-heavy roll holding effort (~30 s standing ADS for a 11.5 kg PKM, ~100 s for a 3.8 kg M4A1, minimal mounted/bipod/prone) plus dynamic firing recoil energy drain.",
-            null, new ConfigurationManagerAttributes { Order = 55 }));
-
-        AdsStaminaHoldScale = config.Bind(secOp, "ADS Holding Stamina Scale", 1.0f, new ConfigDescription(
-            "[Gameplay / Realism] Scales static arm stamina drain while holding ADS (1.0 = ~30 s standing on PKM, ~100 s on M4A1; Strength skill, arm injuries, crouch, prone, mount, and bipod still apply natively).",
-            new AcceptableValueRange<float>(0.2f, 2.5f), new ConfigurationManagerAttributes { Order = 50 }));
-
-        DynamicFiringStaminaDrain = config.Bind(secOp, "Dynamic Firing Stamina Drain", 1.0f, new ConfigDescription(
-            "[Gameplay / Realism] Scales arm stamina consumed per shot from absorbing recoil energy and torque offhand (tiny on 5.56/9mm, noticeable on mag-dumping heavy LMGs/battle rifles or .338/12g standing; minimal mounted/bipod). Protected by a soft floor so firing never kicks you out of ADS mid-spray; set 0 to disable firing drain.",
-            new AcceptableValueRange<float>(0.0f, 3.0f), new ConfigurationManagerAttributes { Order = 45 }));
-
-        EnableRecoilWalkDrag = config.Bind(secOp, "Recoil Counters Forward Walk", true, new ConfigDescription(
-            "[Physics Overhaul] ON (default) models directional walk-and-shoot physics: sustained rearward recoil thrust slows forward walking speed (most noticeable dumping heavy LMGs/battle rifles), backpedaling over heels increases climb, and strafing increases horizontal scatter.",
-            null, new ConfigurationManagerAttributes { Order = 40 }));
-
-        RecoilWalkDragScale = config.Bind(secOp, "Recoil Forward-Walk Drag Scale", 1.0f, new ConfigDescription(
-            "[Gameplay / Realism] Scales how strongly sustained firing thrust slows forward walking along your aim direction (never pushes stationary players into walls or speeds up backpedaling; 0 = disable slowdown while keeping directional recoil).",
-            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 35 }));
 
         // 04. Advanced Multipliers
         GlobalRecoilScale = config.Bind(secAdv, "Global Recoil Multiplier", 1.0f, new ConfigDescription(
@@ -398,7 +423,7 @@ internal static class RecoilSettings
             "[Safety Clamp] Caps how much raising/lowering a stock in WeaponCustomizer can change vertical bore-axis height so dragging a stock can't create zero-recoil exploits.",
             new AcceptableValueRange<float>(0.0f, 35.0f), new ConfigurationManagerAttributes { Order = 10, IsAdvanced = true }));
 
-        // 06. Diagnostics
+        // 08. Diagnostics
         DebugHudX = config.Bind(secDiag, "Debug HUD X Position", 16f, new ConfigDescription(
             "[Visual Only] Horizontal pixel offset for the Physics Debug HUD (auto-clamped to your screen width).",
             new AcceptableValueRange<float>(0f, 7680f), new ConfigurationManagerAttributes { Order = 30, IsAdvanced = true }));
@@ -411,41 +436,99 @@ internal static class RecoilSettings
             "[Diagnostics] Logs full weapon build breakdowns on equip and a 1-line summary after each burst to BepInEx LogOutput.log. Useful for tuning or bug reports; leave OFF for normal play.",
             null, new ConfigurationManagerAttributes { Order = 10, IsAdvanced = true }));
 
-        // 07. In-Game Weapon UI
+        // 05. In-Game Weapon UI & X-Ray
         ReworkWeaponUi = config.Bind(secUi, "Rework Weapon Inspector & Modding UI", true, new ConfigDescription(
             "[UI] Replaces the two misleading vanilla recoil bars with real physics-driven Vertical Climb & Horizontal Bounce bars, adds Kick / Action / Muzzle chips, enriches Ergonomics hover info, and fixes Modding compare deltas. Turn OFF (or disable the mod) to restore 100% vanilla UI.",
             null, new ConfigurationManagerAttributes { Order = 100 }));
 
         UiRecoilFormat = config.Bind(secUi, "Recoil Bar Format", RecoilUiFormat.FamiliarScore, new ConfigDescription(
             "[UI] Choose how Vertical Climb and Horizontal Bounce are displayed on the main weapon bars: Familiar Score (Tarkov-like lower-is-better numbers) or Real Degrees (deg/rd & side bounce). Hover tooltips always show exact degrees, Joules, and plain-English breakdowns either way.",
-            null, new ConfigurationManagerAttributes { Order = 90 }));
+            null, new ConfigurationManagerAttributes { Order = 95 }));
 
         ShowExpandedPhysicsBars = config.Bind(secUi, "Show Expanded Physics Bars", true, new ConfigDescription(
             "[UI] Adds two extra full progress bars below Horizontal Bounce: Kick Energy (Joules, lower is gentler) and Control / Shoulder Lock (%, higher is better). Turn OFF for a compact vanilla-height panel.",
-            null, new ConfigurationManagerAttributes { Order = 80 }));
+            null, new ConfigurationManagerAttributes { Order = 90 }));
 
         ShowModdingSprayPreview = config.Bind(secUi, "Show Modding 2D Spray Preview", true, new ConfigDescription(
             "[UI] Inside Weapon Modding and Edit Preset, docks a compact live 2D simulated spray plot next to the stats panel (amber = current build, cyan = hovered attachment).",
-            null, new ConfigurationManagerAttributes { Order = 70 }));
+            null, new ConfigurationManagerAttributes { Order = 85 }));
 
         ShowAttachmentRoles = config.Bind(secUi, "Show Attachment PAR Roles", true, new ConfigDescription(
             "[UI] Adds a PAR Role chip and plain-English hover explanation on individual attachment inspect cards (muzzles, suppressors, barrels, stocks, foregrips, adjustable gas blocks) so you can see what each part really does under physics recoil.",
-            null, new ConfigurationManagerAttributes { Order = 60 }));
+            null, new ConfigurationManagerAttributes { Order = 80 }));
 
         Show3DPhysicsXRay = config.Bind(secUi, "Show 3D Physics X-Ray Overlay", false, new ConfigDescription(
-            "[UI / Debug] Projects color-coded Bullet momentum, Propellant Gas plume, Reciprocating BCG stroke, 3D Center of Mass, measured part mass bubbles, bore-to-shoulder lever arm h, and hand reach live onto the rotating 3D gun in Inspect, Weapon Modding, and Edit Preset. Toggle anytime with F9 or the preview pill.",
-            null, new ConfigurationManagerAttributes { Order = 55 }));
+            "[UI / X-Ray] Projects color-coded forces, 3D Center of Mass, optimal hand/LOP brackets, BCG stroke, and measured part mass bubbles live onto the rotating 3D gun in Inspect, Weapon Modding, and Edit Preset. Toggle anytime with F9 or the preview pill.",
+            null, new ConfigurationManagerAttributes { Order = 70 }));
 
         ShowMainCameraXRay = config.Bind(secUi, "Show 3D X-Ray on Main Camera (FPS)", false, new ConfigDescription(
-            "[UI / Debug] Projects the live 3D Physics X-Ray Rig directly onto your held weapon in first-person (Hideout shooting range or raid) with real-time recoil, shoulder swap, stance, and hip-fire posture updates. Toggle anytime in-game with F9.",
-            null, new ConfigurationManagerAttributes { Order = 53 }));
+            "[UI / X-Ray] Projects the live 3D Physics X-Ray Rig directly onto your held weapon in first-person (Hideout shooting range or raid) with real-time recoil, live CoM depletion, shoulder swap, stance, and hip-fire updates. Toggle anytime in-game with F9.",
+            null, new ConfigurationManagerAttributes { Order = 65 }));
 
         Toggle3DXRayHotkey = config.Bind(secUi, "3D Physics X-Ray Toggle Hotkey", new KeyboardShortcut(KeyCode.F9), new ConfigDescription(
             "Hotkey to toggle the 3D Physics X-Ray Rig Overlay on/off (toggles Preview X-Ray in Inspect/Modding/Edit Preset, or Live Main-Camera X-Ray while holding a weapon in Hideout/raid).",
+            null, new ConfigurationManagerAttributes { Order = 60 }));
+
+        XRayUiScale = config.Bind(secUi, "X-Ray UI & Text Scale", 1.0f, new ConfigDescription(
+            "[UI / X-Ray] Scales X-Ray callout tags, legend bar, and micro-labels (0.6x = ultra-compact, 1.0x = standard, 1.8x = large / 4K). Also adjustable with - / + next to the preview pill.",
+            new AcceptableValueRange<float>(0.6f, 1.8f), new ConfigurationManagerAttributes { Order = 55 }));
+
+        XRayCompactMode = config.Bind(secUi, "X-Ray Compact Mode (Everyday)", true, new ConfigDescription(
+            "[UI / X-Ray] ON (default) keeps callout tags short and uncluttered and hides noisy per-part kg labels for everyday gunbuilding. Turn OFF (or click Full on the X-Ray bar) for full engineering telemetry.",
             null, new ConfigurationManagerAttributes { Order = 50 }));
+
+        XRayShowHandGuides = config.Bind(secUi, "X-Ray Show Optimal Hand & LOP Guides", true, new ConfigDescription(
+            "[UI / X-Ray] Draws green 3D Optimal sweet-spot brackets along the forend (support-hand elbow zone + red 180 deg max-reach cap) and stock (optimal Length of Pull zone) so you can align foregrips and WeaponCustomizer slides visually.",
+            null, new ConfigurationManagerAttributes { Order = 45 }));
+
+        XRayShowForces = config.Bind(secUi, "X-Ray Layer: Muzzle Forces", true, new ConfigDescription(
+            "[UI / X-Ray] Shows bullet momentum, propellant gas plume, brake deflection jets, compensator downforce, and asymmetric side-rail yaw pull.",
+            null, new ConfigurationManagerAttributes { Order = 40 }));
+
+        XRayShowBcg = config.Bind(secUi, "X-Ray Layer: Bolt Carrier (BCG)", true, new ConfigDescription(
+            "[UI / X-Ray] Shows the reciprocating Stage-2 bolt carrier travel track inside the receiver.",
+            null, new ConfigurationManagerAttributes { Order = 35 }));
+
+        XRayShowCom = config.Bind(secUi, "X-Ray Layer: 3D Center of Mass", true, new ConfigDescription(
+            "[UI / X-Ray] Shows the glowing gold 3D Center of Mass, gravity cantilever arrow, and top-heavy / keel stability arc.",
+            null, new ConfigurationManagerAttributes { Order = 30 }));
+
+        XRayShowParts = config.Bind(secUi, "X-Ray Layer: Part Mass Bubbles", true, new ConfigDescription(
+            "[UI / X-Ray] Shows color-coded attachment mass rings at each part's measured 3D mesh center.",
+            null, new ConfigurationManagerAttributes { Order = 25 }));
+
+        XRayShowHands = config.Bind(secUi, "X-Ray Layer: Hands & Shoulder Lever", true, new ConfigDescription(
+            "[UI / X-Ray] Shows the firing-to-support hand reach line, shoulder/buttpad pivot, and bore-to-shoulder lever arm h.",
+            null, new ConfigurationManagerAttributes { Order = 20 }));
 
         ReconcileStartupPreset();
         WireEvents();
+    }
+
+    public static void ResetAllToDefaults()
+    {
+        if (_config == null)
+            return;
+
+        _suppressPresetCallback = true;
+        bool prevSave = _config.SaveOnConfigSet;
+        _config.SaveOnConfigSet = false;
+        try
+        {
+            foreach (var kv in _config)
+            {
+                ConfigEntryBase? entry = kv.Value;
+                if (entry != null && entry.DefaultValue != null)
+                    entry.BoxedValue = entry.DefaultValue;
+            }
+        }
+        finally
+        {
+            _config.SaveOnConfigSet = prevSave;
+            if (prevSave) _config.Save();
+            _suppressPresetCallback = false;
+        }
+        NotifyChanged();
     }
 
     private static AssistPreset MatchPreset(float autoRec, float autoComp, float camScale)
@@ -626,6 +709,14 @@ internal static class RecoilSettings
         Watch(ShowAttachmentRoles);
         Watch(Show3DPhysicsXRay);
         Watch(ShowMainCameraXRay);
+        Watch(XRayUiScale);
+        Watch(XRayCompactMode);
+        Watch(XRayShowHandGuides);
+        Watch(XRayShowForces);
+        Watch(XRayShowBcg);
+        Watch(XRayShowCom);
+        Watch(XRayShowParts);
+        Watch(XRayShowHands);
     }
 
     private static void NotifyChanged()

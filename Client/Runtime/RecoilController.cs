@@ -22,7 +22,7 @@ namespace PhysicallyAccurateRecoil.Client.Runtime;
 /// - AI bots and non-local players exit in a single ReferenceEquals check (zero allocations).
 /// - Safety > correctness: every external boundary catches errors and falls back cleanly to vanilla.
 /// </summary>
-internal static class RecoilController
+internal static partial class RecoilController
 {
     public struct AxisMapping
     {
@@ -52,181 +52,6 @@ internal static class RecoilController
             CamShockSign = -1f,
             DerivedFromPrefab = false,
         };
-    }
-
-    public readonly struct BurstSummary
-    {
-        public readonly string WeaponName;
-        public readonly int Shots;
-        public readonly double PeakFlipDeg;
-        public readonly double PeakYawDeg;
-        public readonly double PeakKickBackMm;
-        public readonly double PeakPunchDeg;
-        public readonly double TotalClimbDeg;
-        public readonly double TotalYawDriftDeg;
-        public readonly Stance Stance;
-        public readonly bool Ads;
-        public readonly bool IsLive;
-
-        public BurstSummary(
-            string weaponName,
-            int shots,
-            double peakFlipDeg,
-            double peakYawDeg,
-            double peakKickBackMm,
-            double peakPunchDeg,
-            double totalClimbDeg,
-            double totalYawDriftDeg,
-            Stance stance,
-            bool ads,
-            bool isLive)
-        {
-            WeaponName = weaponName;
-            Shots = shots;
-            PeakFlipDeg = peakFlipDeg;
-            PeakYawDeg = peakYawDeg;
-            PeakKickBackMm = peakKickBackMm;
-            PeakPunchDeg = peakPunchDeg;
-            TotalClimbDeg = totalClimbDeg;
-            TotalYawDriftDeg = totalYawDriftDeg;
-            Stance = stance;
-            Ads = ads;
-            IsLive = isLive;
-        }
-    }
-
-    public readonly struct TraceSample
-    {
-        public readonly float RawPitchDeg;
-        public readonly float RawYawDeg;
-        public readonly float NetPitchDeg;
-        public readonly float NetYawDeg;
-        public readonly float CamPitchDeg;
-        public readonly float CamYawDeg;
-
-        public TraceSample(float rawPitchDeg, float rawYawDeg, float netPitchDeg, float netYawDeg, float camPitchDeg, float camYawDeg)
-        {
-            RawPitchDeg = rawPitchDeg;
-            RawYawDeg = rawYawDeg;
-            NetPitchDeg = netPitchDeg;
-            NetYawDeg = netYawDeg;
-            CamPitchDeg = camPitchDeg;
-            CamYawDeg = camYawDeg;
-        }
-    }
-
-    public readonly struct ShotSample
-    {
-        public readonly float RawPitchDeg;
-        public readonly float RawYawDeg;
-        public readonly float NetPitchDeg;
-        public readonly float NetYawDeg;
-
-        public ShotSample(float rawPitchDeg, float rawYawDeg, float netPitchDeg, float netYawDeg)
-        {
-            RawPitchDeg = rawPitchDeg;
-            RawYawDeg = rawYawDeg;
-            NetPitchDeg = netPitchDeg;
-            NetYawDeg = netYawDeg;
-        }
-    }
-
-    public readonly struct VisualizerTelemetry
-    {
-        public readonly bool HasTrace;
-        public readonly bool IsLiveBurst;
-        public readonly int TraceShots;
-        public readonly float RawClimbPitchDeg;
-        public readonly float RawClimbYawDeg;
-        public readonly float RawMuzzlePitchDeg;
-        public readonly float RawMuzzleYawDeg;
-        public readonly float NetCamPitchDeg;
-        public readonly float NetCamYawDeg;
-        public readonly float NetMuzzlePitchDeg;
-        public readonly float NetMuzzleYawDeg;
-        public readonly float HandSplitPitchDeg;
-        public readonly float HandSplitYawDeg;
-        public readonly float MouseDownTotalDeg;
-        public readonly float MouseSideNetRightDeg;
-        public readonly float MouseLeftStrokeDeg;
-        public readonly float MouseRightStrokeDeg;
-        public readonly float MouseDownRateDegPerS;
-        public readonly float MouseRightRateDegPerS;
-        public readonly float AssistAutoCompPitchDeg;
-        public readonly float AssistAutoCompYawDeg;
-        public readonly float AssistAutoRecPitchDeg;
-        public readonly float AssistAutoRecYawDeg;
-        public readonly float CompAwareUnwoundPitchDeg;
-        public readonly float CompAwareUnwoundYawDeg;
-        public readonly float UncompRemainPitchDeg;
-        public readonly float UncompRemainYawDeg;
-        public readonly float ActiveReactionGain;
-        public readonly float PeakPitchDeg;
-        public readonly float PeakYawDeg;
-
-        public VisualizerTelemetry(
-            bool hasTrace,
-            bool isLiveBurst,
-            int traceShots,
-            float rawClimbPitchDeg,
-            float rawClimbYawDeg,
-            float rawMuzzlePitchDeg,
-            float rawMuzzleYawDeg,
-            float netCamPitchDeg,
-            float netCamYawDeg,
-            float netMuzzlePitchDeg,
-            float netMuzzleYawDeg,
-            float handSplitPitchDeg,
-            float handSplitYawDeg,
-            float mouseDownTotalDeg,
-            float mouseSideNetRightDeg,
-            float mouseLeftStrokeDeg,
-            float mouseRightStrokeDeg,
-            float mouseDownRateDegPerS,
-            float mouseRightRateDegPerS,
-            float assistAutoCompPitchDeg,
-            float assistAutoCompYawDeg,
-            float assistAutoRecPitchDeg,
-            float assistAutoRecYawDeg,
-            float compAwareUnwoundPitchDeg,
-            float compAwareUnwoundYawDeg,
-            float uncompRemainPitchDeg,
-            float uncompRemainYawDeg,
-            float activeReactionGain,
-            float peakPitchDeg,
-            float peakYawDeg)
-        {
-            HasTrace = hasTrace;
-            IsLiveBurst = isLiveBurst;
-            TraceShots = traceShots;
-            RawClimbPitchDeg = rawClimbPitchDeg;
-            RawClimbYawDeg = rawClimbYawDeg;
-            RawMuzzlePitchDeg = rawMuzzlePitchDeg;
-            RawMuzzleYawDeg = rawMuzzleYawDeg;
-            NetCamPitchDeg = netCamPitchDeg;
-            NetCamYawDeg = netCamYawDeg;
-            NetMuzzlePitchDeg = netMuzzlePitchDeg;
-            NetMuzzleYawDeg = netMuzzleYawDeg;
-            HandSplitPitchDeg = handSplitPitchDeg;
-            HandSplitYawDeg = handSplitYawDeg;
-            MouseDownTotalDeg = mouseDownTotalDeg;
-            MouseSideNetRightDeg = mouseSideNetRightDeg;
-            MouseLeftStrokeDeg = mouseLeftStrokeDeg;
-            MouseRightStrokeDeg = mouseRightStrokeDeg;
-            MouseDownRateDegPerS = mouseDownRateDegPerS;
-            MouseRightRateDegPerS = mouseRightRateDegPerS;
-            AssistAutoCompPitchDeg = assistAutoCompPitchDeg;
-            AssistAutoCompYawDeg = assistAutoCompYawDeg;
-            AssistAutoRecPitchDeg = assistAutoRecPitchDeg;
-            AssistAutoRecYawDeg = assistAutoRecYawDeg;
-            CompAwareUnwoundPitchDeg = compAwareUnwoundPitchDeg;
-            CompAwareUnwoundYawDeg = compAwareUnwoundYawDeg;
-            UncompRemainPitchDeg = uncompRemainPitchDeg;
-            UncompRemainYawDeg = uncompRemainYawDeg;
-            ActiveReactionGain = activeReactionGain;
-            PeakPitchDeg = peakPitchDeg;
-            PeakYawDeg = peakYawDeg;
-        }
     }
 
     private static readonly RecoilSimulator Simulator = new(seed: 1337, strictSandboxParity: false);
@@ -265,27 +90,6 @@ internal static class RecoilController
     private static float _fallbackFractureTimer;
     private static bool _cachedFallbackArmBroken;
 
-    // Zero-allocation burst summary telemetry (emits 1 clean [Burst] line after firing settles when VerboseLogging=ON,
-    // and keeps the last two bursts readable on the F8 Physics HUD for instant A/B build comparison)
-    private static int _burstShots;
-    private static double _burstIdleTimer;
-    private static double _burstPeakHandP;
-    private static double _burstPeakHandYAbs;
-    private static double _burstPeakZmm;
-    private static double _burstPeakShockDeg;
-    private static double _burstTotalCamP;
-    private static double _burstTotalCamY;
-    private static Stance _burstStance;
-    private static bool _burstAds;
-    private static double _burstMinStam = 1.0;
-    private static double _burstPeakMove;
-    private static double _burstPeakMoveFwd;
-    private static double _burstPeakMoveStrafe;
-    private static double _burstTotalStamDrained;
-    private static bool _burstAnyAirborne;
-    private static bool _burstAnyBlindfire;
-    private static BurstSummary _lastSettledBurst;
-    private static BurstSummary _prevSettledBurst;
     private static float _lastRibcageScale = 1.0f;
 
     // True world-space horizontal displacement velocity tracker (immune to EFT SimpleCharacterController._velocity
@@ -307,72 +111,10 @@ internal static class RecoilController
     private static float _vanillaErgoWeight;
     private static Stance _lastHandlingStance = Stance.Standing;
     private static bool _lastHandlingLeftStance = false;
+    private static bool _lastHandlingCanted = false;
+    private static double _lastHandlingAmmoMassKg = -1.0;
     private static bool _applyingHandling;
     private static HandlingEvaluation _lastHandlingEval = HandlingEvaluation.Identity;
-
-    // Live first-person LimbIK palm latch per (Ads, LeftStance) posture (4 slots, zero allocations).
-    // Automatically tracks posture-changing hand animations (e.g. unmodded PKM Hip-Fire top carry handle
-    // vs ADS rear-stock cradle, integral-grip weapons, and any modded weapon) without per-weapon hardcoding.
-    internal readonly struct LatchedPostureHands
-    {
-        public readonly bool Valid;
-        public readonly Vector3 FiringHandLocal;
-        public readonly Vector3 SupportHandLocal;
-        public readonly double ReachM;
-        public readonly double SupportDropBelowBoreM;
-
-        public LatchedPostureHands(Vector3 firingHandLocal, Vector3 supportHandLocal, double reachM, double supportDropBelowBoreM)
-        {
-            Valid = true;
-            FiringHandLocal = firingHandLocal;
-            SupportHandLocal = supportHandLocal;
-            ReachM = reachM;
-            SupportDropBelowBoreM = supportDropBelowBoreM;
-        }
-    }
-
-    private static readonly LatchedPostureHands[] _postureHands = new LatchedPostureHands[4];
-    private static int _lastPostureSlot = -1;
-    private static float _postureStableTime;
-    private static bool _hasPrevPalmSample;
-    private static Vector3 _prevLeftPalmLocal;
-    private static Transform? _cachedLeftGripPose;
-
-    // Zero-allocation Recoil & Compensation Visualizer ring buffers (fixed capacity, zero per-frame GC)
-    private const int MaxTraceSamples = 240;
-    private const int MaxShotSamples = 100;
-    private static readonly TraceSample[] _visTrace = new TraceSample[MaxTraceSamples];
-    private static readonly ShotSample[] _visShots = new ShotSample[MaxShotSamples];
-    private static int _visTraceHead;
-    private static int _visTraceCount;
-    private static int _visShotHead;
-    private static int _visShotCount;
-    private static int _visTotalShots;
-    private static bool _visHasStartRot;
-    private static float _visStartCamYaw;
-    private static float _visStartCamPitchDown;
-    private static float _visRawTorsoP;
-    private static float _visRawTorsoY;
-    private static float _visLastRawMuzP;
-    private static float _visLastRawMuzY;
-    private static float _visLastCamP;
-    private static float _visLastCamY;
-    private static float _visLastMuzP;
-    private static float _visLastMuzY;
-    private static float _visMouseDownTotal;
-    private static float _visMouseSideNetRight;
-    private static float _visMouseLeftStroke;
-    private static float _visMouseRightStroke;
-    private static float _visMouseDownRate;
-    private static float _visMouseRightRate;
-    private static float _visAssistCompP;
-    private static float _visAssistCompY;
-    private static float _visAssistRecP;
-    private static float _visAssistRecY;
-    private static float _visCompAwareUnwoundP;
-    private static float _visCompAwareUnwoundY;
-    private static float _visPeakPitch = 4.0f;
-    private static float _visPeakYaw = 2.5f;
 
     // Monotonic cache-invalidation counters for PhysicsDebugHud (zero per-frame static string allocations)
     public static int SnapshotVersion { get; private set; }
@@ -406,87 +148,6 @@ internal static class RecoilController
     internal static Weapon? ActiveWeapon => _activeWeapon;
     internal static Player.FirearmController? LocalFirearmController => _localFirearmController;
     internal static ProceduralWeaponAnimation? LocalPwa => _localPwa;
-
-    internal static bool TryGetLivePostureHands(bool ads, bool leftStance, out LatchedPostureHands hands)
-    {
-        int slot = (ads ? 2 : 0) | (leftStance ? 1 : 0);
-        hands = _postureHands[slot];
-        return hands.Valid;
-    }
-
-    private static void ClearLatchedPostureHands()
-    {
-        for (int i = 0; i < _postureHands.Length; i++)
-            _postureHands[i] = default;
-        _lastPostureSlot = -1;
-        _postureStableTime = 0f;
-        _hasPrevPalmSample = false;
-        _cachedLeftGripPose = null;
-        Simulator.Operator.HasLiveSupportHand = false;
-    }
-
-    public static BurstSummary CurrentOrLastBurst => _burstShots > 0
-        ? new BurstSummary(
-            Simulator.Archetype.Name, _burstShots, _burstPeakHandP, _burstPeakHandYAbs,
-            _burstPeakZmm, _burstPeakShockDeg, _burstTotalCamP, _burstTotalCamY,
-            _burstStance, _burstAds, isLive: true)
-        : _lastSettledBurst;
-
-    public static BurstSummary PreviousBurst => _burstShots > 0 ? _lastSettledBurst : _prevSettledBurst;
-
-    public static int VisTraceCount => _visTraceCount;
-    public static int VisShotCount => _visShotCount;
-
-    public static TraceSample GetVisTraceAt(int chronologicalIndex)
-    {
-        if (_visTraceCount <= 0 || chronologicalIndex < 0 || chronologicalIndex >= _visTraceCount)
-            return default;
-        int start = (_visTraceHead - _visTraceCount + MaxTraceSamples) % MaxTraceSamples;
-        return _visTrace[(start + chronologicalIndex) % MaxTraceSamples];
-    }
-
-    public static ShotSample GetVisShotAt(int chronologicalIndex)
-    {
-        if (_visShotCount <= 0 || chronologicalIndex < 0 || chronologicalIndex >= _visShotCount)
-            return default;
-        int start = (_visShotHead - _visShotCount + MaxShotSamples) % MaxShotSamples;
-        return _visShots[(start + chronologicalIndex) % MaxShotSamples];
-    }
-
-    public static VisualizerTelemetry GetVisualizerTelemetry()
-    {
-        return new VisualizerTelemetry(
-            hasTrace: _visTraceCount > 0,
-            isLiveBurst: _burstShots > 0,
-            traceShots: _visTotalShots,
-            rawClimbPitchDeg: _visRawTorsoP,
-            rawClimbYawDeg: _visRawTorsoY,
-            rawMuzzlePitchDeg: _visLastRawMuzP,
-            rawMuzzleYawDeg: _visLastRawMuzY,
-            netCamPitchDeg: _visLastCamP,
-            netCamYawDeg: _visLastCamY,
-            netMuzzlePitchDeg: _visLastMuzP,
-            netMuzzleYawDeg: _visLastMuzY,
-            handSplitPitchDeg: (float)_lastOutput.HandPitchDeg,
-            handSplitYawDeg: (float)_lastOutput.HandYawDeg,
-            mouseDownTotalDeg: _visMouseDownTotal,
-            mouseSideNetRightDeg: _visMouseSideNetRight,
-            mouseLeftStrokeDeg: _visMouseLeftStroke,
-            mouseRightStrokeDeg: _visMouseRightStroke,
-            mouseDownRateDegPerS: _visMouseDownRate,
-            mouseRightRateDegPerS: _visMouseRightRate,
-            assistAutoCompPitchDeg: _visAssistCompP,
-            assistAutoCompYawDeg: _visAssistCompY,
-            assistAutoRecPitchDeg: _visAssistRecP,
-            assistAutoRecYawDeg: _visAssistRecY,
-            compAwareUnwoundPitchDeg: _visCompAwareUnwoundP,
-            compAwareUnwoundYawDeg: _visCompAwareUnwoundY,
-            uncompRemainPitchDeg: (float)(Simulator.UncompPitchRad * SafeMath.RadToDeg),
-            uncompRemainYawDeg: (float)(Simulator.UncompYawRad * SafeMath.RadToDeg),
-            activeReactionGain: (float)Simulator.LastActiveGain,
-            peakPitchDeg: _visPeakPitch,
-            peakYawDeg: _visPeakYaw);
-    }
 
     public static void Init()
     {
@@ -566,7 +227,8 @@ internal static class RecoilController
                     op.LeftStance,
                     op.HasLiveSupportHand,
                     op.LiveSupportReachM,
-                    op.LiveSupportDropBelowBoreM);
+                    op.LiveSupportDropBelowBoreM,
+                    isCantedSight: Math.Abs(op.ReceiverCantRad) > 0.35);
                 _lastHandlingEval = eval;
                 float adjAimSpeed = Mathf.Clamp(_vanillaAimSpeed * (float)eval.AdsSpeedMult, 0.45f, 8.0f);
                 float adjAimSway = Mathf.Clamp(_vanillaAimSway + (float)eval.AimInSwayAdd, 0f, 1.0f);
@@ -617,7 +279,11 @@ internal static class RecoilController
         _hasVanillaHandling = false;
         _lastHandlingStance = Stance.Standing;
         _lastHandlingLeftStance = false;
+        _lastHandlingCanted = false;
+        _lastHandlingAmmoMassKg = -1.0;
         _lastHandlingEval = HandlingEvaluation.Identity;
+        Simulator.Operator.ReceiverCantRad = 0.0;
+        Simulator.Operator.LeanRollRad = 0.0;
         ClearLatchedPostureHands();
         ResetBurstStats();
         ClearVisualizerTrace(clearMouseRates: true);
@@ -652,131 +318,16 @@ internal static class RecoilController
         _lastOutput = default;
         _recoilThrustN = 0.0;
         _hasVanillaHandling = false;
+        _lastHandlingCanted = false;
+        _lastHandlingAmmoMassKg = -1.0;
         _lastHandlingEval = HandlingEvaluation.Identity;
+        Simulator.Operator.ReceiverCantRad = 0.0;
+        Simulator.Operator.LeanRollRad = 0.0;
         ClearLatchedPostureHands();
         ClearVisualizerTrace(clearMouseRates: true);
         Simulator.ClearTransientState();
         SnapshotVersion++;
         UI.Weapon3DPhysicsOverlay.ClearLiveWeapon();
-    }
-
-    private static void ResetBurstStats()
-    {
-        _burstShots = 0;
-        _burstIdleTimer = 0.0;
-        _burstPeakHandP = 0.0;
-        _burstPeakHandYAbs = 0.0;
-        _burstPeakZmm = 0.0;
-        _burstPeakShockDeg = 0.0;
-        _burstTotalCamP = 0.0;
-        _burstTotalCamY = 0.0;
-        _burstMinStam = 1.0;
-        _burstPeakMove = 0.0;
-        _burstPeakMoveFwd = 0.0;
-        _burstPeakMoveStrafe = 0.0;
-        _burstTotalStamDrained = 0.0;
-        _burstAnyAirborne = false;
-        _burstAnyBlindfire = false;
-    }
-
-    private static void ClearVisualizerTrace(bool clearMouseRates)
-    {
-        _visTraceHead = 0;
-        _visTraceCount = 0;
-        _visShotHead = 0;
-        _visShotCount = 0;
-        _visTotalShots = 0;
-        _visHasStartRot = false;
-        _visRawTorsoP = 0f;
-        _visRawTorsoY = 0f;
-        _visLastRawMuzP = 0f;
-        _visLastRawMuzY = 0f;
-        _visLastCamP = 0f;
-        _visLastCamY = 0f;
-        _visLastMuzP = 0f;
-        _visLastMuzY = 0f;
-        _visMouseDownTotal = 0f;
-        _visMouseSideNetRight = 0f;
-        _visMouseLeftStroke = 0f;
-        _visMouseRightStroke = 0f;
-        _visAssistCompP = 0f;
-        _visAssistCompY = 0f;
-        _visAssistRecP = 0f;
-        _visAssistRecY = 0f;
-        _visCompAwareUnwoundP = 0f;
-        _visCompAwareUnwoundY = 0f;
-        _visPeakPitch = 4.0f;
-        _visPeakYaw = 2.5f;
-        if (clearMouseRates)
-        {
-            _visMouseDownRate = 0f;
-            _visMouseRightRate = 0f;
-        }
-    }
-
-    private static void StartVisualizerBurst()
-    {
-        ClearVisualizerTrace(clearMouseRates: false);
-        if (_localPlayer != null && _localPlayer.MovementContext != null)
-        {
-            Vector2 rot = _localPlayer.MovementContext.Rotation;
-            _visStartCamYaw = rot.x;
-            _visStartCamPitchDown = rot.y;
-            _visHasStartRot = true;
-        }
-        PushVisualizerTrace(0f, 0f, 0f, 0f, 0f, 0f);
-    }
-
-    private static void PushVisualizerTrace(float rawP, float rawY, float netP, float netY, float camP, float camY)
-    {
-        _visTrace[_visTraceHead] = new TraceSample(rawP, rawY, netP, netY, camP, camY);
-        _visTraceHead = (_visTraceHead + 1) % MaxTraceSamples;
-        if (_visTraceCount < MaxTraceSamples)
-            _visTraceCount++;
-
-        float maxP = Math.Max(Math.Abs(rawP), Math.Max(Math.Abs(netP), Math.Abs(camP)));
-        float maxY = Math.Max(Math.Abs(rawY), Math.Max(Math.Abs(netY), Math.Abs(camY)));
-        if (maxP > _visPeakPitch) _visPeakPitch = maxP;
-        if (maxY > _visPeakYaw) _visPeakYaw = maxY;
-    }
-
-    private static void PushVisualizerShot(float rawP, float rawY, float netP, float netY)
-    {
-        _visShots[_visShotHead] = new ShotSample(rawP, rawY, netP, netY);
-        _visShotHead = (_visShotHead + 1) % MaxShotSamples;
-        if (_visShotCount < MaxShotSamples)
-            _visShotCount++;
-        _visTotalShots++;
-    }
-
-    private static void FlushActiveBurstIfAny(bool emitLog)
-    {
-        if (_burstShots <= 0)
-            return;
-
-        if (_lastSettledBurst.Shots > 0)
-            _prevSettledBurst = _lastSettledBurst;
-
-        _lastSettledBurst = new BurstSummary(
-            Simulator.Archetype.Name, _burstShots, _burstPeakHandP, _burstPeakHandYAbs,
-            _burstPeakZmm, _burstPeakShockDeg, _burstTotalCamP, _burstTotalCamY,
-            _burstStance, _burstAds, isLive: false);
-
-        if (emitLog && RecoilSettings.VerboseLogging.Value)
-        {
-            string opFlags = $"Stam={_burstMinStam * 100:F0}%";
-            if (_burstTotalStamDrained > 0.05) opFlags += $" (-{_burstTotalStamDrained:F1})";
-            if (_burstPeakMove > 0.05) opFlags += $", Move={_burstPeakMove:F2}(F{_burstPeakMoveFwd:+0.00;-0.00;0} S{_burstPeakMoveStrafe:+0.00;-0.00;0})";
-            if (_burstAnyAirborne) opFlags += ", Air";
-            if (_burstAnyBlindfire) opFlags += ", Blind";
-            Plugin.Log.LogInfo(
-                $"[Burst] {Simulator.Archetype.Name} | {_burstShots} rd ({_burstStance}, {(_burstAds ? "ADS" : "Hip")}, {opFlags}) | " +
-                $"Peak HandP={_burstPeakHandP:+0.00;-0.00}deg HandY=+-{_burstPeakHandYAbs:0.00}deg HandZ={_burstPeakZmm:F1}mm Shock={_burstPeakShockDeg:+0.00;-0.00}deg | " +
-                $"Net CamClimb={_burstTotalCamP:+0.00;-0.00}deg CamYaw={_burstTotalCamY:+0.00;-0.00}deg | EndSplit={_lastOutput.HandPitchDeg:+0.00;-0.00}deg");
-        }
-
-        ResetBurstStats();
-        BurstVersion++;
     }
 
     /// <summary>
@@ -964,6 +515,7 @@ internal static class RecoilController
             GripPoseAnalyzer.TryFindDeepestHandPose(liveWeaponTf, GripPose.EHand.Left, excludeSubtree: null, out _cachedLeftGripPose);
         }
         Simulator.SetWeapon(arch, ammo, mods, resetState: resetSimState);
+        _lastHandlingAmmoMassKg = Simulator.Mods.AmmoMassKg;
         if (resetSimState)
         {
             _recoilThrustN = 0.0;
@@ -1081,6 +633,14 @@ internal static class RecoilController
                 double nextTotalKg = Math.Max(0.35, Simulator.Mods.TotalWeaponWeightKg - firedCartridgeKg);
                 double nextAmmoKg = Math.Max(0.0, Simulator.Mods.AmmoMassKg - firedCartridgeKg);
                 Simulator.UpdateAmmoAndWeight(updatedAmmo, nextTotalKg, Simulator.Mods.TotalErgonomics, nextAmmoKg);
+
+                // Refresh live handling, sway, and ADS holding stamina smoothly as heavy boxes/drums burn down
+                // (every >= 0.10 kg depleted -> ~4 rounds of 7.62x54R or ~8 rounds of 5.56x45, zero per-shot spam).
+                if (_lastHandlingAmmoMassKg < 0.0 || Math.Abs(nextAmmoKg - _lastHandlingAmmoMassKg) >= 0.10)
+                {
+                    _lastHandlingAmmoMassKg = nextAmmoKg;
+                    RefreshLocalHandlingAndStamina();
+                }
             }
 
             // Double-barrel duplet fires both barrels together (~1.85x impulse); normal shots use pure physics 1.0x.
@@ -1195,18 +755,29 @@ internal static class RecoilController
             float zScaleComp = 1.0f / Mathf.Clamp(_lastRibcageScale, 0.35f, 2.0f);
             WriteRecoilVectors(effect, in output, zScaleComp);
 
-            // Apply incremental plastic torso yield to MovementContext.Rotation (Pitch < 0 is UP, Yaw > 0 is RIGHT)
-            // and feed back any prone/mounted/vertical-pitch clamp excess so phantom climb never causes dive-back.
-            double appliedCamP = output.DeltaCamPitchDeg;
-            double appliedCamY = output.DeltaCamYawDeg;
+            // Apply incremental plastic torso yield to world-horizon MovementContext.Rotation (Pitch < 0 is UP, Yaw > 0 is RIGHT).
+            // Rotate the camera delta by Q/E LeanRollRad so world-horizon climb stays 100% aligned with the leaned weapon & camera!
+            double leanRad = Simulator.Operator.LeanRollRad;
+            bool hasLean = Math.Abs(leanRad) > 0.02;
+            double leanCos = hasLean ? Math.Cos(leanRad) : 1.0;
+            double leanSin = hasLean ? Math.Sin(leanRad) : 0.0;
+            double worldCamP = hasLean
+                ? (output.DeltaCamPitchDeg * leanCos - output.DeltaCamYawDeg * leanSin)
+                : output.DeltaCamPitchDeg;
+            double worldCamY = hasLean
+                ? (output.DeltaCamPitchDeg * leanSin + output.DeltaCamYawDeg * leanCos)
+                : output.DeltaCamYawDeg;
+
+            double appliedCamP = worldCamP;
+            double appliedCamY = worldCamY;
             double clippedP = 0.0;
             double clippedY = 0.0;
-            if ((Math.Abs(output.DeltaCamPitchDeg) > 1e-6 || Math.Abs(output.DeltaCamYawDeg) > 1e-6)
+            if ((Math.Abs(worldCamP) > 1e-6 || Math.Abs(worldCamY) > 1e-6)
                 && player.MovementContext != null)
             {
                 Vector2 rotBefore = player.MovementContext.Rotation;
-                float newYaw = rotBefore.x + (float)output.DeltaCamYawDeg;
-                float newPitch = rotBefore.y - (float)output.DeltaCamPitchDeg;
+                float newYaw = rotBefore.x + (float)worldCamY;
+                float newPitch = rotBefore.y - (float)worldCamP;
                 if (!float.IsNaN(newYaw) && !float.IsInfinity(newYaw) && !float.IsNaN(newPitch) && !float.IsInfinity(newPitch))
                 {
                     player.MovementContext.Rotation = new Vector2(newYaw, newPitch);
@@ -1214,8 +785,10 @@ internal static class RecoilController
                     appliedCamP = -(rotAfter.y - rotBefore.y);
                     appliedCamY = Mathf.DeltaAngle(rotBefore.x, rotAfter.x);
 
-                    clippedP = output.DeltaCamPitchDeg - appliedCamP;
-                    clippedY = output.DeltaCamYawDeg - appliedCamY;
+                    double worldClipP = worldCamP - appliedCamP;
+                    double worldClipY = worldCamY - appliedCamY;
+                    clippedP = hasLean ? (worldClipP * leanCos + worldClipY * leanSin) : worldClipP;
+                    clippedY = hasLean ? (-worldClipP * leanSin + worldClipY * leanCos) : worldClipY;
                     if (Math.Abs(clippedP) > 1e-4 || Math.Abs(clippedY) > 1e-4)
                     {
                         Simulator.ClipAppliedCameraDelta(clippedP, clippedY);
@@ -1404,7 +977,8 @@ internal static class RecoilController
                 op.LeftStance,
                 op.HasLiveSupportHand,
                 op.LiveSupportReachM,
-                op.LiveSupportDropBelowBoreM);
+                op.LiveSupportDropBelowBoreM,
+                isCantedSight: Math.Abs(op.ReceiverCantRad) > 0.35);
             _lastHandlingEval = eval;
             Vector3 sf = pwa.MotionReact.SwayFactors;
             pwa.MotionReact.SwayFactors = new Vector3(
@@ -1439,7 +1013,8 @@ internal static class RecoilController
                 op.LeftStance,
                 op.HasLiveSupportHand,
                 op.LiveSupportReachM,
-                op.LiveSupportDropBelowBoreM);
+                op.LiveSupportDropBelowBoreM,
+                isCantedSight: Math.Abs(op.ReceiverCantRad) > 0.35);
             _lastHandlingEval = eval;
             pwa.HandsContainer.SwaySpring._dampingRatio = Mathf.Clamp(
                 pwa.HandsContainer.SwaySpring._dampingRatio * (float)eval.SpringDampingMult, 0.25f, 1.5f);
@@ -1681,16 +1256,31 @@ internal static class RecoilController
         op.Ads = pwa.IsAiming;
         op.LeftStance = pwa.LeftStance;
 
-        // Sample & latch real LimbIK LeftPalm/RightPalm per (Ads, LeftStance) posture when idle & settled
+        // Live canted-sight receiver roll (from EFT's smoothed _scopeRotation Y angle; ~ -45 deg on right-rail RDS)
+        // and Q/E lean roll (HandsRotation.Zero.y = SmoothedTilt * PossibleTilt, steady state ~ 2x in deg; + = CW right).
+        // Zero feedback from HandRollDeg!
+        float cantDeg = Mathf.DeltaAngle(0f, pwa._scopeRotation.eulerAngles.y);
+        op.ReceiverCantRad = Math.Abs(cantDeg) >= 2.0f
+            ? SafeMath.Clamp(cantDeg * SafeMath.DegToRad, -1.05, 1.05)
+            : 0.0;
+        float leanDeg = Mathf.Clamp(pwa.SmoothedTilt * pwa.PossibleTilt * 2.0f, -20.0f, 20.0f);
+        op.LeanRollRad = Math.Abs(leanDeg) >= 1.5f
+            ? leanDeg * SafeMath.DegToRad
+            : 0.0;
+
+        // Sample & latch rigid HandsHierarchy IK hand target per (Ads, LeftStance) posture when idle & settled
         bool liveHandsChanged = UpdateLivePostureHands(player, pwa, _localFirearmController, op, deltaTime);
 
-        // Refresh posture-gated handling, sway, and ADS stamina whenever Stance, Shoulder Swap, or Live Hold transitions
+        // Refresh posture-gated handling, sway, and ADS stamina whenever Stance, Shoulder Swap, Canted Sight, or Live Hold transitions
         bool stanceChanged = op.Stance != _lastHandlingStance;
         bool shoulderChanged = op.LeftStance != _lastHandlingLeftStance;
-        if (stanceChanged || shoulderChanged || liveHandsChanged)
+        bool isCantedNow = Math.Abs(op.ReceiverCantRad) > 0.35;
+        bool cantedChanged = isCantedNow != _lastHandlingCanted;
+        if (stanceChanged || shoulderChanged || cantedChanged || liveHandsChanged)
         {
             _lastHandlingStance = op.Stance;
             _lastHandlingLeftStance = op.LeftStance;
+            _lastHandlingCanted = isCantedNow;
             if (RecoilSettings.EnablePhysicsHandling.Value)
             {
                 ApplyHandlingToLocalPwa(pwa);
@@ -1840,222 +1430,6 @@ internal static class RecoilController
         {
             op.WeaponSkillLevel = ResolveWeaponSkillLevel(player.Skills, _activeWeapon);
         }
-    }
-
-    /// <summary>
-    /// Samples EFT's first-person support-hand IK target rigidly inside <c>HandsHierarchy.Self</c>
-    /// (exact scale-free mirror of <c>Player.IkProcess</c>, blending <c>weapon_L_IK_marker</c> toward the deepest
-    /// Left <c>GripPose</c> and shifting from the radiocarpal wrist joint to palm center) and latches it per
-    /// <c>(Ads, LeftStance)</c> posture once the weapon animator is idle and stationary for 60 ms.
-    /// 100% immune to <c>RibcageScaleCurrent</c> FOV scaling and <c>BodyAnimator</c> execution order; zero heap
-    /// allocations; tracks posture-changing holds (e.g. bare PKM Hip-Fire carry handle vs ADS rear-stock cradle).
-    /// </summary>
-    private static bool UpdateLivePostureHands(
-        Player player,
-        ProceduralWeaponAnimation pwa,
-        Player.FirearmController? fc,
-        PhysicsOperatorState op,
-        float deltaTime)
-    {
-        bool prevHas = op.HasLiveSupportHand;
-        double prevReach = op.LiveSupportReachM;
-        double prevDrop = op.LiveSupportDropBelowBoreM;
-
-        // Pistols without a mounted foregrip are always held two-handed around the firing grip; never latch a rifle reach line.
-        if (Simulator.Archetype.IsPistol && !_lastDiag.HasMountedForegrip)
-        {
-            op.HasLiveSupportHand = false;
-            return prevHas;
-        }
-
-        // Wait for 3D-Rigid weapon mount synthesis to settle so weapon-swap frames never latch transient prefab data.
-        if (!_lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal))
-        {
-            op.HasLiveSupportHand = false;
-            _postureStableTime = 0f;
-            _hasPrevPalmSample = false;
-            return prevHas;
-        }
-
-        int slot = (op.Ads ? 2 : 0) | (op.LeftStance ? 1 : 0);
-        if (slot != _lastPostureSlot)
-        {
-            _lastPostureSlot = slot;
-            _postureStableTime = 0f;
-            _hasPrevPalmSample = false;
-        }
-
-        if (_postureHands[slot].Valid)
-        {
-            LatchedPostureHands h = _postureHands[slot];
-            op.HasLiveSupportHand = true;
-            op.LiveSupportReachM = h.ReachM;
-            op.LiveSupportDropBelowBoreM = h.SupportDropBelowBoreM;
-            return prevHas != op.HasLiveSupportHand
-                || Math.Abs(prevReach - op.LiveSupportReachM) > 0.015
-                || Math.Abs(prevDrop - op.LiveSupportDropBelowBoreM) > 0.015;
-        }
-
-        // Not latched yet for this posture: keep static rig active while waiting for idle settle
-        op.HasLiveSupportHand = false;
-        bool changedFromPrev = prevHas;
-
-        if (fc == null || _burstShots > 0 || player.IsSprintEnabled || player.LeftHandInteractionTarget != null)
-        {
-            _postureStableTime = 0f;
-            _hasPrevPalmSample = false;
-            return changedFromPrev;
-        }
-        if (Mathf.Abs(pwa.BlindfireBlender.Value) > 0.25f)
-        {
-            _postureStableTime = 0f;
-            _hasPrevPalmSample = false;
-            return changedFromPrev;
-        }
-        MovementContext? mc = player.MovementContext;
-        if (mc != null && !mc.IsGrounded)
-        {
-            _postureStableTime = 0f;
-            _hasPrevPalmSample = false;
-            return changedFromPrev;
-        }
-        if (fc.IsInReloadOperation() || fc.IsInventoryOpen())
-        {
-            _postureStableTime = 0f;
-            _hasPrevPalmSample = false;
-            return changedFromPrev;
-        }
-        FirearmsAnimator? anim = fc.FirearmsAnimator;
-        if (anim == null || !anim.IsIdling())
-        {
-            _postureStableTime = 0f;
-            _hasPrevPalmSample = false;
-            return changedFromPrev;
-        }
-
-        TransformLinks? hier = fc.HandsHierarchy;
-        Transform? hierRoot = hier != null ? hier.Self : null;
-        Transform? lMarker = hier != null ? hier.GetTransformOutOfRangeSafe(ECharacterWeaponBones.weapon_L_IK_marker) : null;
-        Transform? lGripRef = hier != null ? hier.GetTransformOutOfRangeSafe(ECharacterWeaponBones.weapon_L_hand_marker) : null;
-        PlayerSpring? hc = pwa.HandsContainer;
-        Transform? weaponTf = hc != null ? hc.Weapon : null;
-        Transform? fp = (fc.CurrentFireport != null && fc.CurrentFireport.Original != null)
-            ? fc.CurrentFireport.Original
-            : (hc != null ? hc.Fireport : null);
-        if (hierRoot == null || lMarker == null || weaponTf == null || fp == null)
-        {
-            _postureStableTime = 0f;
-            _hasPrevPalmSample = false;
-            return changedFromPrev;
-        }
-
-        if (!EftWeaponSynthesizer.TryGetRigidTransformRelativeTo(fp, weaponTf, out Vector3 fpLocal, out Quaternion fpRot)
-            || !EftWeaponSynthesizer.TryGetRigidTransformRelativeTo(weaponTf, hierRoot, out Vector3 weaponPosHier, out Quaternion weaponRotHier)
-            || !EftWeaponSynthesizer.TryGetRigidTransformRelativeTo(lMarker, hierRoot, out Vector3 lMarkerPosHier, out Quaternion lMarkerRotHier))
-        {
-            _postureStableTime = 0f;
-            _hasPrevPalmSample = false;
-            return changedFromPrev;
-        }
-
-        Vector3 fwdLocal = fpRot * Vector3.down;
-        if (fwdLocal.sqrMagnitude < 1e-4f) fwdLocal = new Vector3(0f, -1f, 0f);
-        else fwdLocal.Normalize();
-
-        Vector3 upLocal = fpRot * Vector3.forward;
-        if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
-        else upLocal.Normalize();
-
-        Vector3 rightLocal = Vector3.Cross(upLocal, fwdLocal);
-        if (rightLocal.sqrMagnitude < 1e-4f) rightLocal = fpRot * Vector3.right;
-        else rightLocal.Normalize();
-
-        // Mirror Player.IkProcess rigidly in HandsHierarchy.Self space (scale-invariant 1:1 meters)
-        Vector3 wristPosHier = lMarkerPosHier;
-        Quaternion wristRotHier = lMarkerRotHier;
-        if (_cachedLeftGripPose != null && lGripRef != null
-            && EftWeaponSynthesizer.TryGetRigidTransformRelativeTo(lGripRef, hierRoot, out Vector3 lGripRefPosHier, out _)
-            && EftWeaponSynthesizer.TryGetRigidTransformRelativeTo(_cachedLeftGripPose, hierRoot, out Vector3 gripPosHier, out Quaternion gripRotHier))
-        {
-            float markerDist = Vector3.Distance(lMarkerPosHier, lGripRefPosHier);
-            float gripWeight = Mathf.InverseLerp(0.10f, 0f, markerDist);
-            // Reject mid-blend hand transitions (0.05..0.90); allow both full GripPose hold (>=0.90) and
-            // intentional alternate idle holds where the animator moves weapon_L_IK_marker off the grip (<=0.05).
-            if (gripWeight > 0.05f && gripWeight < 0.90f)
-            {
-                _postureStableTime = 0f;
-                _hasPrevPalmSample = false;
-                return changedFromPrev;
-            }
-            wristPosHier = Vector3.Lerp(lMarkerPosHier, gripPosHier, gripWeight);
-            wristRotHier = Quaternion.Slerp(lMarkerRotHier, gripRotHier, gripWeight);
-        }
-
-        Vector3 palmPosHier = GripPoseAnalyzer.WristToLeftPalmCenter(wristPosHier, wristRotHier);
-        Vector3 leftLocal = Quaternion.Inverse(weaponRotHier) * (palmPosHier - weaponPosHier);
-
-        // Sanity-check bounds relative to fireport (rejects mid-equip / holster / off-weapon poses / NaN)
-        float lX = Vector3.Dot(leftLocal - fpLocal, rightLocal);
-        float lY = Vector3.Dot(leftLocal - fpLocal, upLocal);
-        float lBehind = Vector3.Dot(fpLocal - leftLocal, fwdLocal);
-
-        if (float.IsNaN(lX) || float.IsNaN(lY) || float.IsNaN(lBehind)
-            || Mathf.Abs(lX) > 0.22f || lY < -0.24f || lY > 0.24f || lBehind < -0.02f || lBehind > 1.45f)
-        {
-            _postureStableTime = 0f;
-            _hasPrevPalmSample = false;
-            return changedFromPrev;
-        }
-
-        if (!_hasPrevPalmSample)
-        {
-            _prevLeftPalmLocal = leftLocal;
-            _hasPrevPalmSample = true;
-            _postureStableTime = 0f;
-            return changedFromPrev;
-        }
-
-        float dt = Mathf.Clamp(deltaTime, 0.001f, 0.1f);
-        float maxMove = Mathf.Max(0.004f, 0.045f * dt);
-        if (Vector3.Distance(leftLocal, _prevLeftPalmLocal) > maxMove)
-        {
-            _prevLeftPalmLocal = leftLocal;
-            _postureStableTime = 0f;
-            return changedFromPrev;
-        }
-
-        _prevLeftPalmLocal = leftLocal;
-        _postureStableTime += dt;
-        if (_postureStableTime < 0.06f)
-            return changedFromPrev;
-
-        WeaponPhysicsSnapshot s = Simulator.Snapshot;
-        Vector3 pivotBoreLocal = fpLocal - fwdLocal * (float)s.MuzzleDistM;
-        Vector3 firingHandLocal = _lastDiag.HasFiringHandAnchor
-            ? _lastDiag.FiringHandLocal
-            : (pivotBoreLocal + fwdLocal * (float)(s.ArmRig.Active ? s.EffectiveLopM : 0.10));
-
-        double reachM = SafeMath.Clamp(Vector3.Dot(leftLocal - firingHandLocal, fwdLocal), -0.22, 0.60);
-        double dropBelowBoreM = SafeMath.Clamp(-Vector3.Dot(leftLocal - fpLocal, upLocal), -0.20, 0.22);
-
-        _postureHands[slot] = new LatchedPostureHands(firingHandLocal, leftLocal, reachM, dropBelowBoreM);
-        op.HasLiveSupportHand = true;
-        op.LiveSupportReachM = reachM;
-        op.LiveSupportDropBelowBoreM = dropBelowBoreM;
-
-        if (RecoilSettings.VerboseLogging.Value)
-        {
-            string modeTag = $"{(op.LeftStance ? "L-Swap" : "R-Sh")} {(op.Ads ? "ADS" : "Hip")}";
-            string holdKind = dropBelowBoreM < -0.025
-                ? $"OVER-BORE +{-dropBelowBoreM * 100:F1}cm"
-                : (reachM < 0.08 ? "REAR-STOCK" : "UNDER-BORE");
-            string srcTag = _cachedLeftGripPose != null ? "GripPose" : "IKMarker";
-            Plugin.Log.LogInfo(
-                $"[Hands] Latched {Simulator.Archetype.Name} ({modeTag}, {srcTag}): reach={reachM * 100:+0.0;-0.0;0.0}cm " +
-                $"drop={dropBelowBoreM * 100:+0.0;-0.0;0.0}cm ({holdKind}) | L=({lX * 100:+0.0;-0.0;0.0},{lY * 100:+0.0;-0.0;0.0}cm)");
-        }
-
-        return true;
     }
 
     private static int ResolveWeaponSkillLevel(SkillManager skills, Weapon weapon)

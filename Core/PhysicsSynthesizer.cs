@@ -654,14 +654,19 @@ public static class PhysicsSynthesizer
 
             if (!unstockedPistol)
             {
-                double yAboveSupport = comYMeters + boreOffsetM;
+                // Roll cant torque is resisted by the hands cradling the receiver (~20 mm below bore),
+                // not pushed artificially upward by a deep drop-comb stock toe.
+                double rollAxisDropM = Math.Min(boreOffsetM, 0.020);
+                double yAboveSupport = comYMeters + rollAxisDropM;
                 if (yAboveSupport > 0.008 && balanceScale > 1e-4)
                 {
                     double topHeavyTorqueNm = weaponMassKg * 9.81 * (yAboveSupport - 0.008);
                     double rollRef = 0.012 + weaponMassKg * 0.0038;
                     double rollBulkExcess = Math.Max(0.0, iRoll - rollRef);
+                    // Blend roll-bulk excess smoothly from 0 at the 8 mm threshold so crossing it never creates a step cliff
+                    double topBlend = SafeMath.Clamp((yAboveSupport - 0.008) / 0.022, 0.0, 1.0);
                     topHeavyLoad = SafeMath.Clamp(
-                        (topHeavyTorqueNm / 3.6 + rollBulkExcess / 0.052) * balanceScale,
+                        (topHeavyTorqueNm / 3.6 + (rollBulkExcess / 0.052) * topBlend) * balanceScale,
                         0.0, 1.0);
                 }
                 else if (yAboveSupport < -0.004 && boreComScale > 1e-4)

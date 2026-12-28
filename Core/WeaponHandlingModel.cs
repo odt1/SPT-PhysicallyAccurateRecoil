@@ -69,7 +69,8 @@ public static class WeaponHandlingModel
         bool leftStance = false,
         bool hasLiveSupportOverride = false,
         double liveSupportReachM = 0.0,
-        double liveSupportDropBelowBoreM = 0.0)
+        double liveSupportDropBelowBoreM = 0.0,
+        bool isCantedSight = false)
     {
         double inertiaScale = SafeMath.FiniteClamp(handlingInertiaScale, 0.0, 2.5, 1.0);
         double swingScale = SafeMath.FiniteClamp(massSwingScale, 0.0, 2.5, 1.0);
@@ -98,7 +99,8 @@ public static class WeaponHandlingModel
         double balRatio = unstockedPistol ? (s.WeaponMassKg / 3.8) : (s.StandingCantileverNm / 16.5);
         double balTerm = balRatio <= 1.0 ? balRatio : (1.0 + Math.Pow(balRatio - 1.0, 0.78));
         double massTerm = s.WeaponMassKg / 3.8;
-        double topTerm = s.TopHeavyLoad * (0.35 + 0.65 * gravSupport);
+        double effTopHeavy = isCantedSight ? (s.TopHeavyLoad * 0.65) : s.TopHeavyLoad;
+        double topTerm = effTopHeavy * (0.35 + 0.65 * gravSupport);
         double clutterTerm = s.RailClutterLoad * (0.30 + 0.70 * gravSupport);
 
         double effortRaw = ipTerm * 0.44 + balTerm * 0.38 + massTerm * 0.18 + topTerm * 0.62 + clutterTerm * 0.34;
@@ -148,16 +150,16 @@ public static class WeaponHandlingModel
             (1.0 + (iyDelta * 0.21 + s.RailClutterLoad * 0.22) * swingScale * swingPosture) * armPanMult,
             0.76, 2.05);
         double swayRollMult = SafeMath.Clamp(
-            1.0 + (s.TopHeavyLoad * 0.95 + irExcess * 0.22 + s.RailClutterLoad * 0.28 - s.KeelStabilityBonus) * swingScale * swingPosture,
+            1.0 + (effTopHeavy * 0.95 + irExcess * 0.22 + s.RailClutterLoad * 0.28 - s.KeelStabilityBonus) * swingScale * swingPosture,
             0.72, 2.60);
 
         // Subtle aim-in settle sway boost on overloaded / top-heavy builds (never blocks sight picture)
         double aimInSwayAdd = SafeMath.Clamp(
-            (s.StandingOverload * 0.42 + s.TopHeavyLoad * 0.36 + s.RailClutterLoad * 0.22) * swingScale * swingPosture,
+            (s.StandingOverload * 0.42 + effTopHeavy * 0.36 + s.RailClutterLoad * 0.22) * swingScale * swingPosture,
             0.0, 0.55);
 
         // Gentle spring overshoot only above standard carbine inertia (keeps M4/AK snappy)
-        double overshootDrive = Math.Max(0.0, handlingEffort - 1.25) * 0.10 + s.TopHeavyLoad * 0.22;
+        double overshootDrive = Math.Max(0.0, handlingEffort - 1.25) * 0.10 + effTopHeavy * 0.22;
         double springDampingMult = SafeMath.Clamp(1.0 - overshootDrive * swingScale * swingPosture, 0.74, 1.04);
         double springFreqMult = SafeMath.Clamp(1.0 - overshootDrive * 0.75 * swingScale * swingPosture, 0.76, 1.05);
 

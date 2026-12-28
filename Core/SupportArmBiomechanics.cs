@@ -259,6 +259,86 @@ public static class SupportArmBiomechanics
         PmcShoulderFwdM + Math.Sqrt(PmcMaxFingerSpanM * PmcMaxFingerSpanM - PmcShoulderLatM * PmcShoulderLatM);
 
     /// <summary>
+    /// Computes the closed-form support-hand reach distances ahead of the pistol grip (<c>firingHandLocal</c>)
+    /// corresponding to the Optimal elbow sweet spot (115-138 deg) and straight-arm Max Practical limit (180 deg)
+    /// for the active weapon rig and posture. Used by the 3D X-Ray optimal hand-positioning guide.
+    /// </summary>
+    public static bool TryComputeSupportReachZones(
+        in TwoArmRigParams rig,
+        bool leftStance,
+        bool ads,
+        out double optimalMinReachM,
+        out double optimalMaxReachM,
+        out double maxPracticalReachM)
+    {
+        optimalMinReachM = 0.0;
+        optimalMaxReachM = 0.0;
+        maxPracticalReachM = 0.0;
+        if (!rig.Active)
+            return false;
+
+        double dropM = SafeMath.FiniteClamp(rig.SupportHandDropM, -0.20, 0.22, 0.045);
+        double latM = leftStance ? (PmcSameSideLatM + 0.015) : PmcShoulderLatM;
+        double shoulderFwd = leftStance ? (ads ? 0.080 : 0.125) : (ads ? PmcShoulderFwdM : 0.210);
+        double dy = (ads ? 0.055 : 0.120) + Math.Max(-0.08, dropM);
+        double perpSq = latM * latM + dy * dy;
+
+        double effLopM = rig.EffectiveLopM;
+        double ReachForElbowDeg(double elbowDeg)
+        {
+            double rad = elbowDeg * SafeMath.DegToRad;
+            double dSq = PmcUpperArmM * PmcUpperArmM + PmcForearmGripM * PmcForearmGripM
+                - 2.0 * PmcUpperArmM * PmcForearmGripM * Math.Cos(rad);
+            double dz = dSq > perpSq ? Math.Sqrt(dSq - perpSq) : 0.0;
+            double zHandFromButtpad = shoulderFwd + dz;
+            return zHandFromButtpad - effLopM;
+        }
+
+        // Optimal support-arm zone spans 115..138 deg; Extended ends at 180 deg (PmcMaxGripSpanM).
+        optimalMinReachM = SafeMath.Clamp(ReachForElbowDeg(115.0), 0.04, 0.56);
+        optimalMaxReachM = SafeMath.Clamp(ReachForElbowDeg(138.0), optimalMinReachM + 0.02, 0.60);
+        maxPracticalReachM = SafeMath.Clamp(ReachForElbowDeg(178.0), optimalMaxReachM + 0.02, 0.68);
+        return true;
+    }
+
+    /// <summary>
+    /// Computes the Optimal Stock Length-of-Pull (LOP) band behind the pistol grip corresponding to the
+    /// Right Firing Arm's Optimal elbow zone (61..76.5 deg conventional, 61..82 deg bullpup) for the 3D X-Ray guide.
+    /// </summary>
+    public static bool TryComputeOptimalLopBand(
+        in TwoArmRigParams rig,
+        bool leftStance,
+        bool ads,
+        out double optimalMinLopM,
+        out double optimalMaxLopM)
+    {
+        optimalMinLopM = 0.0;
+        optimalMaxLopM = 0.0;
+        if (!rig.Active)
+            return false;
+
+        double dy = SafeMath.FiniteClamp(rig.FiringHandDropM, 0.02, 0.16, 0.075) + 0.025;
+        double latM = leftStance ? (PmcShoulderLatM - 0.005) : PmcSameSideLatM;
+        double perpSq = latM * latM + dy * dy;
+        double dzOffset = leftStance ? (ads ? -0.045 : -0.005) : (ads ? 0.045 : 0.090);
+
+        double LopForElbowDeg(double elbowDeg)
+        {
+            double rad = elbowDeg * SafeMath.DegToRad;
+            double dSq = PmcUpperArmM * PmcUpperArmM + PmcForearmGripM * PmcForearmGripM
+                - 2.0 * PmcUpperArmM * PmcForearmGripM * Math.Cos(rad);
+            double dz = dSq > perpSq ? Math.Sqrt(dSq - perpSq) : 0.0;
+            double lopPalm = Math.Max(0.14, dz - dzOffset);
+            return lopPalm + PmcGripScrewToPalmM;
+        }
+
+        double maxDeg = rig.IsBullpup ? 82.0 : 76.5;
+        optimalMinLopM = SafeMath.Clamp(LopForElbowDeg(61.0), 0.22, 0.40);
+        optimalMaxLopM = SafeMath.Clamp(LopForElbowDeg(maxDeg), optimalMinLopM + 0.03, 0.44);
+        return true;
+    }
+
+    /// <summary>
     /// Evaluates the baseline Right-Shoulder ADS left support-arm triangle (backward-compatible entry point).
     /// </summary>
     public static SupportArmEvaluation Evaluate(

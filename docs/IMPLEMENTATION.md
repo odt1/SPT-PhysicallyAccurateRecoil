@@ -1,158 +1,181 @@
 # Physically Accurate Recoil - Implementation Guide
 
-This document explains how Physically Accurate Recoil works under the hood, what every piece of the mod changes, and why each decision was made, written in plain language. For the full table of ammo database guards and SPT 5 porting steps, see [BALLISTICS_AND_DATA_NOTES.md](BALLISTICS_AND_DATA_NOTES.md).
+This document explains how Physically Accurate Recoil works under the hood, what every subsystem changes, and why each architectural decision was made, written in plain language. For the full table of ammo database guards and SPT 5 porting steps, see [BALLISTICS_AND_DATA_NOTES.md](BALLISTICS_AND_DATA_NOTES.md). For deferred roadmap items, see [TODO.md](TODO.md).
 
 ---
 
 ## 1. Big-Picture Architecture
 
-The repository is deliberately split into three small, cleanly separated projects so the physics engine never gets tangled up with Unity or Escape from Tarkov internals:
+The repository is split into three cleanly separated projects so the physics engine never depends on Unity or EFT internals:
 
-1. **[Core/](../Core/)** (`ODT-PhysicallyAccurateRecoil.Core.dll`): Pure .NET Standard 2.1 with **zero** Unity or EFT references. Holds all data models, ballistic catalogs, ammo sanity guards, part classification rules, physics synthesis, and the 240 Hz recoil simulator. Because it has no game dependencies, it runs directly in unit tests and can transfer verbatim to SPT 5.
-2. **[Client/](../Client/)** (`ODT-PhysicallyAccurateRecoil.dll`): Thin BepInEx 5 client adapter. Reads the local player's equipped weapon, attachments, 3D bones, and operator state, hooks EFT's recoil and rotation methods with 10 Harmony patches, feeds the Core simulator, writes results back into EFT's viewmodel and camera, and draws the F8 Physics Inspector & Live Recoil Visualizer.
-3. **[Tests/](../Tests/)**: Standalone console test runner verifying 1,195 assertions across physics conservation, FPS invariance, live weapon regressions, NaN/Inf fuzzing, visualizer telemetry, offline database auditing (`--audit-db`), and live `Assembly-CSharp.dll` Harmony target verification via Mono.Cecil.
+1. **[Core/](../Core/)** (`ODT-PhysicallyAccurateRecoil.Core.dll`): Pure `.NET Standard 2.1` library with **zero** Unity or EFT references. Houses all SI data models ([Models.cs](../Core/Models.cs)), ballistic catalogs and ammo guards ([BallisticData.cs](../Core/BallisticData.cs)), pure-.NET part classifiers ([PartClassificationRules.cs](../Core/PartClassificationRules.cs)), JSONC override registry ([PartRuleRegistry.cs](../Core/PartRuleRegistry.cs), [SimpleJson.cs](../Core/SimpleJson.cs), [Core/Rules/00-base.jsonc](../Core/Rules/00-base.jsonc)), physics synthesis ([PhysicsSynthesizer.cs](../Core/PhysicsSynthesizer.cs)), the 240 Hz simulator ([RecoilSimulator.cs](../Core/RecoilSimulator.cs)), two-arm PMC biomechanics ([SupportArmBiomechanics.cs](../Core/SupportArmBiomechanics.cs)), 3D handling / stamina / walk-drag solver ([WeaponHandlingModel.cs](../Core/WeaponHandlingModel.cs)), and offline UI burst preview calibration ([WeaponUiPreview.cs](../Core/WeaponUiPreview.cs)).
+2. **[Client/](../Client/)** (`ODT-PhysicallyAccurateRecoil.dll`): Thin BepInEx 5 adapter split cleanly by responsibility:
+   - **Bootstrap & Config**: [Plugin.cs](../Client/Plugin.cs), [RecoilSettings.cs](../Client/Config/RecoilSettings.cs), [ConfigurationManagerAttributes.cs](../Client/Config/ConfigurationManagerAttributes.cs).
+   - **Harmony Hooks**: [RecoilPatches.cs](../Client/Patches/RecoilPatches.cs) (29 verified patches covering shooting, handling, arm stamina, walk motion, weapon inspection, and 3D previews).
+   - **Synthesis & Geometry**: [EftWeaponSynthesizer.cs](../Client/Synthesis/EftWeaponSynthesizer.cs), [RigOverlay3DCapture.cs](../Client/Synthesis/RigOverlay3DCapture.cs), [GripPoseAnalyzer.cs](../Client/Synthesis/GripPoseAnalyzer.cs), [WeaponArchetypeDatabase.cs](../Client/Synthesis/WeaponArchetypeDatabase.cs), [WeaponCustomizerBridge.cs](../Client/Synthesis/WeaponCustomizerBridge.cs).
+   - **Runtime**: [RecoilController.cs](../Client/Runtime/RecoilController.cs) (partial: core loop, canted/lean roll coupling, handling/stamina/walk-drag hooks), [LiveHandTracker.cs](../Client/Runtime/LiveHandTracker.cs) (partial: rigid `HandsHierarchy` live IK palm sampling), [RecoilVisualizerBuffer.cs](../Client/Runtime/RecoilVisualizerBuffer.cs) (partial: burst summary and 2D visualizer ring buffers).
+   - **UI & Overlays**: [WeaponInspectorUi.cs](../Client/UI/WeaponInspectorUi.cs), [ModdingSprayPreviewOverlay.cs](../Client/UI/ModdingSprayPreviewOverlay.cs), [Weapon3DPhysicsOverlay.cs](../Client/UI/Weapon3DPhysicsOverlay.cs), [PhysicsDebugHud.cs](../Client/UI/PhysicsDebugHud.cs).
+3. **[Tests/](../Tests/)** ([Tests/Program.cs](../Tests/Program.cs)): Standalone verification runner executing **1,503 assertions** across physics conservation, FPS invariance, 3D CoM/handling/stamina/walk-drag, two-arm biomechanics, canted roll, live CoM depletion, side-load roll, X-Ray optimal guides, JSONC overrides, NaN/Inf fuzzing, live `Mono.Cecil` verification of all 29 Harmony patches against `Assembly-CSharp.dll`, plus offline `--audit-db` and `--audit-mods` CLI auditors.
 
 ```mermaid
 flowchart LR
-    A["Equipped Weapon, Mods, Ammo & 3D Bones"] --> B["EftWeaponSynthesizer + PartClassificationRules + BallisticCatalog"]
-    B --> C["PhysicsSynthesizer (SI WeaponPhysicsSnapshot)"]
-    D["Operator Stance, Stamina, Injuries, Skills"] --> E["240 Hz RecoilSimulator (3-Stage Pulses + Burgers Torso Yield + Uncoupled Assists)"]
+    A["Equipped Weapon, Mods, Ammo, 3D Meshes & Live IK"] --> B["EftWeaponSynthesizer + GripPoseAnalyzer + PartRuleRegistry"]
+    B --> C["PhysicsSynthesizer (SI Snapshot + 3D Mass/Inertia + TwoArmRig)"]
+    D["Stance, Stamina, Injuries, Skills, Canted Sight & Q/E Lean"] --> E["240 Hz RecoilSimulator (3-Stage Pulses + Burgers Yield + Uncoupled Assists)"]
     C --> E
+    C --> W["WeaponHandlingModel (3D Sway, ADS Speed, Torque Stamina, Walk Drag)"]
     F["Player.Rotate (Mouse Pull-Down / Side Strokes)"] --> E
-    E --> G["NewRecoilShotEffect (Hand Z/Pitch/Yaw/Roll + Camera Cheek Shock)"]
-    E --> H["MovementContext.Rotation (Plastic Camera Climb / Yaw Drift)"]
-    E --> I["F8 PhysicsDebugHud & Live 2D Recoil Visualizer"]
+    E --> G["NewRecoilShotEffect + MovementContext.Rotation"]
+    W --> H["ProceduralWeaponAnimation + Physical.Aim + MovementContext.DirectApplyMotion"]
+    C --> I["WeaponInspectorUi + 2D Spray Preview + 3D Physics X-Ray + F8 HUD"]
 ```
 
 ---
 
-## 2. Reading Weapons, Attachments & 3D Geometry
+## 2. Reading Weapons, Attachments, JSONC Rules & 3D Geometry
 
-### Operating-Action Archetypes ([WeaponArchetypeDatabase.cs](../Client/Synthesis/WeaponArchetypeDatabase.cs))
-EFT's item database does not store how a firearm cycles mechanically (direct impingement vs long-stroke piston vs roller-delayed blowback vs downward-redirected bolt), nor its bolt carrier mass, carrier height above the bore, or whether it is a bullpup. `WeaponArchetypeDatabase` fills in those physical traits in three layers:
-- **Vanilla curated table (`VanillaByTemplateId`)**: Covers vanilla EFT 0.16.9 / SPT 4.1.7 weapons grouped onto reusable firearm-family templates (`Ar15Di`, `Ar10Di`, `ShortPiston556/308`, `Ak545/762`, `BalancedRifle`, `Val9x39`, `LmgLongPiston`, `LmgIntermediatePiston`, `RollerSmg`, `BlowbackSmg`, `VectorSuperV`, `BoltRifle`, `ShotgunPump/Semi/Auto`, and pistol action families).
-- **Isolated third-party mod table (`ThirdPartyByTemplateId`)**: Keeps optional IDs for popular weapon packs separate so they stay easy to audit or prune.
-- **Universal fallback classifier**: Any unknown or future modded gun resolves automatically from its weapon class, caliber, fire modes, and name tokens without needing a hardcoded ID. For example, unknown `machinegun` weapons split automatically by caliber so 5.56/5.45 SAWs (like an M249) get lighter intermediate-caliber bolt mass (`0.48 kg`, `108 mm` travel) instead of inheriting a 7.62x54R PKM's heavy `0.72 kg` / `130 mm` carrier.
-- **Automatic vanilla bypasses**: Stationary HMGs, underbarrel and standalone grenade launchers, flare pistols, rocket launchers, and toy guns bypass to vanilla automatically so we never interfere with non-firearms.
+### Operating-Action Archetypes & JSONC Override Registry ([WeaponArchetypeDatabase.cs](../Client/Synthesis/WeaponArchetypeDatabase.cs), [PartRuleRegistry.cs](../Core/PartRuleRegistry.cs))
+EFT's item database does not store operating mechanism (DI, short-stroke piston, long-stroke piston, roller-delayed, downward Vector, balanced action, blowback, bolt action), carrier mass, carrier height above bore, or bullpup geometry. Resolution follows four ordered layers:
+1. **External JSONC overrides (`overrides/*.jsonc`, `overrides/*.json`)**: Loaded alphabetically from the plugin's `overrides/` folder on top of `00-base.jsonc` via a zero-dependency comment-stripping parser ([SimpleJson.cs](../Core/SimpleJson.cs)). Third-party modders can add new weapons, custom calibers, muzzle categories, adjustable gas blocks, foregrip overrides, and stock overrides by dropping a single `.jsonc` file with no merge conflicts.
+2. **Vanilla curated table (`VanillaByTemplateId`)**: Covers vanilla EFT 0.16.9 / SPT 4.1.7 weapons mapped to reusable firearm-family archetypes.
+3. **Third-party mod overrides**: Shipped cleanly inside `overrides/00-base.jsonc` (31 curated entries covering popular weapon packs) instead of bloating C# switch tables.
+4. **Universal fallback classifier**: Any unrecognized weapon resolves automatically from class, caliber, fire modes, and name tokens (for example splitting intermediate-caliber 5.56/5.45 SAWs from heavy 7.62x54R MMGs). Stationary HMGs, grenade launchers, flare pistols, rocket launchers, and toy guns automatically bypass to vanilla.
 
-### Ammo Reading & Self-Disabling Sanity Guards ([BallisticData.cs](../Core/BallisticData.cs), [EftWeaponSynthesizer.cs](../Client/Synthesis/EftWeaponSynthesizer.cs))
-- On equip, we inspect `weapon.CurrentAmmoTemplate` (with a `weapon.GetCurrentMagazine()?.FirstRealAmmo()` fallback for `CylinderMagazine` revolvers/shotguns when `Cartridges` is null).
-- **Cross-caliber magazine guard**: If a multi-caliber mag holds the wrong caliber for the gun (such as a `.300 BLK` STANAG mag in a `5.56` rifle or a `6.8x51` SR-25 drum in a `7.62x51` X-17), we reject the mismatched round and fall back to the weapon's own caliber rather than synthesizing wrong-caliber physics.
-- **Condition-gated ammo sanitizer (`AmmoDataSanitizer`)**: Covers 31 vanilla + 9 custom calibers in `BallisticCatalog`. Rather than hardcoding template IDs, every rule checks an explicit physical contradiction (e.g., `0.5 * m * v^2` exceeding physical cartridge case energy, wrong-caliber bullet diameter from copy-pasted templates, `0.09g` shotgun pellet typos, full-shell weight pasted into `BulletMassGram`, `0g` rubber batons, or airsoft BBs). If a future update fixes an item upstream, the rule automatically stops firing.
-- We intentionally trust EFT's live `weapon.TotalWeight` and `weapon.SpeedFactor` so felt recoil always matches the actual weight in your hands and the actual velocity your bullets fly at in game.
+### Ammo Reading & Self-Disabling Sanity Guards ([BallisticData.cs](../Core/BallisticData.cs))
+- Reads `weapon.CurrentAmmoTemplate` (with `GetCurrentMagazine()?.FirstRealAmmo()` fallback for `CylinderMagazine` revolvers/shotguns), rejecting mismatched cross-caliber magazines cleanly.
+- `AmmoDataSanitizer` covers 31 vanilla + 9 custom calibers (plus any `overrides/*.jsonc` calibers) using condition-gated physical contradiction checks (cartridge case energy ceiling, bullet diameter mismatch, `0.09 g` shotgun pellet typos, full-shell mass pasted as `BulletMassGram`, `0 g` rubber batons, airsoft BBs). If an upstream item is fixed later, the guard stops firing automatically.
+- Live `weapon.TotalWeight` and `weapon.SpeedFactor` are always trusted so felt recoil stays synchronized with in-game weapon weight and ballistics.
 
-### Pure-.NET Part Classification Rules ([PartClassificationRules.cs](../Core/PartClassificationRules.cs))
-All attachment classification logic lives in `Core` with zero EFT/Unity types so it can be audited offline against any `items.json`:
-- **Outermost muzzle tree priority**: Every muzzle device receives a priority tier: `4` True Silencer -> `3` Forward Blast Diffuser (`IsBlastDiffuserShroud`) -> `2` Open Muzzle Brake / Compensator -> `1` Active Flash Hider / `muzzleCombo` -> `0` Bare Thread Protector / Mounting Adapter. The highest-priority (then deepest) device governs gas physics while the entire tree's weight stays in `MuzzleWeightKg`, and the highest-priority inner covered device is recorded cleanly for HUD/log diagnostics (e.g. `BMD 762 over [DGN762B]`).
-- **Blast diffuser shrouds**: Recognizes forward blast-forwarding shrouds (`Lantac BMD`, `Ferfrans CRD`, `SureFire Warden`, linear compensators, blast regulators/shields/jackets) while excluding bare mounting adapters (`BMD A3`) and barrel handguard shrouds (`UZI vented barrel shroud`). Checked before brake brand tokens so `Lantac BMD` never gets misclassified as an open `Lantac` brake.
-- **Suppressor and brake edge cases**: Separates true low-backpressure flow-through cans (`SLX68`, `HUXWRX`, `OSS`, `Print-X`, `Ventum`, `Velos`) from conventional baffled cans; catches modded barrels erroneously parented as `Silencer` (like `Colt RO991 13.8"`); catches open brakes mistakenly tagged `muzzleModType=silencer`; keeps active brakes nerfed down to `-0.5%` by `ItemPropertyBackport` alive instead of mistaking them for thread caps; and separates pure flash hiders (`USGI A2`, 3-prong/4-prong, `SF3P`, `KX3`, etc.) from actual brakes because EFT's `EMuzzleType` enum has no flash-hider entry.
-- **Factory ported/compensated pistol barrels**: Recognizes integral compensated barrels with no child muzzle slot (`G17 comp`, `G18C comp`) down to `-0.5%` recoil so `ItemPropertyBackport` tweaks (like `-2.9%` on `G18C comp`) still receive proper compensator physics.
-- **Exact barrel length parsing**: `TryParseBarrelLengthInches` parses metric (`508mm`, `750мм`) and imperial (`14.5 inch`, `23.5-inch`, `13.8"`) barrel specs directly from template/localized names while strictly rejecting caliber strings (`< 65 mm` or preceded by `x`/`×`). Across all 174 vanilla barrels, 174/174 parse cleanly (`4.0"` to `29.7"`), keeping uncorking gas pressure accurate even when suppressors are mounted or mods alter barrel `Velocity%`.
-- **Stock subtree & chassis isolation**: Walks only `mod_stock*` subtrees (ignoring `Stock`-parented accessories mounted on `mod_tactical*` rails), rejects non-buttstock accessories/pistol grips/end caps even if `HasShoulderContact` is true, requires stripped rifle chassis and bare buffer tubes to have a populated child buttstock slot (while allowing optional rubber buttpads on complete stocks), recognizes thumbhole rifle stocks parented as `PistolGrip`, classifies precision folding stocks (`T-5000M`, `AXMC`, `TRG`, `SCAR`, `SPEAR`) as rigid `Inline` instead of flimsy wire folders, and gives clip-on pistol stocks (`GLR-17`, `APB`) realistic wire/clip coupling vs full `Inline` for heavy carbine conversion chassis.
-- **Foregrips & adjustable gas blocks**: Ignores carry handles parented as `Foregrip`, and only credits genuinely adjustable gas blocks (`JP GS-5/6`, `SPEAR`, `MCX`, `SCAR`, `FAL`, `SVDS`, `HK417`, `Superlative`, etc.) while ignoring fixed low-profile blocks and heavy AK gas-tube handguards.
+### Pure-.NET Part Classification & Continuous 3D Foregrip Pose ([PartClassificationRules.cs](../Core/PartClassificationRules.cs), [GripPoseAnalyzer.cs](../Client/Synthesis/GripPoseAnalyzer.cs))
+- **Outermost muzzle tree priority**: `4` True Silencer -> `3` Forward Blast Diffuser (`Lantac BMD`, `Ferfrans CRD`, `SureFire Warden`, linear comps) -> `2` Open Muzzle Brake / Compensator -> `1` Flash Hider / `muzzleCombo` -> `0` Thread Cap / Adapter. The highest-priority (then deepest) device drives gas physics while every device in the tree keeps its mass in `MuzzleWeightKg`.
+- **Suppressors, brakes & ported pistol barrels**: Separates flow-through cans (`SLX68`, `HUXWRX`, `OSS`, `Print-X`, `Ventum`, `Velos`) from baffled cans; catches barrels parented as `Silencer`; preserves active brakes nerfed down to `-0.5%` by balance mods; recognizes integral compensated pistol barrels (`G17 comp`, `G18C comp`); and parses exact barrel lengths (`174/174` vanilla barrels and `25/25` tested modded barrels) while rejecting caliber tokens.
+- **Stocks, chassis, rubber buttpads & enhanced buffers**: Walks only `mod_stock*` subtrees, validates stripped chassis / bare buffer tubes require a child buttstock, recognizes thumbhole stocks parented as `PistolGrip`, separates precision folding stocks (`Inline`) from flimsy wire folders, gives clip-on pistol stocks (`GLR-17`, `APB`) realistic coupling, credits rubber recoil buttpads (`6G15U`, `MOE RBP`, `DD TCS`, etc.) for cheek-shock and slip damping, and credits enhanced buffer tubes and genuinely adjustable gas blocks (`JP GS-5/6`, `SPEAR`, `SCAR`, `FAL`, `SVDS`, `HK417`, etc.) for Stage-2 carrier smoothing.
+- **Continuous 3D foregrip pose analysis (`GripPoseAnalyzer`)**: Inspects the foregrip prefab's actual `LeftHand` bone pose/bounds to produce continuous `AngledBias` (`-1` Vertical to `+1` Angled), `Cant45Score` (e.g. `Zenit RK-1/B-25U`), and `EnclosedScore` (e.g. `Hera CQR`) metrics with zero artificial classification cliffs, falling back smoothly to name/template heuristics offline.
 
-### Rigid Unscaled 3D Geometry & WeaponCustomizer Bridge ([EftWeaponSynthesizer.cs](../Client/Synthesis/EftWeaponSynthesizer.cs), [WeaponCustomizerBridge.cs](../Client/Synthesis/WeaponCustomizerBridge.cs))
-- Measuring bone positions in Unity world space breaks in EFT because `RibcageScaleCurrent` compresses the weapon hierarchy dynamically with FOV and animations. Instead, `TryGetRigidTransformRelativeTo` walks `localPosition` and `localRotation` up to `HandsContainer.Weapon` while completely ignoring `localScale`.
-- **Muzzle distance (`L_muz`)**: When a `PistolGrip` bone exists, we measure exact rigid `PistolGrip -> Fireport` distance and add the physical shoulder-behind-grip offset (`28 cm` conventional stocked, `33 cm` bullpup, `10 cm` stockless, `8 cm` unstocked pistol). When a gun has an integral grip (`!hasPistolGripBone`), we project `Fireport` from `weapon_root` and shift `-18 cm` forward when a long rifle/shotgun has no effective buttstock (`fpDot > 0.55`, such as a stockless `MP-153` whose `weapon_root` stays at the absent buttpad) so stockless guns never measure longer than stocked ones.
-- **Live foregrip reach**: Projects the equipped `Foregrip` bone (plus any moved ancestor rail mount!) relative to `PistolGrip` along the barrel axis so longer handguards and forward grip placements directly increase hand leverage.
-- **Soft-reflection WeaponCustomizer integration**: `WeaponCustomizerBridge` probes `Tyfon.WeaponCustomizer` via reflection (zero hard DLL dependency, re-probed in `Plugin.Start()` after all plugins finish loading) and reads each bone's unscaled parent-local `Position - OriginalPosition` delta. Stock axial shifts extend or shorten rotational inertia, stock vertical shifts raise or lower the bore-to-shoulder lever arm `h`, and both are clamped (`±10 cm` axial, `±15 mm` vertical by default, tunable in F12) to prevent zero-recoil floating-part exploits.
-- **Deferred prefab mount retry**: Because EFT finishes attaching the new weapon prefab to `HandsContainer` a frame or two after `SubscribeToWeapon`, `RecoilController.OnUnityUpdate` retries rigid 3D sampling for up to 15 frames and stops immediately once `3D-Rigid` resolves (or after 2 mounted frames so integral-grip pistols never spam resynths).
+### Rigid Unscaled 3D Geometry, Mass Points & WeaponCustomizer Bridge ([EftWeaponSynthesizer.cs](../Client/Synthesis/EftWeaponSynthesizer.cs), [RigOverlay3DCapture.cs](../Client/Synthesis/RigOverlay3DCapture.cs), [WeaponCustomizerBridge.cs](../Client/Synthesis/WeaponCustomizerBridge.cs))
+- All 3D coordinates are sampled in unscaled weapon-local space (`TryGetRigidTransformRelativeTo` walks `localPosition` and `localRotation` ignoring `localScale`) so EFT's dynamic `RibcageScaleCurrent` FOV compression never distorts lengths or mass coordinates.
+- **Shared firing-hand anchor (`TryResolveFiringHandAnchor`)**: Single 5-priority resolver (`HandsHierarchy` right-palm IK -> `mod_pistol_grip` bone -> receiver grip heuristic -> `weapon_root` -> fireport fallback) shared by both physics synthesis and 3D X-Ray overlay capture.
+- **True 3D per-part mass distribution (`MassDistribution3D`)**: Projects every mounted `Mod` prefab's combined `Renderer` bounds center into bore-aligned coordinates `(X = right, Y = up, Z = forward from buttpad)`, computing exact `SumMx/My/Mz`, `SumMxx/Myy/Mzz`, magazine `(MagX, MagY, MagZ)`, and above-bore / below-bore / off-axis mass totals.
+- **Soft-reflection WeaponCustomizer bridge**: Reads unscaled parent-local `Position - OriginalPosition` deltas from `Tyfon.WeaponCustomizer` (zero hard DLL dependency) so sliding foregrips, extending stocks, or raising cheek combs updates live reach, LOP, inertia, bore offset, 2D spray preview, and 3D X-Ray brackets immediately within F12 safety clamps.
 
 ---
 
-## 3. Physics Synthesis ([PhysicsSynthesizer.cs](../Core/PhysicsSynthesizer.cs))
+## 3. Physics Synthesis & Two-Arm Biomechanics ([PhysicsSynthesizer.cs](../Core/PhysicsSynthesizer.cs), [SupportArmBiomechanics.cs](../Core/SupportArmBiomechanics.cs))
 
-`PhysicsSynthesizer.Synthesize` turns the archetype, ammo, and mod inputs into a single immutable `WeaponPhysicsSnapshot` in SI units (`kg`, `m`, `s`, `N*s`, `N*m*s`, `J`):
+`PhysicsSynthesizer.Synthesize` transforms weapon, ammo, mod, and 3D mass inputs into an immutable SI `WeaponPhysicsSnapshot`:
 
-1. **Mass breakdown**: Starts from live `TotalWeaponWeightKg`, subtracts barrel, muzzle tree, stock, and live magazine ammo mass (clamped safely) to isolate core chassis mass without double-counting.
-2. **Momentum (`p_tot = p_bullet + p_gas`)**:
-   - Bullet momentum is simply `ejectaMass * actualVelocity`.
-   - Propellant gas mass is estimated thermodynamically from muzzle kinetic energy and bounded by the cartridge's physical case capacity (`MaxPowderMassG`), with a smooth continuous gas exit velocity ramp (`1080..1480 m/s` across `320..850 m/s`, fixed `1220 m/s` for smoothbore shotguns) so there are zero step cliffs across ammo speeds.
-   - Shorter barrels than the archetype's reference barrel uncork at higher pressure (`(barrelIn / refBarrelIn)^-0.28`), creating sharper gas impulse and blast.
-3. **Rotational inertia tensor (`I_p`, `I_y`, `I_r`)**: Sums `m_i * r_i^2` for stock, core receiver, loaded magazine, distributed barrel rod, and tip-mounted muzzle weight at `L_muz`, shifting the pivot by WeaponCustomizer stock extension. Bullpups pull core/mag closer to the shoulder while keeping distributed chassis and barrel inertia realistic.
-4. **Gas-only muzzle physics**:
-   - **MuzzleBrake**: Multi-chamber rearward-angled baffles can deflect gas up to `95%` (tunable up to `130%` for rearward deflection), cutting `~25-40%` total impulse on high-gas supersonic rifles while increasing side blast (`1.45x`).
-   - **Compensator**: Moderate gas cut plus upward-vented port torque (`compPortFrac * pGasRaw * L_muz`), capped at `85%` of bore torque so extreme sliders can never force a muzzle downward.
-   - **Suppressor vs FlowSuppressor**: Baffled cans trap/cool more gas (larger impulse cut, higher bolt backpressure); flow-through cans vent forward cleanly (smaller impulse cut, minimal backpressure). Both add muzzle-tip mass to `I_p`/`I_y` and sharply reduce muzzle blast.
-   - **BlastDiffuser**: Outer forward shroud (BMD / CRD / Warden) channels side-baffle jets forward, retaining only modest expansion damping (`~12-24%` gas cut -> `~4-8%` total impulse cut), zero comp torque, zero backpressure, and `0.65x` blast concussion (less than half of an open brake).
-   - **FlashHider**: Minimal gas redirection (`<=10%` gas cut) and mild blast softening.
-5. **Stock coupling & bore lever arm (`h`)**:
-   - Stock quality uses realistic diminishing returns (default baseline `84%` for a basic unfolded stock scaling smoothly toward `95%` on top stocks) so upgrading stocks matters without turning meta builds into laser guns.
-   - `Inline` stocks align closest to the bore axis, `DropComb` adds `+7 mm`, `WireOrFolding` adds `+5 mm` and flexes slightly (`0.86x` coupling), `FoldedOrNone` carbines drop to `5%` coupling with `+22 mm` push-pull pivot, and bare handguns pivot around the locked wrists (`+20 mm` below web-of-hand height over bore, `0%` shoulder coupling).
-   - Raising a stock comb in WeaponCustomizer directly reduces `h`.
-6. **Hand leverage & ergonomics**: Combines normalized support-hand reach (`±14%` half-span, with a `+5 cm` forward grip-offset adjustment for bullpups), diminishing foregrip leverage, and a subtle ergonomics handling factor (`±12%` half-span by default).
-7. **Operating action 3-stage BCG profile**: Computes carrier rearward impulse (`Stage 2`), return impulse (`Stage 3`), bottom-out time, duration, return time, and carrier pitch lever for all 9 `ActionType`s. Carrier speed scales gently with cartridge impulse (so subsonic rounds cycle softer than magnums), scales with suppressor backpressure and adjustable gas-block cuts, and uses realistic `<45 ms` pistol slide return timing so 1200 RPM machine pistols complete each cycle before the next shot.
+1. **Momentum & Gas Uncorking**: Computes `p_bullet = m_ej * v`, thermodynamically bounded propellant gas momentum with a smooth velocity exit-speed ramp (`1080..1480 m/s`), and barrel-length uncorking pressure scaling `(barrelIn / refBarrelIn)^-0.28`.
+2. **True 3D CoM, Inertia Tensor & Balance**:
+   - Sums exact parallel-axis `I_pitch`, `I_yaw`, and `I_roll` from `MassDistribution3D` (falling back smoothly to slot geometry offline) plus WeaponCustomizer stock shifts and distributed barrel rod inertia (`m * L^2 / 12`).
+   - Computes `StandingCantileverNm = weaponMassKg * 9.81 * comZMeters`, `StandingOverload`, and `RailClutterLoad` (penalizing stacked tactical lights/lasers instead of buffing recoil).
+   - **Bore-centered above/below/lateral balance**: Uses the hand-cradle roll axis `rollAxisDropM = Math.Min(boreOffsetM, 0.020)` so bare drop-comb rifles do not incur phantom top-heaviness. Above-support CoM drives smooth, cliff-free `TopHeavyLoad` (blending `rollBulkExcess` continuously from `0` across `8..30 mm`); below-support CoM drives `KeelStabilityBonus`; and lateral `ComXMeters` drives real asymmetric yaw lever `AsymYawLeverM = -ComX * 0.60`.
+3. **Muzzle, Stock, Part-Parity & Operating Cycle**: Applies outermost gas-only muzzle physics, diminishing-return stock coupling (`Inline` / `DropComb` / `WireOrFolding` / `FoldedOrNone` / pistol wrist pivot), tunable `PartParityScale` (`0%` Pure Sim to `150%`) for foregrip/handguard/pistol-grip/upper-receiver stat bleed-in, and 3-stage BCG pulse profiles (with single-stage zero-BCG handling for manual bolt-action rifles).
+4. **Two-Arm PMC Biomechanics (`SupportArmBiomechanics`)**:
+   - Models upper-arm (`0.315 m`) and forearm (`0.275 m`) triangles from real PMC shoulder mounts for both the **left support arm** (sweet-spot elbow `100..130 deg`, optimal reach `26..36 cm`, physical lockout cap at `180 deg`) and **right firing arm** (stock LOP fit `29..36 cm`, cramped `< 26 cm` vs overstretched `> 38 cm` penalties, pistol-grip wrist ergonomics).
+   - Dynamically re-evaluates for right-shoulder ADS, hip-fire, and left-shoulder swaps (including 45-deg canted grip off-shoulder synergy and live `HandsHierarchy` palm overrides).
+   - Exposes closed-form inverse solvers (`TryComputeSupportReachZones` and `TryComputeOptimalLopBand`) used directly by the 3D X-Ray overlay to draw accurate green optimal brackets and the red `180 deg` max-reach cap along any gun.
 
 ---
 
-## 4. Real-Time 240 Hz Simulator ([RecoilSimulator.cs](../Core/RecoilSimulator.cs))
+## 4. Real-Time 240 Hz Simulator & Handling / Stamina / Walk Model ([RecoilSimulator.cs](../Core/RecoilSimulator.cs), [WeaponHandlingModel.cs](../Core/WeaponHandlingModel.cs))
 
-### FPS-Invariant Analytical Integration
-- Each `Step(dt, isTriggerHeld)` advances in fixed `1 / 240 s` substeps using an exact closed-form integral of raised-cosine force pulses over `[t0, t1]` stored in a pre-allocated 64-slot ring buffer (zero heap allocations).
-- Because the pulse area is integrated analytically rather than point-sampled, firing at 50 Hz (EFT `FixedUpdate`), 60 Hz, or 240 Hz produces mathematically identical trajectories (`0.000000°` drift).
+### 240 Hz Analytical Pulse Integration & Conservation
+- `Step(dt, isTriggerHeld)` integrates raised-cosine force pulses analytically over fixed `1 / 240 s` substeps in a pre-allocated 64-slot ring buffer (zero heap allocations, `0.000000 deg` drift across 50/60/240 Hz).
+- Strictly conserves `Stage 1 + Stage 2 + Stage 3` angular momentum (`0.000%` leak), adds rifling spin torque on rifled barrels, and adds asymmetric side-load roll impulse (`pTot * ComXMeters * 0.22`) whenever heavy off-axis side gear sits off centerline.
+- **45-deg Canted Sight & Q/E Lean Coupling**: `FireShot` rotates Stage 1/2/3 bore-plane pitch/yaw torques by `PhysicsOperatorState.ReceiverCantRad` so canted-sight recoil kicks cleanly up-and-sideways along the canted receiver axis (with zero feedback loop from elastic roll chatter), while `RecoilController.TryHandleFixedUpdate` rotates world-horizon `MovementContext.Rotation` camera climb by `LeanRollRad` (and inverse-rotates clamp feedback).
+- **Live Ammo & 3D CoM Depletion**: `UpdateAmmoAndWeight` updates live `AmmoMassKg` and calls `RecomputeSnapshot()`, recomputing full 3D `(CoM_x, CoM_y, CoM_z)`, `StandingCantileverNm`, and inertia tensor on the fly. Whenever depleted ammo mass crosses `>= 0.10 kg`, `RecoilController` refreshes live handling/sway/stamina targets smoothly.
+- **Uncoupled Assists & Compensation-Aware Mouse Control**: `InBurstAutoComp` waits for human reaction delay (`~150 ms`) so Shot 1 is mathematically invariant; `FilterExternalMouseInput` unwinds assist/torso buffers before camera rotation for exact `1:1` mouse feel and zero post-burst floor dives, while `PurePhysicsCS` passes mouse input through 100% raw.
 
-### Strict Momentum Conservation & Biomechanics
-- **Angular momentum conservation**: When an internal bolt carrier accelerates rearward to `p_bcg` at height `bcgLever`, Newton's 3rd Law applies an equal forward reaction `-p_bcg * bcgLever` during Stage 1. Summing `Stage 1 + Stage 2 + Stage 3` torque equals `p_tot * h - compTorque` with `0.000%` leak across every operating action.
-- **Arm & shoulder dynamics**: Separate physically calibrated stiffness and inertia parameters handle unstocked handguns (crisp wrist pitch flip + firm two-hand lateral yaw triangle), stockless carbines (two-hand push-pull stiffness), and shouldered rifles. Stance multipliers (`Standing`, `Crouched`, `Prone`, `Mounted`, `Bipod`, `Hip-fire`, `Moving`, `ArmInjured`, `Stamina`) adjust effective mass, stiffness, pure damping ratio, and postural yield cleanly so braced positions stay crisp rather than sluggishly overdamped.
-- **Velocity-space Burgers torso yield + Bingham threshold**: Converts sustained muzzle deflection into permanent camera/torso climb without single-shot downward undershoot. A postural yield threshold and rotational inertia resistance term ensure heavier, higher-inertia rifles genuinely climb less permanently than lightweight carbines, and unstocked pistols absorb most recoil elastically in the wrists instead of pitching your torso backward.
-- **Cheek-weld / blast head shock**: A separate critically damped 3.2 Hz transient driven by rearward shoulder acceleration and muzzle blast gives a crisp visual head punch without ever drifting your aim point.
-
-### Uncoupled Assists, Compensation-Aware Control & Optional Skills
-- **Strictly uncoupled assists**: `InBurstAutoComp` only ramps in after the shooter's human reaction delay (`~150 ms` neutral baseline) during active bursts, so Shot 1 is mathematically identical at `0%` and `100%` assist. `AutoRecovery` only runs after trigger release. In `PurePhysicsCS` (`AutoRecovery == 0%`), settled torso climb silently folds into `_aimPitch`/`_aimYaw` so switching presets live later never yanks your camera.
-- **Compensation-Aware mouse control (`FilterExternalMouseInput`)**: Whenever the player moves the mouse opposite current recoil climb/drift, `FilterExternalMouseInput` unwinds `_torsoPitch`/`_torsoYaw` and `_uncompPitch`/`_uncompYaw` first. That stops `AutoRecovery` from pulling into the floor after you already pulled down manually, and when `CameraClimbScale < 100%`, it splits the movement between lowering the hand tilt (`1 - camScale`) and rotating the camera (`camScale + remainder`) so total muzzle movement stays an exact `1:1` match to your mouse. At `CameraClimbScale == 100%`, camera deltas pass through 100% unmodified.
-- **Optional RPG skills**: `EnableRecoilControl` (tightens horizontal yaw scatter, shortens reaction delay, increases torso bracing) and `EnableWeaponSkill` (increases grip stiffness, adds bonus ergonomics, speeds sight recovery) both default to **OFF** so every weapon behaves consistently from Level 1 to Level 51 unless you opt in.
+### 3D Handling, Torque Arm Stamina & Directional Walk-and-Shoot ([WeaponHandlingModel.cs](../Core/WeaponHandlingModel.cs))
+- **`EvaluateHandling`**: Converts live `(I_pitch, I_yaw, I_roll)`, `StandingCantileverNm`, `TopHeavyLoad` (trimmed 35% when aiming through a canted offset sight), `KeelStabilityBonus`, `RailClutterLoad`, and live two-arm biomechanics into ADS speed, pitch/yaw/roll sway multipliers, aim-in settle sway, and subtle heavy-gun spring overshoot, scaled cleanly across stances (Standing / Crouch / Prone / Mounted / Bipod).
+- **`ComputeAdsHoldingDrainPerSec` & `ComputePhysicalAimMass`**: Maps standing gravity torque + top-heavy wrist load onto a Rohmert super-linear endurance curve anchored around `~30 s` standing ADS for an unmodded loaded PKM (`~61 Nm`), then converts that rate back into the equivalent `mass` argument for EFT's native `Physical.Aim(float mass)` so Strength skill, stims, arm injuries, crouch/prone, and mounting continue working 100% natively.
+- **Dynamic Firing Stamina Drain**: Deducts tunable per-shot arm stamina proportional to shot impulse and cantilever load down to a configurable soft floor (`10%` default) so prolonged standing sprays fatigue your arms without completely zeroing stamina on a single burst.
+- **Directional Walk-and-Shoot Drag (`ComputeWalkRecoilDragFactor`)**: Projects the player's horizontal velocity onto weapon forward aim; moving forward while firing heavy rounds applies rearward momentum drag to `MovementContext.DirectApplyMotion`, while walking backward shifts balance rearward and increases climb/bounce.
 
 ---
 
-## 5. EFT Runtime Hooks & Safety ([RecoilPatches.cs](../Client/Patches/RecoilPatches.cs), [RecoilController.cs](../Client/Runtime/RecoilController.cs))
+## 5. EFT Runtime Hooks, Live IK & Safety ([RecoilPatches.cs](../Client/Patches/RecoilPatches.cs), [RecoilController.cs](../Client/Runtime/RecoilController.cs), [LiveHandTracker.cs](../Client/Runtime/LiveHandTracker.cs))
 
-### The 10 Harmony Patches
+### All 29 Verified Harmony Patches
 
-| Patch | Target Method | What It Does |
-| --- | --- | --- |
-| `ShotEffectorSubscribePatch` | `ShotEffector.SubscribeToWeapon` (Postfix) | Binds local player, derives live Unity axis signs, checks special-weapon bypasses, and runs initial weapon synthesis + deferred 3D mount retry. |
-| `ShotEffectorParamsChangedPatch` | `ShotEffector.OnWeaponParametersChanged` (Postfix) | Re-synthesizes live when you fold/unfold a stock, swap a suppressor, reload a different mag, or edit parts mid-session. |
-| `FirearmShotPrefixPatch` | `Player.FirearmController.Shot` (Prefix) | Hands off the exact fired `AmmoTemplate` and double-barrel `multiShot` flag to `AddRecoilForce` (zero-alloc fast path for the active weapon). |
-| `FirearmLauncherShotPatch` | `Player.FirearmController.LauncherShot` (Prefix) | Marks underbarrel/grenade launcher shots to bypass cleanly to vanilla. |
-| `NewRecoilAddForcePatch` | `NewRecoilShotEffect.AddRecoilForce` (Prefix) | Intercepts local-player shot impulse, depletes fired cartridge mass without LINQ tree walks, handles duplets and hyperburst scales, and queues the 3-stage physics shot. |
-| `NewRecoilFixedUpdatePatch` | `NewRecoilShotEffect.FixedUpdate` (Prefix) | Suppresses secondary `WeaponRecoil` curves, polls stance/stamina/injury/skills, steps the 240 Hz simulator, writes FOV-normalized recoil vectors, applies plastic camera climb with clamp feedback, and feeds burst/visualizer buffers. |
-| `PwaSuppressCameraFollowPatch` | `ProceduralWeaponAnimation.AddHandRecoilRotateToCamera` (Prefix) | Stops vanilla ADS camera from double-rotating on top of our `HandRotationRecoil.Current`. |
-| `PwaClearPreviousWeaponPatch` | `ProceduralWeaponAnimation.ClearPreviousWeapon` (Postfix) | Restores vanilla `WeaponRecoil`, clears transient state, and resets HUD/visualizer when holstering to melee, meds, grenades, or leaving the Hideout range. |
-| `PlayerRotatePatch` | `Player.Rotate` (Prefix + Postfix) | Measures exact post-sensitivity, post-zoom, post-clamp player mouse movement for `CompensationAware` filtering and live HUD mouse-stroke telemetry. |
-| `GameWorldDisposeResetPatch` | `GameWorld.Dispose` (Prefix) | Cleanly resets all session references and restores vanilla state when exiting a raid or Hideout. |
+| Group | Patch | Target Method | Purpose |
+| --- | --- | --- | --- |
+| **Recoil Core (10)** | `ShotEffectorSubscribePatch` | `ShotEffector.SubscribeToWeapon` (Postfix) | Binds local player, derives Unity axis signs, checks special-weapon bypasses, runs synthesis + deferred 3D mount retry. |
+| | `ShotEffectorParamsChangedPatch` | `ShotEffector.OnWeaponParametersChanged` (Postfix) | Re-synthesizes live on stock fold/unfold, muzzle/mag swap, or mid-session mod edit. |
+| | `FirearmShotPrefixPatch` | `Player.FirearmController.Shot` (Prefix) | Passes fired `AmmoTemplate` and `multiShot` flag to `AddRecoilForce` (zero-alloc). |
+| | `FirearmLauncherShotPatch` | `Player.FirearmController.LauncherShot` (Prefix) | Marks UBGL / launcher shots to bypass to vanilla. |
+| | `NewRecoilAddForcePatch` | `NewRecoilShotEffect.AddRecoilForce` (Prefix) | Intercepts local shot impulse, depletes cartridge weight, triggers dynamic firing stamina drain and walk drag, queues 3-stage shot. |
+| | `NewRecoilFixedUpdatePatch` | `NewRecoilShotEffect.FixedUpdate` (Prefix) | Polls stance/cant/lean/live-IK/skills, steps 240 Hz sim, writes FOV-normalized recoil, applies lean-rotated camera climb with clamp feedback, refreshes live CoM depletion handling. |
+| | `PwaSuppressCameraFollowPatch` | `ProceduralWeaponAnimation.AddHandRecoilRotateToCamera` (Prefix) | Prevents vanilla ADS camera from double-rotating on top of `HandRotationRecoil.Current`. |
+| | `PwaClearPreviousWeaponPatch` | `ProceduralWeaponAnimation.ClearPreviousWeapon` (Postfix) | Restores vanilla recoil/handling state and clears transient HUD/IK buffers on holster. |
+| | `PlayerRotatePatch` | `Player.Rotate` (Prefix + Postfix) | Measures post-sensitivity, post-zoom mouse deltas for `CompensationAware` filtering and visualizer meters. |
+| | `GameWorldDisposeResetPatch` | `GameWorld.Dispose` (Prefix) | Cleanly resets all session references, preview overlays, and vanilla state on raid/Hideout exit. |
+| **Handling, Stamina & Walk (7)** | `BreathEffectorOnShotPatch` | `BreathEffector.OnShot` (Prefix) | Suppresses vanilla random breath-kick spikes when PAR drives firing kinematics. |
+| | `FirearmUpdateHipInaccuracyPatch` | `Player.FirearmController.UpdateHipInaccuracy` (Postfix) | Neutralizes vanilla laser-pointer hip-fire recoil buff when `DisableVanillaLaserHipfireMagic` is enabled. |
+| | `PwaUpdateWeaponVariablesPatch` | `ProceduralWeaponAnimation.UpdateWeaponVariables` (Postfix) | Applies PAR 3D handling ADS speed and heavy-gun spring damping/frequency to local PWA. |
+| | `PwaUpdateSwayFactorsPatch` | `ProceduralWeaponAnimation.UpdateSwayFactors` (Postfix) | Applies 3D inertia, top-heavy/keel, canted-sight, and two-arm sway multipliers. |
+| | `PwaUpdateSwaySettingsPatch` | `ProceduralWeaponAnimation.UpdateSwaySettings` (Postfix) | Applies aim-in settle sway and roll sway scaling without breaking `BreathEffector` ownership. |
+| | `PhysicalAimPatch` | `Physical.Aim` (Prefix) | Replaces vanilla weight argument with PAR's torque-equivalent `mass` while keeping native Strength/injury/stance scaling intact. |
+| | `MovementDirectApplyMotionPatch` | `MovementContext.DirectApplyMotion` (Prefix) | Applies forward walk-and-shoot recoil momentum drag to local horizontal movement. |
+| **Inspector, Spray & 3D X-Ray UI (12)** | `ItemSpecRecreateAttributeBarsPatch` | `ItemSpecificationPanel.RecreateAttributeBars` (Prefix) | Injects PAR physics attributes and attachment role badges into item inspector panels. |
+| | `ItemSpecComparePatch` | `ItemSpecificationPanel.Compare` (Prefix) | Prepares comparison item context for live PAR diff bars. |
+| | `CharacteristicsInstantiateFieldsPatch` | `CharacteristicsPanel.InstantiateItemFields` (Prefix + Postfix) | Injects PAR bars and attaches the docked 2D Spray Preview overlay in Weapon Modding / Edit Preset. |
+| | `CharacteristicsComparePatch` | `CharacteristicsPanel.OnCompareRequired` (Postfix) | Updates 2D Spray Preview and PAR comparison overlays when hovering candidate parts. |
+| | `CharacteristicsResetComparePatch` | `CharacteristicsPanel.ResetCompare` (Postfix) | Restores baseline preview when hover comparison ends. |
+| | `CharacteristicsClosePatch` | `CharacteristicsPanel.Close` (Postfix) | Detaches modding preview cleanly when closing the modding screen. |
+| | `ItemUpdateAttributesPatch` | `Item.UpdateAttributes` (Prefix) | Invalidates cached PAR UI synthesis snapshots whenever an item's mods change. |
+| | `CompactCharacteristicSetValuesPatch` | `CompactCharacteristicPanel.SetValues` (Postfix) | Formats PAR physics bar values, hover tooltips, and better/worse delta coloring cleanly. |
+| | `StaticIconsAttributeIconPatch` | `StaticIcons.GetAttributeIcon` (Prefix) | Maps custom PAR `EItemAttributeId` entries onto crisp vanilla stat icons. |
+| | `WeaponPreviewPositionPatch` | `WeaponPreview.PositionGameObject` (Postfix) | Captures rigid 3D mesh mass nodes, fireport, buttpad, BCG, and hand anchors for preview X-Ray and live WeaponCustomizer updates. |
+| | `WeaponPreviewHidePatch` | `WeaponPreview.Hide` (Postfix) | Clears 3D X-Ray preview binding when a weapon preview hides. |
+| | `CameraImageInitCameraPatch` | `CameraImage.InitCamera` (Postfix) | Binds the preview render camera and viewport rectangle for pixel-exact 3D-to-2D X-Ray projection. |
 
-### Key Integration & Safety Choices
-- **Works natively with ODT-EngineFixes**: We intentionally keep EFT's `NewRecoilShotEffect` instance in place and write directly into `HandPositionRecoil.Current`, `HandRotationRecoil.Current`, and `CameraRotationRecoil.Current`. That lets ODT-EngineFixes `ViewmodelInterpolation` smoothly interpolate recoil to 144+ FPS and avoids vanilla's unchecked downcast NREs.
-- **Preserves sway, tremor, and concussion**: We never clear `HandRotationRecoil.Offset`, which is owned by `BreathEffector` and `HandShakeEffector`.
-- **FOV-invariant rearward kickback**: Divides `HandPositionRecoil` Z by live `player.RibcageScaleCurrent` so visual rearward kickback looks identical across FOV 50..75 and `FOVFix`.
-- **Camera rotation clamp feedback**: After writing plastic climb to `MovementContext.Rotation`, we measure what EFT actually applied (important when prone, mounted, or hitting vertical pitch caps) and feed any clipped excess back via `Simulator.ClipAppliedCameraDelta` so phantom climb can never build up or cause downward dives.
-- **Auto-derived axis mapping**: Reads EFT's own `ShotRecoilProcessValues` on equip so Unity axis indices and signs always match the live game prefab.
-- **Zero-allocation hot paths & circuit breaker**: Non-local players/AI exit on a single `ReferenceEquals` check; per-shot ammo weight subtracts incrementally instead of calling EFT's LINQ `TotalWeight`; arm fractures scan `ActiveHealthController.Effects` directly without LINQ closures; and 5 consecutive caught exceptions cleanly restore vanilla `WeaponRecoil` and latch off until the next weapon equip or raid.
+### Rigid `HandsHierarchy` Live IK ([LiveHandTracker.cs](../Client/Runtime/LiveHandTracker.cs))
+- Discovers `HumanLPalm` / `HumanRPalm` (falling back to forearm/hand transforms + anatomical palm-center offset) once per weapon equip inside `HandsHierarchy`.
+- Projects both palms into unscaled weapon-local bore space using `TryGetRigidTransformRelativeTo` so ribcage FOV compression never corrupts measured hand positions, latches cleanly once weapon draw/transition animations settle (suppressing equip-phase flashing), and feeds live support reach and drop directly into both `RecoilSimulator`/`WeaponHandlingModel` and Main-Camera 3D X-Ray.
+
+### Safety, Compatibility & Zero-Alloc Hot Paths
+- Works natively with **ODT-EngineFixes** `ViewmodelInterpolation` by writing into `NewRecoilShotEffect`'s existing `HandPositionRecoil.Current`, `HandRotationRecoil.Current`, and `CameraRotationRecoil.Current` without replacing the effector or clearing `HandRotationRecoil.Offset`.
+- Normalizes rearward `HandPositionRecoil` Z by `player.RibcageScaleCurrent` for FOV/FOVFix invariance; feeds clamped `MovementContext.Rotation` deltas back via `ClipAppliedCameraDelta` (inverse-rotated by `LeanRollRad`) so prone/mounted caps never accumulate phantom climb.
+- Non-local players/AI exit on a single `ReferenceEquals` check; per-shot weight subtracts incrementally without LINQ; 5 consecutive caught exceptions restore vanilla state and latch off safely until next equip or raid.
 
 ---
 
-## 6. Configuration, F8 Inspector & Live Recoil Visualizer ([RecoilSettings.cs](../Client/Config/RecoilSettings.cs), [PhysicsDebugHud.cs](../Client/UI/PhysicsDebugHud.cs))
+## 6. Configuration, Inspector UI, 2D Spray Preview, 3D X-Ray & F8 Visualizer
 
-- **Two-way preset & slider sync**: Changing `Control Preset` updates the assist sliders in one batched save; dragging any assist slider automatically switches `Control Preset` to match (or `Custom`). On startup, `ReconcileStartupPreset` keeps hand-edited `.cfg` files consistent so F12 and the HUD never disagree.
-- **Zero overhead when closed**: `Plugin` attaches a dedicated `PhysicsDebugHudBehaviour` whose `.enabled` tracks `ShowDebugHud`, so Unity skips native-to-managed `OnGUI()` dispatch completely whenever the F8 HUD is off.
-- **Zero-GC HUD caching**: Static weapon/attachment/F12 strings rebuild only when `SnapshotVersion` increments; burst strings rebuild on `BurstVersion` or at `~15 Hz` while firing; dynamic posture/visualizer labels throttle to `~15 Hz`; and the 2D trace/shot buffers are fixed-size pre-allocated arrays (`240` trace samples + `100` shot markers).
-- **Scale-safe 2D XY Scope & Vector Decomposition**:
-  - Records both **Raw Recoil** (pure physics torso yield + elastic hand flip) and **Actual Compensated Aim** (real burst-relative camera angle from `MovementContext.Rotation` + live hand split) at 50 Hz.
-  - Because `Net Muzzle = Raw Recoil - Mouse Compensation - Game Assists`, the scope draws an exact closed vector breakdown from the Raw endpoint: **Green Mouse Arrow** (your cumulative pull-down + horizontal counter-strokes) -> **Purple Assist Arrow** (`InBurstAutoComp` + `AutoRecovery`) -> **Cyan Actual Muzzle Dot**, plus a **Yellow Split Link** to the white **Camera Ring** whenever elastic bounce or `< 100%` camera transfer separates them.
-  - Diagonal lines and arrows use direct `Matrix4x4.TRS` composition instead of `GUIUtility.RotateAroundPivot` so vector geometry stays pixel-exact at every `uiScale` (1080p, 1440p, 4K).
-  - Mouse stroke tracking continues sampling when the Visualizer is visible even if `CompensationAware` is turned OFF, letting you compare `CompAware ON` vs `OFF` side by side on the live meters.
+### F12 Menu ([RecoilSettings.cs](../Client/Config/RecoilSettings.cs))
+- Organized into 8 ordered sections (`01. General` through `08. Diagnostics`), promoting `05. In-Game Weapon UI & X-Ray` ahead of Advanced multipliers so everyday players can find UI/X-Ray toggles without checking Advanced Settings.
+- Two-way sync between `Control Preset` and assist sliders (with startup reconciliation for hand-edited `.cfg` files), plus a one-click `Reset All PAR Settings to Defaults` `CustomDrawer` button in `01. General`.
+
+### In-Game Inspector & 2D Spray Preview ([WeaponInspectorUi.cs](../Client/UI/WeaponInspectorUi.cs), [ModdingSprayPreviewOverlay.cs](../Client/UI/ModdingSprayPreviewOverlay.cs), [WeaponUiPreview.cs](../Core/WeaponUiPreview.cs))
+- Synthesizes any inspected/modded weapon offline through `Core` (using the exact same `PhysicsSynthesizer`, `WeaponHandlingModel`, and `SupportArmBiomechanics` pipeline as live firing), runs a deterministic 10-round standing burst simulation, and projects PAR metrics onto standard EFT inspector bars with plain-English tooltips and WeaponCustomizer slide polling.
+
+### Interactive 3D Physics X-Ray Rig ([Weapon3DPhysicsOverlay.cs](../Client/UI/Weapon3DPhysicsOverlay.cs), [RigOverlay3DCapture.cs](../Client/Synthesis/RigOverlay3DCapture.cs))
+- **Two rendering modes**: Weapon preview camera (`WeaponPreview` in Inspect, Weapon Modding, and Edit Preset) and live **Main Camera** (`Camera.main` in Hideout/raid, with live CoM depletion projection along the active weapon prefab).
+- **Everyday UX vs Engineering Depth**:
+  - Defaults to **Compact Mode** (concise callouts, suppressed per-part `kg` micro-labels); clicking **Full** on the footer bar switches immediately to full engineering readouts.
+  - **UI & Text Scale (`0.6x..1.8x`)** with clickable **`-` / `+`** stepper buttons next to the preview toggle pill.
+  - **Clickable Layer Filter Chips** (`Forces`, `BCG`, `CoM`, `Parts`, `Hands`, `Guides`, `Full`) mounted cleanly on the preview footer bar and mirrored in F12.
+  - **3D Optimal Hand & Stock-LOP Guides**: Projects `SupportArmBiomechanics.TryComputeSupportReachZones` and `TryComputeOptimalLopBand` into 3D weapon space as green `[=== OPT ===]` rails, red `MAX` 180-degree reach caps, and green `[=== LOP ===]` stock brackets.
+  - **Zero-Alloc `OnGUI` & Smart Anti-Overlap**: Pre-formats `RigPartMassNode.WeightLabel` at capture time (zero per-frame string formatting on mass nodes), resolves vertical tag collisions in two pre-allocated passes (sorting tags by Y and pushing overlapping rects apart cleanly), and clamps Main-Camera tags away from EFT's bottom-left health widget, bottom-right ammo counter, and bottom legend bar.
+
+### F8 Physics Inspector & Live Recoil Visualizer ([PhysicsDebugHud.cs](../Client/UI/PhysicsDebugHud.cs), [RecoilVisualizerBuffer.cs](../Client/Runtime/RecoilVisualizerBuffer.cs))
+- Attached to its own `MonoBehaviour` disabled whenever `ShowDebugHud` is false (zero Unity `OnGUI` dispatch when closed).
+- Uses fixed-size pre-allocated trace (`240`) and shot (`100`) buffers, caches static strings per `SnapshotVersion`, throttles dynamic labels to `~15 Hz`, and draws pixel-exact scale-safe vector arrows via direct `Matrix4x4.TRS` composition.
 
 ---
 
-## 7. Verification Suite & Offline DB Auditor ([Tests/Program.cs](../Tests/Program.cs))
+## 7. Verification Suite & Offline Auditors ([Tests/Program.cs](../Tests/Program.cs))
 
-Running `dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj` executes **1,195 assertions** covering:
-- Default config invariants (`PurePhysicsCS`, skills OFF, `CompensationAware` ON).
-- Exact numerical parity against the original physics reference model (`M4A1`, `AK-74M`, `Saiga-12K`).
-- Exact 50 Hz / 60 Hz / 240 Hz FPS invariance, `CameraClimbScale` trajectory invariance, Shot-1 assist uncoupling, and zero single-shot elastic undershoot.
-- Exact `1:1` mouse sensitivity and zero permanent gun-vs-camera split across multi-burst `TarkovAssist` strings, plus raw passthrough verification in `PurePhysicsCS`.
-- Exact `0.000%` Stage 1+2+3 angular momentum conservation across 6 operating actions, mass/inertia climb reduction, anti-lasergun meta calibration, pistol vs rifle kinematics, muzzle brake / flash hider / blast diffuser / baffle can / flow can ordering, bullpup inertia, smooth gas ramps, and visualizer compensation/assist/unwind telemetry.
-- Full `BallisticCatalog`, `AmmoDataSanitizer`, and `PartClassificationRules` matrix (including blast diffusers, IPB `-2.9%` ported pistol barrels, and `TryParseBarrelLengthInches`).
-- NaN / Infinity / alt-tab `dt` spike fuzzing across 100 shots and live `Mono.Cecil` verification of all 10 Harmony patch target signatures and injected parameter names against `C:\Games\SPT\EscapeFromTarkov_Data\Managed\Assembly-CSharp.dll`.
+Running `dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj` verifies **1,503 assertions**:
+- Default config invariants (`PurePhysicsCS`, skills OFF, `CompensationAware` ON) and exact Python reference parity (`M4A1`, `AK-74M`, `Saiga-12K`).
+- Exact 50/60/240 Hz FPS invariance, `CameraClimbScale` invariance, Shot-1 assist uncoupling, zero elastic undershoot, exact `1:1` mouse sensitivity, and raw `PurePhysicsCS` passthrough.
+- Exact `0.000%` Stage 1+2+3 angular momentum conservation across 6 operating actions, single-stage bolt-action timing, mass/inertia climb reduction, anti-lasergun meta calibration, pistol vs rifle kinematics, muzzle brake/comp/diffuser/baffle/flow ordering, and bullpup inertia.
+- Full `BallisticCatalog`, `AmmoDataSanitizer`, `PartClassificationRules`, JSONC `PartRuleRegistry`, continuous 3D `ForegripPose`, and surfaced multiplier coverage.
+- True 3D CoM, Top-Heavy/Keel balance, rail clutter, standing cantilever handling & sway, Rohmert arm stamina + dynamic firing drain, directional walk-and-shoot drag, and unified two-arm PMC biomechanics (left/right elbows, LOP, hip-fire, left-shoulder swaps, live IK overrides).
+- 45-degree canted sight roll coupling (and `StrictSandboxParity` invariance), live box-mag CoM depletion + monotonic cantilever & ADS stamina relief, symmetric +/- asymmetric side-load roll kick, and closed-form X-Ray optimal support-reach / LOP bracket bounds.
+- 100-shot NaN/Infinity/`dt`-spike fuzzing and live `Mono.Cecil` signature & injected-parameter verification of all **29 Harmony patches** against `C:\Games\SPT\EscapeFromTarkov_Data\Managed\Assembly-CSharp.dll`.
 
-Passing `--audit-db <path-to-items.json>` scans an entire EFT/SPT item database offline and reports every sanitizer hit, unknown caliber, muzzle category, blast diffuser, ported barrel, parsed barrel length (`174/174` on SPT 4.1.7), adjustable gas block, and shotgun dispersion mismatch.
+Two offline CLI auditors are built into the same test binary:
+- `--audit-db <path-to-items.json>`: Audits an entire SPT item database for ammo sanitizer triggers, unknown calibers, muzzle categories, blast diffusers, ported pistol barrels, parsed barrel lengths (`174/174` on vanilla SPT 4.1.7), adjustable gas blocks, and shotgun dispersion anomalies.
+- `--audit-mods [path-to-SPT_Runtime\user\mods]`: Scans installed third-party SPT server mods (`*.json` / `*.jsonc`) and reports modded weapons (highlighting any without an explicit `overrides/*.jsonc` rule), modded ammo sanitizer hits, parsed modded barrel lengths, and unknown calibers.

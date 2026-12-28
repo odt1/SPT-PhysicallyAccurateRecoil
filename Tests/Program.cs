@@ -214,6 +214,14 @@ internal static class Program
             string? enPath = args.Length >= 3 && !args[2].StartsWith("--", StringComparison.Ordinal) ? args[2] : null;
             return RunDbAudit(itemsPath, enPath, verbose);
         }
+        if (args.Length >= 1 && string.Equals(args[0], "--audit-mods", StringComparison.OrdinalIgnoreCase))
+        {
+            bool verbose = Array.Exists(args, a => string.Equals(a, "--verbose", StringComparison.OrdinalIgnoreCase));
+            string modsDir = args.Length >= 2 && !args[1].StartsWith("--", StringComparison.Ordinal)
+                ? args[1]
+                : @"C:\Games\SPT\SPT_Runtime\user\mods";
+            return RunModPackAudit(modsDir, verbose);
+        }
 
         Console.WriteLine("=== PhysicallyAccurateRecoil.Core Verification Suite ===");
 
@@ -448,7 +456,10 @@ internal static class Program
         // 17. NEW: PMC skeleton.bundle Support-Arm Elbow Angle & Practical Reach Biomechanics
         RunSupportArmBiomechanicsTests();
 
-        // 18. Real Assembly-CSharp.dll Harmony target & parameter-name verification
+        // 18. NEW: Canted-Sight Roll Decomposition, Dynamic Live CoM Depletion, Side-Load Roll & X-Ray Optimal Guides
+        RunCantedLiveComAndGuidesTests();
+
+        // 19. Real Assembly-CSharp.dll Harmony target & parameter-name verification
         VerifyHarmonyTargets();
 
         Console.WriteLine($"\nALL {_passed} CORE + PHYSICS + CLASSIFIER + HARMONY ASSERTIONS PASSED!");
@@ -2716,5 +2727,432 @@ internal static class Program
             $"Rear-stock cradle (-6cm reach) must climb noticeably more than 30cm forward handguard hold: {climbRearStock:F2}d vs {climbForwardUnder:F2}d");
 
         Console.WriteLine($"[PASS] Two-Arm PMC Biomechanics (L+R+LOP+Swap+Hip+LiveHold): PKM_L={pkmBare.ElbowAngleDeg:F0}d SPEAR_L={spearOpt.ElbowAngleDeg:F0}d PKP_Hip={pkpHip.Left.ElbowAngleDeg:F0}d({pkpHip.Left.Zone}) | CarryLev={pkmCarryHandle.Left.LeverageEfficiency:F2}x RearAds={pkmAdsRearStock.Left.ElbowAngleDeg:F0}d({pkmAdsRearStock.Left.Zone}) Climb={climbForwardUnder:F2}->{climbCarryOver:F2}/{climbRearStock:F2}d!");
+    }
+
+    private static void RunCantedLiveComAndGuidesTests()
+    {
+        // A. 45-degree Canted Sight Roll Coupling (bore-plane torque rotation + top-heavy handling trim)
+        var arSpec = new WeaponArchetype
+        {
+            Name = "M4A1-Cant",
+            Action = ActionType.DirectImpingement,
+            Rpm = 800,
+            BoreOffsetInlineM = 0.019,
+            BcgMassKg = 0.33,
+            RefBarrelLengthIn = 14.5,
+        };
+        var arAmmo = new AmmoPhysicsInput
+        {
+            Name = "M855A1",
+            Caliber = "Caliber556x45NATO",
+            BulletMassGrams = 4.0,
+            InitialSpeedMps = 945,
+            CartridgeWeightKg = 0.012,
+            BulletDiameterMm = 5.56,
+        };
+        var arMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 4.0,
+            BarrelLengthIn = 14.5,
+            PresetBarrelLengthIn = 14.5,
+            RefBarrelLengthIn = 14.5,
+            BarrelWeightKg = 0.65,
+            MuzzleWeightKg = 0.08,
+            StockWeightKg = 0.45,
+            AmmoMassKg = 0.36,
+            StockType = StockType.Inline,
+            StockRecoilPct = -25.0,
+            HandguardReachM = 0.28,
+            TotalErgonomics = 60.0,
+        };
+
+        (double pitch, double yaw) RunCantedBurst(double cantDeg, bool strictParity)
+        {
+            var sim = new RecoilSimulator(arSpec, arAmmo, arMods, seed: 42, strictSandboxParity: strictParity);
+            sim.Multipliers.HorizontalJitterScale = 0.0;
+            sim.Multipliers.ShoulderDriftScale = 0.0;
+            sim.Operator.ReceiverCantRad = cantDeg * SafeMath.DegToRad;
+            for (int i = 0; i < 6; i++)
+            {
+                sim.FireShot();
+                for (int t = 0; t < 4; t++) sim.Step(0.01875, isTriggerHeld: true);
+            }
+            for (int t = 0; t < 40; t++) sim.Step(0.02, isTriggerHeld: false);
+            return (sim.TotalMuzzlePitchRad * SafeMath.RadToDeg, sim.TotalMuzzleYawRad * SafeMath.RadToDeg);
+        }
+
+        var (upP, upY) = RunCantedBurst(0.0, strictParity: false);
+        var (leftCantP, leftCantY) = RunCantedBurst(-45.0, strictParity: false);
+        var (rightCantP, rightCantY) = RunCantedBurst(+45.0, strictParity: false);
+        var (parity0P, parity0Y) = RunCantedBurst(0.0, strictParity: true);
+        var (parityP, parityY) = RunCantedBurst(-45.0, strictParity: true);
+
+        Assert(upP > 0.6 && Math.Abs(upY) < 0.05, $"Upright zero-drift burst must climb straight up: P={upP:F2}d Y={upY:F2}d");
+        Assert(leftCantP > 0.4 && leftCantP < upP * 0.90, $"45d CCW canted sight must split pitch via cos(45): {leftCantP:F2}d vs upright {upP:F2}d");
+        Assert(leftCantY < -upP * 0.45, $"Right-rail canted sight (-45d CCW) must kick diagonally LEFT: Y={leftCantY:F2}d");
+        Assert(rightCantY > +upP * 0.45, $"Left-rail canted sight (+45d CW) must kick diagonally RIGHT: Y={rightCantY:F2}d");
+        AssertNear(Math.Abs(leftCantY), Math.Abs(rightCantY), 0.12, "Symmetric +/-45d canted yaw magnitude");
+        AssertNear(parityP, parity0P, 1e-12, "StrictSandboxParity pitch invariant to ReceiverCantRad");
+        AssertNear(parityY, parity0Y, 1e-12, "StrictSandboxParity yaw invariant to ReceiverCantRad");
+
+        // Canted sight reduces top-heavy main-optic roll sway compared to upright tower ADS
+        var towerMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 6.2,
+            BarrelLengthIn = 20.0,
+            PresetBarrelLengthIn = 20.0,
+            RefBarrelLengthIn = 20.0,
+            BarrelWeightKg = 1.2,
+            StockWeightKg = 0.8,
+            OpticWeightKg = 2.0,
+            StockType = StockType.Inline,
+            StockRecoilPct = -25.0,
+            TotalErgonomics = 45.0,
+            Mass3D = new MassDistribution3D(
+                measuredModCount: 4, fixedModMassKg: 4.0,
+                sumMx: 0.0, sumMy: 0.22, sumMz: 2.0,
+                sumMxx: 0.01, sumMyy: 0.04, sumMzz: 1.15,
+                magX: 0.0, magY: -0.07, magZ: 0.36, receiverZ: 0.32,
+                aboveBoreMassKg: 2.0, belowBoreMassKg: 0.2, offAxisMassKg: 0.1),
+        };
+        var towerSnap = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, towerMods);
+        var hUpright = WeaponHandlingModel.EvaluateHandling(in towerSnap, 45.0, false, Stance.Standing, 1.0, 1.0, isCantedSight: false);
+        var hCanted = WeaponHandlingModel.EvaluateHandling(in towerSnap, 45.0, false, Stance.Standing, 1.0, 1.0, isCantedSight: true);
+        Assert(hCanted.SwayRollMult < hUpright.SwayRollMult,
+            $"Canted offset sight must trim top-heavy roll sway: canted={hCanted.SwayRollMult:F2}x vs upright={hUpright.SwayRollMult:F2}x");
+
+        // B. Dynamic Live 3D CoM & Cantilever Depletion during long box-mag burst
+        var lmgSpec = new WeaponArchetype
+        {
+            Name = "PKM-Box",
+            Action = ActionType.LongStrokePiston,
+            Rpm = 650,
+            BoreOffsetInlineM = 0.022,
+            BcgMassKg = 0.65,
+            RefBarrelLengthIn = 25.9,
+            IsSmoothbore = true, // isolate side-load roll cleanly in C below too
+        };
+        var lmgAmmo = new AmmoPhysicsInput
+        {
+            Name = "7.62x54R",
+            Caliber = "Caliber762x54R",
+            BulletMassGrams = 9.6,
+            InitialSpeedMps = 820,
+            CartridgeWeightKg = 0.024,
+            BulletDiameterMm = 7.62,
+        };
+        var boxMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 11.5,
+            BarrelLengthIn = 25.9,
+            PresetBarrelLengthIn = 25.9,
+            RefBarrelLengthIn = 25.9,
+            BarrelWeightKg = 2.4,
+            StockWeightKg = 0.6,
+            AmmoMassKg = 2.50,
+            StockType = StockType.DropComb,
+            StockRecoilPct = -20.0,
+            HandguardReachM = 0.30,
+            TotalErgonomics = 25.0,
+            Mass3D = new MassDistribution3D(
+                measuredModCount: 5, fixedModMassKg: 4.5,
+                sumMx: -0.05, sumMy: -0.06, sumMz: 2.80,
+                sumMxx: 0.02, sumMyy: 0.03, sumMzz: 2.10,
+                magX: -0.055, magY: -0.10, magZ: 0.48, receiverZ: 0.36,
+                aboveBoreMassKg: 0.1, belowBoreMassKg: 1.5, offAxisMassKg: 0.3),
+        };
+        var lmgSim = new RecoilSimulator(lmgSpec, lmgAmmo, boxMods, seed: 11, strictSandboxParity: false);
+        var snapFull = lmgSim.Snapshot;
+        double drainFull = WeaponHandlingModel.ComputeAdsHoldingDrainPerSec(in snapFull, 25.0, false, 1.0);
+        lmgSim.UpdateAmmoAndWeight(null, 10.25, 25.0, liveAmmoMassKg: 1.25);
+        var snapHalf = lmgSim.Snapshot;
+        double drainHalf = WeaponHandlingModel.ComputeAdsHoldingDrainPerSec(in snapHalf, 25.0, false, 1.0);
+        lmgSim.UpdateAmmoAndWeight(null, 9.00, 25.0, liveAmmoMassKg: 0.0);
+        var snapEmpty = lmgSim.Snapshot;
+        double drainEmpty = WeaponHandlingModel.ComputeAdsHoldingDrainPerSec(in snapEmpty, 25.0, false, 1.0);
+
+        Assert(snapFull.StandingCantileverNm > snapHalf.StandingCantileverNm && snapHalf.StandingCantileverNm > snapEmpty.StandingCantileverNm,
+            $"Depleting 2.5kg ammo box must reduce cantilever torque monotonically: {snapFull.StandingCantileverNm:F1} -> {snapHalf.StandingCantileverNm:F1} -> {snapEmpty.StandingCantileverNm:F1} Nm");
+        Assert(Math.Abs(snapFull.ComXMeters) > Math.Abs(snapEmpty.ComXMeters),
+            $"Depleting left-hung ammo box must pull lateral CoM_x back toward centerline: {snapFull.ComXMeters * 100:F2} -> {snapEmpty.ComXMeters * 100:F2} cm");
+        Assert(drainFull > drainHalf && drainHalf > drainEmpty,
+            $"Depleting heavy box must lighten live ADS stamina drain: {drainFull:F2} -> {drainHalf:F2} -> {drainEmpty:F2}/s");
+
+        // C. Asymmetric Side-Load Roll Kick (ComX < 0 -> CCW negative roll; ComX > 0 -> CW positive roll; ComX == 0 -> ~0)
+        double MeasureSignedPeakRoll(double sideMx)
+        {
+            var m = new WeaponModInput
+            {
+                UseDirectLiveTotals = true,
+                TotalWeaponWeightKg = 4.2,
+                BarrelLengthIn = 16.0,
+                PresetBarrelLengthIn = 16.0,
+                RefBarrelLengthIn = 16.0,
+                BarrelWeightKg = 0.8,
+                StockWeightKg = 0.5,
+                AmmoMassKg = 0.4,
+                StockType = StockType.Inline,
+                StockRecoilPct = -25.0,
+                TotalErgonomics = 50.0,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 4, fixedModMassKg: 2.2,
+                    sumMx: sideMx, sumMy: -0.02, sumMz: 1.0,
+                    sumMxx: 0.015, sumMyy: 0.01, sumMzz: 0.65,
+                    magX: 0.0, magY: -0.06, magZ: 0.35, receiverZ: 0.32,
+                    aboveBoreMassKg: 0.2, belowBoreMassKg: 0.3, offAxisMassKg: Math.Abs(sideMx) > 0.01 ? 0.5 : 0.0),
+            };
+            var sim = new RecoilSimulator(lmgSpec, lmgAmmo, m, seed: 5, strictSandboxParity: false);
+            sim.Multipliers.HorizontalJitterScale = 0.0;
+            sim.Multipliers.BcgChatterScale = 0.0;
+            sim.FireShot();
+            double peakSigned = 0.0;
+            for (int t = 0; t < 16; t++)
+            {
+                var o = sim.Step(0.005, isTriggerHeld: false);
+                if (Math.Abs(o.HandRollDeg) > Math.Abs(peakSigned))
+                    peakSigned = o.HandRollDeg;
+            }
+            return peakSigned;
+        }
+        double rollBal = MeasureSignedPeakRoll(0.0);
+        double rollLeftHeavy = MeasureSignedPeakRoll(-0.18);
+        double rollRightHeavy = MeasureSignedPeakRoll(+0.18);
+        Assert(Math.Abs(rollBal) < 0.05, $"Balanced smoothbore rig must have near-zero roll: {rollBal:F3}d");
+        Assert(rollLeftHeavy < -0.15, $"Left-heavy side load must impart CCW negative roll kick: {rollLeftHeavy:F3}d");
+        Assert(rollRightHeavy > +0.15, $"Right-heavy side load must impart CW positive roll kick: {rollRightHeavy:F3}d");
+
+        // D. 3D X-Ray Optimal Hand-Positioning & Stock-LOP Guide Math
+        var stdRig = new TwoArmRigParams(
+            active: true, effectiveLopM: 0.32, effectiveReachM: 0.28,
+            supportHandDropM: 0.045, firingHandDropM: 0.075,
+            isBullpup: false, isLeftCantedGrip: false, pistolGripFit: 0.5, biomechScale: 1.0);
+        Assert(SupportArmBiomechanics.TryComputeSupportReachZones(in stdRig, leftStance: false, ads: true,
+            out double optMin, out double optMax, out double maxPract), "TryComputeSupportReachZones must succeed on active rig");
+        Assert(optMin > 0.18 && optMax > optMin + 0.04 && maxPract > optMax + 0.04,
+            $"Optimal reach band must be strictly ordered: [{optMin * 100:F1}..{optMax * 100:F1}] max={maxPract * 100:F1} cm");
+        double optMid = 0.5 * (optMin + optMax);
+        var midEval = SupportArmBiomechanics.EvaluatePosture(in stdRig, leftStance: false, ads: true,
+            hasLiveSupportOverride: true, liveSupportReachM: optMid, liveSupportDropBelowBoreM: 0.045);
+        var overEval = SupportArmBiomechanics.EvaluatePosture(in stdRig, leftStance: false, ads: true,
+            hasLiveSupportOverride: true, liveSupportReachM: maxPract + 0.03, liveSupportDropBelowBoreM: 0.045);
+        Assert(midEval.Left.Zone == SupportArmZone.Optimal,
+            $"Midpoint of X-Ray Optimal reach bracket ({optMid * 100:F1}cm) must evaluate Optimal: got {midEval.Left.Zone} ({midEval.Left.ElbowAngleDeg:F1}d)");
+        Assert(overEval.Left.Zone == SupportArmZone.OverExtended,
+            $"Reach beyond X-Ray MAX cap ({(maxPract + 0.03) * 100:F1}cm) must evaluate OverExtended: got {overEval.Left.Zone}");
+
+        Assert(SupportArmBiomechanics.TryComputeOptimalLopBand(in stdRig, leftStance: false, ads: true,
+            out double lopMin, out double lopMax), "TryComputeOptimalLopBand must succeed on active rig");
+        Assert(lopMin >= 0.26 && lopMax > lopMin + 0.04 && lopMax <= 0.40,
+            $"Optimal LOP band must span realistic shoulder pocket: [{lopMin * 100:F1}..{lopMax * 100:F1}] cm");
+        var lopMidRig = new TwoArmRigParams(
+            active: true, effectiveLopM: 0.5 * (lopMin + lopMax), effectiveReachM: 0.28,
+            supportHandDropM: 0.045, firingHandDropM: 0.075,
+            isBullpup: false, isLeftCantedGrip: false, pistolGripFit: 0.5, biomechScale: 1.0);
+        var lopEval = SupportArmBiomechanics.EvaluatePosture(in lopMidRig, leftStance: false, ads: true);
+        Assert(lopEval.Right.Zone == FiringArmZone.Optimal,
+            $"Midpoint of X-Ray Optimal LOP bracket ({0.5 * (lopMin + lopMax) * 100:F1}cm) must evaluate Optimal: got {lopEval.Right.Zone} ({lopEval.Right.ElbowAngleDeg:F1}d)");
+
+        Console.WriteLine($"[PASS] Canted Roll, Live CoM Depletion, Side Roll & X-Ray Guides: Cant(-45d)=({leftCantP:F2}P,{leftCantY:F2}Y) | BoxBal={snapFull.StandingCantileverNm:F0}->{snapEmpty.StandingCantileverNm:F0}Nm | SideRoll=({rollLeftHeavy:+0.00;-0.00}d/{rollRightHeavy:+0.00;-0.00}d) | OptReach=[{optMin * 100:F0}..{optMax * 100:F0}]cm OptLOP=[{lopMin * 100:F0}..{lopMax * 100:F0}]cm!");
+    }
+
+    /// <summary>
+    /// Scans installed SPT server mod databases (WTT-Armory, WTT-ContentBackport, custom weapon packs, etc.)
+    /// for custom weapons, ammo, barrels, muzzles, stocks, and foregrips, reporting unknown calibers,
+    /// ammo sanitizer hits, unparsed barrel lengths, and weapons lacking an explicit override rule.
+    /// Run via: dotnet run --project Tests -- --audit-mods [path/to/SPT_Runtime/user/mods] [--verbose]
+    /// </summary>
+    private static int RunModPackAudit(string modsDir, bool verbose)
+    {
+        if (!Directory.Exists(modsDir))
+        {
+            Console.Error.WriteLine($"ERROR: Mods directory not found at '{modsDir}'");
+            return 1;
+        }
+
+        string rulesDir = Path.Combine(AppContext.BaseDirectory, "Rules");
+        if (!Directory.Exists(rulesDir))
+            rulesDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Core", "Rules"));
+        PartRuleSet rules = PartRuleRegistry.LoadFromDirectory(rulesDir);
+
+        Console.WriteLine("=== PAR Third-Party Mod Pack Auditor ===");
+        Console.WriteLine($"Mods Dir: {modsDir}");
+        Console.WriteLine($"PAR Rules: {string.Join(" + ", rules.LoadedFiles)} (weapons={rules.Weapons.Count}, calibers={rules.Calibers.Count})\n");
+
+        int filesScanned = 0, itemsSeen = 0;
+        int weaponsFound = 0, weaponsWithoutRule = 0;
+        int ammoFound = 0, ammoSanitized = 0;
+        int barrelsFound = 0, barrelsParsed = 0;
+        var unknownCalibers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sanitizedAmmoList = new List<string>();
+        var unparsedBarrels = new List<string>();
+        var candidateWeapons = new List<string>();
+
+        static string GetStr(JsonElement obj, string prop) =>
+            obj.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? string.Empty) : string.Empty;
+        static double GetNum(JsonElement obj, string prop, double fb = 0.0) =>
+            obj.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : fb;
+
+        var docOpts = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
+        foreach (string modFolder in Directory.GetDirectories(modsDir))
+        {
+            string modName = Path.GetFileName(modFolder);
+            IEnumerable<string> jsonFiles;
+            try { jsonFiles = Directory.EnumerateFiles(modFolder, "*.json*", SearchOption.AllDirectories); }
+            catch { continue; }
+
+            foreach (string file in jsonFiles)
+            {
+                string ext = Path.GetExtension(file);
+                if (!ext.Equals(".json", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".jsonc", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string lowerPath = file.ToLowerInvariant();
+                if (lowerPath.Contains("locales") || lowerPath.Contains("node_modules") || lowerPath.Contains("package.json"))
+                    continue;
+
+                filesScanned++;
+                JsonDocument doc;
+                try { doc = JsonDocument.Parse(File.ReadAllBytes(file), docOpts); }
+                catch { continue; }
+
+                using (doc)
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                        continue;
+
+                    foreach (var kv in doc.RootElement.EnumerateObject())
+                    {
+                        if (kv.Value.ValueKind != JsonValueKind.Object)
+                            continue;
+                        string id = kv.Name;
+                        if (id.Length < 16 || id.Length > 32)
+                            continue;
+
+                        JsonElement item = kv.Value;
+                        JsonElement props = default;
+                        bool hasProps = false;
+                        if (item.TryGetProperty("overrideProperties", out var ov) && ov.ValueKind == JsonValueKind.Object)
+                        {
+                            props = ov;
+                            hasProps = true;
+                        }
+                        else if (item.TryGetProperty("_props", out var pr) && pr.ValueKind == JsonValueKind.Object)
+                        {
+                            props = pr;
+                            hasProps = true;
+                        }
+                        if (!hasProps)
+                            continue;
+
+                        itemsSeen++;
+                        string name = GetStr(item, "_name");
+                        if (item.TryGetProperty("locales", out var locs) && locs.ValueKind == JsonValueKind.Object
+                            && locs.TryGetProperty("en", out var enLoc) && enLoc.ValueKind == JsonValueKind.Object)
+                        {
+                            string locName = GetStr(enLoc, "name");
+                            string locShort = GetStr(enLoc, "shortName");
+                            if (!string.IsNullOrWhiteSpace(locName)) name = locName;
+                            else if (!string.IsNullOrWhiteSpace(locShort)) name = locShort;
+                        }
+                        if (string.IsNullOrWhiteSpace(name)) name = id;
+
+                        // 1. Modded weapons (identified by weapClass or bFirerate + ammoCaliber)
+                        string weapClass = GetStr(props, "weapClass");
+                        string ammoCal = GetStr(props, "ammoCaliber");
+                        double rpm = GetNum(props, "bFirerate", 0.0);
+                        if (!string.IsNullOrEmpty(weapClass) || (!string.IsNullOrEmpty(ammoCal) && rpm > 0))
+                        {
+                            weaponsFound++;
+                            if (!string.IsNullOrEmpty(ammoCal) && !BallisticCatalog.TryGetSpec(ammoCal, out _))
+                                unknownCalibers.Add($"{ammoCal} (weapon {name} in {modName})");
+                            if (!rules.Weapons.ContainsKey(id))
+                            {
+                                weaponsWithoutRule++;
+                                candidateWeapons.Add($"[{modName}] {id} | {name} | class={weapClass} cal={ammoCal} rpm={rpm:0}");
+                            }
+                            continue;
+                        }
+
+                        // 2. Modded ammo
+                        string cal = GetStr(props, "Caliber");
+                        double bm = GetNum(props, "BulletMassGram", -1.0);
+                        double vel = GetNum(props, "InitialSpeed", -1.0);
+                        if (!string.IsNullOrEmpty(cal) && bm >= 0.0 && vel > 0.0)
+                        {
+                            ammoFound++;
+                            if (!BallisticCatalog.TryGetSpec(cal, out _))
+                                unknownCalibers.Add($"{cal} (ammo {name} in {modName})");
+                            var ai = new AmmoPhysicsInput
+                            {
+                                TemplateId = id,
+                                Name = name,
+                                Caliber = cal,
+                                BulletMassGrams = bm,
+                                ProjectileCount = Math.Max(1, (int)GetNum(props, "ProjectileCount", 1.0)),
+                                InitialSpeedMps = vel,
+                                CartridgeWeightKg = GetNum(props, "Weight", 0.012),
+                                BulletDiameterMm = GetNum(props, "BulletDiameterMilimeters", 7.62),
+                            };
+                            var san = ai.EvaluateSanitized(strictSandboxParity: false);
+                            if (!string.IsNullOrEmpty(san.RuleTag))
+                            {
+                                ammoSanitized++;
+                                sanitizedAmmoList.Add($"[{modName}] {name} ({cal}): {san.RuleTag} (BM={bm:F2}g v={vel:F0})");
+                            }
+                            continue;
+                        }
+
+                        // 3. Modded barrels
+                        string cloneTpl = GetStr(item, "itemTplToClone");
+                        string parent = GetStr(item, "_parent");
+                        if (parent == "555ef6e44bdc2de9068b457e" || lowerPath.Contains("barrel"))
+                        {
+                            if (props.TryGetProperty("Velocity", out _) || props.TryGetProperty("CenterOfImpact", out _))
+                            {
+                                barrelsFound++;
+                                if (PartClassificationRules.TryParseBarrelLengthInches(name, out _))
+                                    barrelsParsed++;
+                                else
+                                    unparsedBarrels.Add($"[{modName}] {id} | {name} (clone={cloneTpl})");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Console.WriteLine($"Files scanned:    {filesScanned}");
+        Console.WriteLine($"Items inspected:  {itemsSeen}");
+        Console.WriteLine($"Modded weapons:   {weaponsFound} (without explicit override rule: {weaponsWithoutRule})");
+        Console.WriteLine($"Modded ammo:      {ammoFound} (sanitizer guards fired: {ammoSanitized})");
+        Console.WriteLine($"Modded barrels:   {barrelsFound} (explicit length parsed: {barrelsParsed}/{barrelsFound})");
+        Console.WriteLine($"Unknown calibers: {unknownCalibers.Count}");
+
+        if (unknownCalibers.Count > 0)
+        {
+            Console.WriteLine("\n--- Unknown Calibers ---");
+            foreach (string u in unknownCalibers) Console.WriteLine($"  {u}");
+        }
+        if (sanitizedAmmoList.Count > 0)
+        {
+            Console.WriteLine("\n--- Ammo Sanitizer Hits ---");
+            foreach (string s in sanitizedAmmoList.GetRange(0, verbose ? sanitizedAmmoList.Count : Math.Min(20, sanitizedAmmoList.Count)))
+                Console.WriteLine($"  {s}");
+        }
+        if (unparsedBarrels.Count > 0)
+        {
+            Console.WriteLine("\n--- Barrels Using 3D-Rigid Length Fallback ---");
+            foreach (string b in unparsedBarrels.GetRange(0, verbose ? unparsedBarrels.Count : Math.Min(20, unparsedBarrels.Count)))
+                Console.WriteLine($"  {b}");
+        }
+        if (verbose && candidateWeapons.Count > 0)
+        {
+            Console.WriteLine("\n--- Modded Weapons Without Explicit Override Rule ---");
+            foreach (string w in candidateWeapons) Console.WriteLine($"  {w}");
+        }
+        return 0;
     }
 }

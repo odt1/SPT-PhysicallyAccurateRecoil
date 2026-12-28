@@ -372,8 +372,17 @@ public sealed class PhysicsOperatorState
     public double TorsoCompliance { get; set; } = 1.0;
     public bool LeftStance { get; set; } = false;
 
-    // Optional live first-person animated support-hand hold sampled from EFT LimbIK palms
-    // and latched per (Ads, LeftStance) posture (e.g. PKM Hip-Fire top carry handle vs ADS under-stock cradle).
+    // Live receiver roll relative to the shooter's torso/un-canted hands frame (rad):
+    //   > 0 = CW (receiver top tilted right); < 0 = CCW (e.g. -45 deg standard right-rail canted red dot).
+    // Rotates bore-axis pitch/yaw recoil into the canted receiver plane cleanly.
+    public double ReceiverCantRad { get; set; } = 0.0;
+
+    // Live Q/E lean roll angle (rad; > 0 = lean right / CW, < 0 = lean left / CCW).
+    // Rotates world-horizon camera climb to stay aligned with the leaned weapon and camera.
+    public double LeanRollRad { get; set; } = 0.0;
+
+    // Optional live first-person animated support-hand hold sampled from EFT HandsHierarchy IK
+    // and latched per (Ads, LeftStance) posture (e.g. PKM Hip-Fire top carry handle vs ADS box hold).
     // False by default for static previews, weapon inspector, and headless unit tests.
     public bool HasLiveSupportHand { get; set; } = false;
     public double LiveSupportReachM { get; set; } = 0.28;
