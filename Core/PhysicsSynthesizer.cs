@@ -166,7 +166,13 @@ public static class PhysicsSynthesizer
             baseVGas = 1080.0 + 400.0 * velT;
         }
         double uncorkMult = SafeMath.Clamp(Math.Pow(uncorkRatio, -0.28), 0.84, 1.38);
-        double pGasRaw = mP * baseVGas * uncorkMult * gasScale;
+        // Short-barrel unspent propellant gas enthalpy: sawing a rifle barrel down (e.g. 220 mm Obrez Mosin)
+        // slashes bullet velocity, but the powder charge still burns at high pressure and exits as a violent
+        // supersonic muzzle blast jet instead of vanishing.
+        double shortBarrelGasBoost = (!strictSandboxParity && uncorkRatio < 0.75 && actualV < baseAmmoVel * 0.92)
+            ? SafeMath.Clamp(1.0 + (1.0 - actualV / baseAmmoVel) * 0.45, 1.0, 1.32)
+            : 1.0;
+        double pGasRaw = mP * baseVGas * uncorkMult * shortBarrelGasBoost * gasScale;
         double pRawTotal = Math.Max(1e-6, pBullet + pGasRaw);
 
         // 4. Rotational Inertia Tensor I = sum(m_i * r_i^2) + WeaponCustomizer Stock Axial Delta
@@ -568,7 +574,12 @@ public static class PhysicsSynthesizer
             // Two-handed stockless/folded carbine push-pull grip keeps effective pivot below bore by ~22mm.
             boreOffsetM = strictSandboxParity ? (baseInlineOffset + 0.028) : (baseInlineOffset + 0.022);
             shoulderLateralM = 0.009;
-            cheekShockFactor = 0.28;
+            // High-impulse stockless cannons (sawed-off 7.62x54R Obrez, sawed-off 12ga MP-43) produce violent
+            // close-range muzzle blast & visual jolt; mild intermediate/subsonic folded carbines (SR-3M) stay at 0.28.
+            double stocklessBlastShock = strictSandboxParity
+                ? 0.0
+                : SafeMath.Clamp((pTotalUnscaled - 6.2) / 5.0, 0.0, 1.0) * SafeMath.Clamp(uncorkMult, 1.0, 1.35);
+            cheekShockFactor = SafeMath.Clamp(0.28 + 0.44 * stocklessBlastShock, 0.28, 0.80);
         }
         else
         {
@@ -604,12 +615,14 @@ public static class PhysicsSynthesizer
             // Raising the stock comb (+stockVerticalDeltaM) moves shoulder contact closer to bore line -> reduces boreOffsetM.
             double effBoreTrim = strictSandboxParity ? stockBoreTrim : (stockBoreTrim * (0.55 + 0.45 * parity));
             double baseBoreOffset = (effInlineOffset + dropAdd) * (1.04 - effBoreTrim * stockMag);
-            // Subtle 3D buttpad-height refinement when measured directly from stock mesh bounds (bounded +-6 mm)
+            // Real 3D buttpad-height refinement when measured directly from stock mesh bounds:
+            // deep drop-comb rifle stocks (e.g. Mosin wood stock at 72 mm drop) genuinely have a larger bore-to-shoulder
+            // lever arm than inline AR tubes (~30 mm drop), producing authentically stronger muzzle rise.
             if (!strictSandboxParity && SafeMath.IsFinite(mods.MeasuredButtpadDropM)
                 && mods.MeasuredButtpadDropM > 0.005 && mods.MeasuredButtpadDropM < 0.14)
             {
-                double refDrop = mods.StockType == StockType.Inline ? 0.030 : 0.044;
-                double dropTrim = SafeMath.Clamp((mods.MeasuredButtpadDropM - refDrop) * 0.25, -0.005, 0.006);
+                double refDrop = mods.StockType == StockType.Inline ? 0.030 : 0.042;
+                double dropTrim = SafeMath.Clamp((mods.MeasuredButtpadDropM - refDrop) * 0.45, -0.006, 0.015);
                 baseBoreOffset += dropTrim;
             }
             boreOffsetM = SafeMath.Clamp(baseBoreOffset - stockVerticalDeltaM, 0.006, 0.095);

@@ -164,7 +164,7 @@ All built-in weapon archetypes, custom caliber rules, and part classification ov
 To build from source, you need the **.NET 10 SDK** and an **SPT 4.1.7+** install. Everything else the build needs is included in this repository (pass `-p:SptPath="D:\Games\SPT"`, set `SPT_PATH`, or copy `Spt.User.props.example` to `Spt.User.props` if your install is not in `C:\Games\SPT`):
 
 ```powershell
-# Run the full 1,514-assertion physics, biomechanics, classifier, and live Harmony verification suite
+# Run the full 1,517-assertion physics, biomechanics, classifier, and live Harmony verification suite
 dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj
 
 # Audit all items in an SPT items.json database offline

@@ -3130,6 +3130,90 @@ internal static class Program
             $"FN P90 coaxial 5.7x28 blowback must not bounce wildly at 134H (<95H): got {p90Preview.HorizontalScore:F0}H");
 
         Console.WriteLine($"[PASS] Gunrun calibrations: M249 Stand={m249Stand.climb:F2}d(Y={m249Stand.yawSpan:F2}d) vs Bipod={m249Bipod.climb:F2}d | Deagle.50AE flip={dePeakP:F1}d Z={dePeakZ:F0}mm climb={deClimb:F2}d shock={dePeakShock:F2}d | P90 lev={p90Snap.HandLeverage:F2}x UI={p90Preview.VerticalScore:F0}V/{p90Preview.HorizontalScore:F0}H!");
+
+        // D. Mosin Carbine (514mm, IPB vel -19%) vs Cursed Obrez Mosin (220mm sawed-off, NoStock, IPB vel -49%, top scope)
+        var mosinSpec = new WeaponArchetype
+        {
+            Name = "Mosin 7.62x54R",
+            Action = ActionType.BoltAction,
+            Rpm = 30,
+            BoreOffsetInlineM = 0.021,
+            BcgMassKg = 0.0,
+            RefBarrelLengthIn = 20.0,
+            DefaultStockType = StockType.DropComb,
+        };
+        var mosinAmmo = new AmmoPhysicsInput
+        {
+            Name = "7.62x54R T-46M",
+            Caliber = "Caliber762x54R",
+            BulletMassGrams = 9.6,
+            InitialSpeedMps = 800,
+            CartridgeWeightKg = 0.025,
+            BulletDiameterMm = 7.92,
+        };
+        var mosinCarbMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 4.54,
+            DirectSpeedFactor = 0.838, // IPB -19% + receiver +2.8%
+            BarrelLengthIn = 20.2,
+            PresetBarrelLengthIn = 20.2,
+            RefBarrelLengthIn = 20.0,
+            BarrelWeightKg = 1.50,
+            StockWeightKg = 0.85,
+            AmmoMassKg = 0.125,
+            StockType = StockType.DropComb,
+            StockRecoilPct = -19.0,
+            HandguardReachM = 0.24,
+            MeasuredLopM = 0.334,
+            MeasuredButtpadDropM = 0.072, // exact live 3D Mosin drop-comb measurement!
+            MeasuredMuzzleDistM = 1.046,
+            TotalErgonomics = 20.0,
+        };
+        var mosinObrezMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 3.88,
+            DirectSpeedFactor = 0.548, // IPB -49% + receiver +3.8%
+            BarrelLengthIn = 8.66,
+            PresetBarrelLengthIn = 8.66,
+            RefBarrelLengthIn = 20.0,
+            BarrelWeightKg = 0.90,
+            StockWeightKg = 0.0,
+            OpticWeightKg = 0.775, // Tri-Rail + NcSTAR 3-9x42
+            AmmoMassKg = 0.125,
+            StockType = StockType.FoldedOrNone,
+            StockRecoilPct = 0.0,
+            HandguardReachM = 0.16,
+            MeasuredMuzzleDistM = 0.42,
+            TotalErgonomics = 28.0,
+        };
+        (double flip, double climb, double zMm, double shock) FireSingleBolt(WeaponModInput m)
+        {
+            var sim = new RecoilSimulator(mosinSpec, mosinAmmo, m, seed: 13, strictSandboxParity: false);
+            sim.Operator.Stance = Stance.Standing;
+            sim.Operator.Ads = true;
+            sim.FireShot();
+            double pkP = 0.0, pkZ = 0.0, pkSh = 0.0;
+            for (int t = 0; t < 120; t++)
+            {
+                var o = sim.Step(0.005, isTriggerHeld: false);
+                pkP = Math.Max(pkP, o.HandPitchDeg);
+                pkZ = Math.Max(pkZ, o.HandPosZMeters * 1000.0);
+                pkSh = Math.Max(pkSh, Math.Abs(o.CheekShockDeg));
+            }
+            return (pkP, sim.TotalMuzzlePitchRad * SafeMath.RadToDeg, pkZ, pkSh);
+        }
+        var carbShot = FireSingleBolt(mosinCarbMods);
+        var obrezShot = FireSingleBolt(mosinObrezMods);
+        Assert(carbShot.flip > 1.25 && carbShot.climb > 1.80,
+            $"Stocked 7.62x54R Mosin Carbine must kick meaningfully (>1.25d flip, >1.80d climb, not 0.79d airgun): flip={carbShot.flip:F2}d climb={carbShot.climb:F2}d");
+        Assert(obrezShot.flip > 4.0 && obrezShot.climb > 4.5 && (obrezShot.flip + obrezShot.climb) > 9.0 && obrezShot.flip > carbShot.flip * 3.0,
+            $"Cursed sawed-off stockless Obrez Mosin must kick violently (>4d flip, >4.5d climb, >9d total): flip={obrezShot.flip:F1}d climb={obrezShot.climb:F2}d");
+        Assert(obrezShot.shock > 1.25,
+            $"Sawed-off 220mm Obrez fireball blast must jolt camera strongly (>1.25d): shock={obrezShot.shock:F2}d");
+
+        Console.WriteLine($"[PASS] Mosin BoltAction & Obrez: Carbine flip={carbShot.flip:F2}d climb={carbShot.climb:F2}d Z={carbShot.zMm:F0}mm shock={carbShot.shock:F2}d | Obrez(220mm NoStock) flip={obrezShot.flip:F1}d climb={obrezShot.climb:F2}d Z={obrezShot.zMm:F0}mm shock={obrezShot.shock:F2}d!");
     }
 
     /// <summary>
