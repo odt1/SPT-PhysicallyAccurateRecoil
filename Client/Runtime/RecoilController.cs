@@ -373,6 +373,9 @@ internal static class RecoilController
     public static HandlingEvaluation LastHandlingEval => _lastHandlingEval;
     public static string ActiveWeaponName => Simulator.Archetype.Name;
     public static string ActiveAmmoName => Simulator.Ammo.Name;
+    internal static Weapon? ActiveWeapon => _activeWeapon;
+    internal static Player.FirearmController? LocalFirearmController => _localFirearmController;
+    internal static ProceduralWeaponAnimation? LocalPwa => _localPwa;
 
     public static BurstSummary CurrentOrLastBurst => _burstShots > 0
         ? new BurstSummary(
@@ -462,6 +465,7 @@ internal static class RecoilController
         RefreshLocalHipInaccuracy();
         RefreshLocalHandlingAndStamina();
         SnapshotVersion++;
+        UI.Weapon3DPhysicsOverlay.RefreshLiveWeapon();
     }
 
     private static void RefreshLocalHipInaccuracy()
@@ -567,6 +571,7 @@ internal static class RecoilController
         Simulator.ClearTransientState();
         SnapshotVersion++;
         BurstVersion++;
+        UI.Weapon3DPhysicsOverlay.ClearLiveWeapon();
     }
 
     /// <summary>
@@ -598,6 +603,7 @@ internal static class RecoilController
         ClearVisualizerTrace(clearMouseRates: true);
         Simulator.ClearTransientState();
         SnapshotVersion++;
+        UI.Weapon3DPhysicsOverlay.ClearLiveWeapon();
     }
 
     private static void ResetBurstStats()
@@ -905,6 +911,7 @@ internal static class RecoilController
         }
         RefreshLocalHandlingAndStamina();
         SnapshotVersion++;
+        UI.Weapon3DPhysicsOverlay.RefreshLiveWeapon();
 
         if (RecoilSettings.VerboseLogging.Value)
         {

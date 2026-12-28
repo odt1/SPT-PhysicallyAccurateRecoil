@@ -1505,25 +1505,72 @@ internal static class EftWeaponSynthesizer
         if (weapon == null || previewRig == null || !previewRig.IsValid)
             return null;
 
+        return CaptureRigOverlay3D(weapon, previewRig.WeaponRoot, previewRig.Fireport, previewRig.Ccv, arch, mods, snapshot);
+    }
+
+    /// <summary>
+    /// Builds a weapon-local 3D visualization snapshot for the player's live held weapon in first-person
+    /// (Hideout shooting range or raid main camera).
+    /// </summary>
+    public static RigOverlay3DData? CaptureLiveWeaponOverlay3D(
+        Weapon? weapon,
+        Player.FirearmController? firearmController,
+        ProceduralWeaponAnimation? pwa,
+        WeaponArchetype arch,
+        WeaponModInput mods,
+        WeaponPhysicsSnapshot snapshot)
+    {
+        if (weapon == null || pwa == null || firearmController == null)
+            return null;
+
+        PlayerSpring? hc = pwa.HandsContainer;
+        Transform? weaponTf = hc != null ? hc.Weapon : null;
+        Transform? fireport = null;
+        if (firearmController.CurrentFireport != null && firearmController.CurrentFireport.Original != null)
+            fireport = firearmController.CurrentFireport.Original;
+        else if (hc != null && hc.Fireport != null)
+            fireport = hc.Fireport;
+
+        ContainerCollectionView? ccv = firearmController.CCV;
+        if (weaponTf == null || fireport == null || ccv == null)
+            return null;
+
+        return CaptureRigOverlay3D(weapon, weaponTf, fireport, ccv, arch, mods, snapshot);
+    }
+
+    private static RigOverlay3DData? CaptureRigOverlay3D(
+        Weapon weapon,
+        Transform weaponTf,
+        Transform fireport,
+        ContainerCollectionView ccv,
+        WeaponArchetype arch,
+        WeaponModInput mods,
+        WeaponPhysicsSnapshot snapshot)
+    {
+        if (weapon == null || weaponTf == null || fireport == null || ccv == null)
+            return null;
+
         try
         {
-            Transform weaponTf = previewRig.WeaponRoot;
-            Transform fireport = previewRig.Fireport;
-            ContainerCollectionView ccv = previewRig.Ccv;
+            // Compute exact rigid local frame inside weaponTf (1.0 local unit == 1.0 real meter; TransformPoint
+            // automatically applies WeaponPreview Rotator scale or EFT RibcageScaleCurrent identically to meshes).
+            if (!TryGetRigidTransformRelativeTo(fireport, weaponTf, out Vector3 fpLocal, out Quaternion fpRot))
+            {
+                fpLocal = weaponTf.InverseTransformPoint(fireport.position);
+                fpRot = Quaternion.Inverse(weaponTf.rotation) * fireport.rotation;
+            }
 
-            // Compute exact local frame inside weaponTf so TransformPoint tracks rotation/zoom 1:1
-            Vector3 fpLocal = weaponTf.InverseTransformPoint(fireport.position);
-            Vector3 fwdLocal = weaponTf.InverseTransformDirection(-fireport.up);
+            Vector3 fwdLocal = fpRot * Vector3.down;
             if (fwdLocal.sqrMagnitude < 1e-4f) fwdLocal = new Vector3(0f, -1f, 0f);
             else fwdLocal.Normalize();
 
-            Vector3 upLocal = weaponTf.InverseTransformDirection(fireport.forward);
+            Vector3 upLocal = fpRot * Vector3.forward;
             if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
             else upLocal.Normalize();
 
             Vector3 rightLocal = Vector3.Cross(upLocal, fwdLocal);
-            if (rightLocal.sqrMagnitude < 1e-4f) rightLocal = weaponTf.InverseTransformDirection(fireport.right);
-            rightLocal.Normalize();
+            if (rightLocal.sqrMagnitude < 1e-4f) rightLocal = fpRot * Vector3.right;
+            else rightLocal.Normalize();
 
             // Inside weaponTf's own local space, 1.0 local unit IS 1.0 physical meter (WeaponPreview applies
             // its camera-fit preview scale on the parent Rotator, so TransformPoint scales gun and overlay 1:1).
@@ -1562,22 +1609,27 @@ internal static class EftWeaponSynthesizer
                 else if (fgMod == null && allMods[i] is Foregrip fg) fgMod = fg;
             }
 
+            bool GetRigidPos(Transform tf, out Vector3 loc)
+            {
+                if (TryGetRigidTransformRelativeTo(tf, weaponTf, out loc, out _))
+                    return true;
+                loc = weaponTf.InverseTransformPoint(tf.position);
+                return true;
+            }
+
             bool hasFiringHand = false;
             Vector3 firingHandLocal = Vector3.zero;
             if (pgMod != null && TryFindModBone(ccv, pgMod, weapon, false, out Transform? pgBone, out _) && pgBone != null)
             {
-                firingHandLocal = weaponTf.InverseTransformPoint(pgBone.position);
-                hasFiringHand = true;
+                hasFiringHand = GetRigidPos(pgBone, out firingHandLocal);
             }
             else if (TryFindEmptySlotBone(ccv, "mod_pistol_grip", out Transform? emptyPg) && emptyPg != null)
             {
-                firingHandLocal = weaponTf.InverseTransformPoint(emptyPg.position);
-                hasFiringHand = true;
+                hasFiringHand = GetRigidPos(emptyPg, out firingHandLocal);
             }
             else if (GripPoseAnalyzer.TryFindDeepestHandPose(weaponTf, GripPose.EHand.Right, null, out Transform? rPose) && rPose != null)
             {
-                firingHandLocal = weaponTf.InverseTransformPoint(rPose.position);
-                hasFiringHand = true;
+                hasFiringHand = GetRigidPos(rPose, out firingHandLocal);
             }
 
             bool hasSupportHand = false;
@@ -1585,22 +1637,19 @@ internal static class EftWeaponSynthesizer
             string supportTag = "bare";
             if (fgMod != null && TryFindModBone(ccv, fgMod, weapon, false, out Transform? fgBone, out _) && fgBone != null)
             {
-                supportHandLocal = weaponTf.InverseTransformPoint(fgBone.position);
-                hasSupportHand = true;
+                hasSupportHand = GetRigidPos(fgBone, out supportHandLocal);
                 supportTag = snapshot.ActiveForegripStyle.ToString();
             }
             else if (!arch.IsPistol)
             {
                 if (GripPoseAnalyzer.TryFindDeepestHandPose(weaponTf, GripPose.EHand.Left, null, out Transform? lPose) && lPose != null)
                 {
-                    supportHandLocal = weaponTf.InverseTransformPoint(lPose.position);
-                    hasSupportHand = true;
+                    hasSupportHand = GetRigidPos(lPose, out supportHandLocal);
                     supportTag = "bare-3D";
                 }
                 else if (GripPoseAnalyzer.TryFindWeaponLeftHandMarker(weaponTf, out Transform? lMarker) && lMarker != null)
                 {
-                    supportHandLocal = weaponTf.InverseTransformPoint(lMarker.position);
-                    hasSupportHand = true;
+                    hasSupportHand = GetRigidPos(lMarker, out supportHandLocal);
                     supportTag = "bare-IK";
                 }
             }

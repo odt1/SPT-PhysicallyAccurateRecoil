@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using EFT.CameraControl;
 using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.WeaponModding;
 using PhysicallyAccurateRecoil.Client.Config;
+using PhysicallyAccurateRecoil.Client.Runtime;
 using PhysicallyAccurateRecoil.Client.Synthesis;
 using PhysicallyAccurateRecoil.Core;
 using UnityEngine;
@@ -26,6 +28,13 @@ internal static class Weapon3DPhysicsOverlay
     private static Weapon? _activeWeapon;
     private static EftWeaponSynthesizer.PreviewRigContext? _activeRig;
     private static EftWeaponSynthesizer.RigOverlay3DData? _data;
+
+    // Live first-person Main Camera X-Ray state (Hideout range / raid)
+    private static EftWeaponSynthesizer.RigOverlay3DData? _liveData;
+    private static int _liveSnapshotVersion = -1;
+    private static float _lastLiveLabelRefresh = -1f;
+    private static float _liveBcgPulse = 0f;
+    private static float _lastLiveBcgUpdate = -1f;
 
     // Registry of active CameraImage components (windowed Item Inspector) mapped to their targetCamera
     private static readonly List<CameraImage> ActiveCameraImages = new(8);
@@ -81,6 +90,11 @@ internal static class Weapon3DPhysicsOverlay
         && _activeWeapon != null
         && _activeRig != null
         && _activeRig.IsValid;
+
+    public static bool HasActiveLiveXRay =>
+        RecoilSettings.Enabled.Value
+        && RecoilSettings.ShowMainCameraXRay.Value
+        && RecoilController.IsActive;
 
     public static void BindBehaviour(Weapon3DPhysicsOverlayBehaviour behaviour)
     {
@@ -139,15 +153,39 @@ internal static class Weapon3DPhysicsOverlay
         UpdateBehaviourEnabled();
     }
 
+    public static void RefreshLiveWeapon()
+    {
+        _liveData = null;
+        _liveSnapshotVersion = -1;
+        _lastLiveLabelRefresh = -1f;
+        if (HasActiveLiveXRay)
+            RebuildLiveDataIfWanted();
+        UpdateBehaviourEnabled();
+    }
+
+    public static void ClearLiveWeapon()
+    {
+        _liveData = null;
+        _liveSnapshotVersion = -1;
+        _lastLiveLabelRefresh = -1f;
+        _liveBcgPulse = 0f;
+        UpdateBehaviourEnabled();
+    }
+
     public static void OnSettingsChanged()
     {
         RebuildOverlayDataIfWanted();
+        if (HasActiveLiveXRay)
+            RebuildLiveDataIfWanted();
+        else
+            _liveData = null;
         UpdateBehaviourEnabled();
     }
 
     public static void Dispose()
     {
         OnWeaponPreviewHidden(null);
+        ClearLiveWeapon();
         ActiveCameraImages.Clear();
         if (_whiteTex != null)
         {
@@ -160,7 +198,38 @@ internal static class Weapon3DPhysicsOverlay
     private static void UpdateBehaviourEnabled()
     {
         if (_behaviour != null)
-            _behaviour.enabled = HasActivePreview;
+            _behaviour.enabled = HasActivePreview || HasActiveLiveXRay;
+    }
+
+    private static void RebuildLiveDataIfWanted()
+    {
+        if (!HasActiveLiveXRay)
+        {
+            _liveData = null;
+            return;
+        }
+
+        try
+        {
+            RecoilSimulator sim = RecoilController.Sim;
+            _liveData = EftWeaponSynthesizer.CaptureLiveWeaponOverlay3D(
+                RecoilController.ActiveWeapon,
+                RecoilController.LocalFirearmController,
+                RecoilController.LocalPwa,
+                sim.Archetype,
+                sim.Mods,
+                sim.Snapshot);
+            _liveSnapshotVersion = RecoilController.SnapshotVersion;
+            if (_liveData != null)
+            {
+                FormatCachedLabels(_liveData, isLiveMainCam: true);
+                _lastLiveLabelRefresh = Time.unscaledTime;
+            }
+        }
+        catch
+        {
+            _liveData = null;
+        }
     }
 
     private static void RebuildOverlayDataIfWanted()
@@ -177,7 +246,7 @@ internal static class Weapon3DPhysicsOverlay
             _data = EftWeaponSynthesizer.CapturePreviewRigOverlay3D(
                 _activeWeapon!, _activeRig!, eval.Archetype, eval.Mods, eval.Snapshot);
             if (_data != null)
-                FormatCachedLabels(_data);
+                FormatCachedLabels(_data, isLiveMainCam: false);
         }
         catch
         {
@@ -185,21 +254,39 @@ internal static class Weapon3DPhysicsOverlay
         }
     }
 
-    private static void FormatCachedLabels(EftWeaponSynthesizer.RigOverlay3DData d)
+    private static void FormatCachedLabels(EftWeaponSynthesizer.RigOverlay3DData d, bool isLiveMainCam)
     {
         WeaponPhysicsSnapshot s = d.Snapshot;
+        Stance stance = isLiveMainCam ? RecoilController.Sim.Operator.Stance : Stance.Standing;
+        bool leftStance = isLiveMainCam && RecoilController.Sim.Operator.LeftStance;
+        bool ads = !isLiveMainCam || RecoilController.Sim.Operator.Ads;
+
+        TwoArmEvaluation liveArm = s.ArmRig.Active
+            ? SupportArmBiomechanics.EvaluatePosture(in s.ArmRig, leftStance, ads)
+            : TwoArmEvaluation.Neutral;
+        SupportArmEvaluation lArm = s.ArmRig.Active ? liveArm.Left : s.SupportArm;
+        FiringArmEvaluation rArm = s.ArmRig.Active ? liveArm.Right : s.FiringArm;
+
         HandlingEvaluation he = WeaponHandlingModel.EvaluateHandling(
-            in s, d.Mods.TotalErgonomics, d.Archetype.IsPistol, Stance.Standing,
-            RecoilSettings.HandlingInertiaScale.Value, RecoilSettings.MassSwingSwayScale.Value);
+            in s, d.Mods.TotalErgonomics, d.Archetype.IsPistol, stance,
+            RecoilSettings.HandlingInertiaScale.Value, RecoilSettings.MassSwingSwayScale.Value, leftStance);
         double holdS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(
-            in s, d.Mods.TotalErgonomics, d.Archetype.IsPistol, RecoilSettings.AdsStaminaHoldScale.Value);
+            in s, d.Mods.TotalErgonomics, d.Archetype.IsPistol, RecoilSettings.AdsStaminaHoldScale.Value,
+            leftStance: leftStance);
 
         string balanceTag = s.TopHeavyLoad > 0.08
             ? $"Top-Heavy {s.TopHeavyLoad * 100:0}%"
             : (s.KeelStabilityBonus > 0.03 ? $"Keel -{s.KeelStabilityBonus * 100:0}%" : "Balanced");
 
+        string hk = RecoilSettings.Toggle3DXRayHotkey.Value.MainKey != KeyCode.None
+            ? RecoilSettings.Toggle3DXRayHotkey.Value.MainKey.ToString()
+            : "F9";
+        string livePrefix = isLiveMainCam
+            ? $"LIVE [{hk}] {(leftStance ? "L-Swap" : "R-Sh")} {(ads ? "ADS" : "Hip")} {stance} | "
+            : string.Empty;
+
         _summaryRibbon =
-            $"M {s.WeaponMassKg:F2}kg | I_p {s.PitchInertia:F2} I_r {s.RollInertia:F3} | {balanceTag} | " +
+            $"{livePrefix}M {s.WeaponMassKg:F2}kg | I_p {s.PitchInertia:F2} I_r {s.RollInertia:F3} | {balanceTag} | " +
             $"ADS {he.AdsSpeedMult * 100:0}% Roll {he.SwayRollMult:F2}x | Hold ~{holdS:0}s | Bal {s.StandingCantileverNm:F1}Nm";
 
         string cutStr = s.BrakeReductionPct > 0.5 ? $" (-{s.BrakeReductionPct:0}%)" : "";
@@ -208,16 +295,16 @@ internal static class Weapon3DPhysicsOverlay
             ? $"BCG S2 {s.BcgImpulseNs:F1} N*s @ {s.BcgBottomTimeS * 1000:0}ms{(d.IsRedirectedBolt ? " (DOWN)" : "")}"
             : "Bolt Action (No BCG)";
         _comLabel = $"3D CoM ({s.ComXMeters * 100:+0.0;-0.0;0}, {s.ComYMeters * 100:+0.0;-0.0;0}cm) | Bal {s.StandingCantileverNm:F0}Nm";
-        _leverLabel = s.FiringArm.Zone != FiringArmZone.Unstocked
-            ? $"h={s.BoreOffsetM * 1000:F1}mm ({s.StockCoupling * 100:0}%) | LOP {s.EffectiveLopM * 100:F0}cm R:{s.FiringArm.ElbowAngleDeg:F0}d {s.FiringArm.Zone}"
+        _leverLabel = rArm.Zone != FiringArmZone.Unstocked
+            ? $"h={s.BoreOffsetM * 1000:F1}mm ({s.StockCoupling * 100:0}%) | LOP {s.EffectiveLopM * 100:F0}cm R:{rArm.ElbowAngleDeg:F0}d {rArm.Zone}"
             : $"h = {s.BoreOffsetM * 1000:F1}mm ({s.StockCoupling * 100:0}% lock)";
-        if (s.SupportArm.Zone == SupportArmZone.OverExtended)
+        if (lArm.Zone == SupportArmZone.OverExtended)
         {
-            _handLabel = $"Reach {s.EffectiveHandguardReachM * 100:F0}cm | Elbow {s.SupportArm.ElbowAngleDeg:F0}d OVER +{s.SupportArm.OverExtensionM * 100:F1}cm! ({s.HandLeverage:F2}x)";
+            _handLabel = $"Reach {s.EffectiveHandguardReachM * 100:F0}cm | L:{lArm.ElbowAngleDeg:F0}d OVER +{lArm.OverExtensionM * 100:F1}cm! ({s.HandLeverage:F2}x)";
         }
-        else if (s.SupportArm.Zone != SupportArmZone.Unstocked)
+        else if (lArm.Zone != SupportArmZone.Unstocked)
         {
-            _handLabel = $"Reach {s.EffectiveHandguardReachM * 100:F0}cm | Elbow {s.SupportArm.ElbowAngleDeg:F0}d {s.SupportArm.Zone} ({s.HandLeverage:F2}x)";
+            _handLabel = $"Reach {s.EffectiveHandguardReachM * 100:F0}cm | L:{lArm.ElbowAngleDeg:F0}d {lArm.Zone} ({s.HandLeverage:F2}x)";
         }
         else
         {
@@ -230,12 +317,23 @@ internal static class Weapon3DPhysicsOverlay
 
     public static void Draw()
     {
-        if (!HasActivePreview)
+        if (HasActivePreview)
         {
-            UpdateBehaviourEnabled();
+            DrawPreviewXRay();
             return;
         }
 
+        if (HasActiveLiveXRay)
+        {
+            DrawLiveMainCameraXRay();
+            return;
+        }
+
+        UpdateBehaviourEnabled();
+    }
+
+    private static void DrawPreviewXRay()
+    {
         Camera? cam = _activePreview != null ? _activePreview.WeaponPreviewCamera : null;
         if (cam == null || !cam.enabled || !cam.gameObject.activeInHierarchy)
             return;
@@ -281,7 +379,7 @@ internal static class Weapon3DPhysicsOverlay
             GUI.BeginGroup(viewRect);
             try
             {
-                DrawProjected3DOverlay(cam, viewRect, isRenderTexture, _data, uiScale);
+                DrawProjected3DOverlay(cam, viewRect, isRenderTexture, isLiveMainCam: false, _data, uiScale);
             }
             finally
             {
@@ -302,19 +400,83 @@ internal static class Weapon3DPhysicsOverlay
         GUI.color = Color.white;
     }
 
+    private static void DrawLiveMainCameraXRay()
+    {
+        Event? ev = Event.current;
+        if (ev == null || ev.type != EventType.Repaint)
+            return;
+
+        Camera? cam = CameraManager.Instance != null ? CameraManager.Instance.Camera : null;
+        if (cam == null)
+            cam = Camera.main;
+        if (cam == null || !cam.enabled || !cam.gameObject.activeInHierarchy)
+            return;
+
+        if (_liveData == null || _liveData.WeaponRoot == null || _liveSnapshotVersion != RecoilController.SnapshotVersion)
+            RebuildLiveDataIfWanted();
+        if (_liveData == null || _liveData.WeaponRoot == null)
+            return;
+
+        float now = Time.unscaledTime;
+        if (now - _lastLiveLabelRefresh >= 0.10f)
+        {
+            FormatCachedLabels(_liveData, isLiveMainCam: true);
+            _lastLiveLabelRefresh = now;
+        }
+
+        // Drive live BCG pulse from actual Stage 2 bolt-carrier impulse during firing!
+        float dt = _lastLiveBcgUpdate > 0f ? Mathf.Clamp(now - _lastLiveBcgUpdate, 0f, 0.1f) : 0.016f;
+        _lastLiveBcgUpdate = now;
+        if (RecoilController.Sim.LastStage2N > 5.0)
+            _liveBcgPulse = 1f;
+        else
+            _liveBcgPulse = Mathf.Max(0f, _liveBcgPulse - dt * 8.5f);
+
+        EnsureStyles();
+        float uiScale = Mathf.Clamp(Screen.height / 1080f, 0.85f, 1.8f);
+        Rect viewRect = new(0f, 0f, Screen.width, Screen.height);
+
+        GUI.BeginGroup(viewRect);
+        try
+        {
+            DrawProjected3DOverlay(cam, viewRect, isRenderTexture: false, isLiveMainCam: true, _liveData, uiScale);
+        }
+        finally
+        {
+            GUI.EndGroup();
+            GUI.color = Color.white;
+        }
+    }
+
     private static void DrawProjected3DOverlay(
         Camera cam,
         Rect viewRect,
         bool isRenderTexture,
+        bool isLiveMainCam,
         EftWeaponSynthesizer.RigOverlay3DData d,
         float uiScale)
     {
         Transform root = d.WeaponRoot;
         WeaponPhysicsSnapshot s = d.Snapshot;
+        Transform camTf = cam.transform;
+        Vector3 camPos = camTf.position;
+        Vector3 camFwd = camTf.forward;
+        float nearZ = Mathf.Max(0.03f, cam.nearClipPlane + 0.015f);
 
-        bool Project(Vector3 localPos, out Vector2 pt)
+        TwoArmEvaluation liveArm = (isLiveMainCam && s.ArmRig.Active)
+            ? SupportArmBiomechanics.EvaluatePosture(in s.ArmRig, RecoilController.Sim.Operator.LeftStance, RecoilController.Sim.Operator.Ads)
+            : TwoArmEvaluation.Neutral;
+        SupportArmZone lZone = (isLiveMainCam && s.ArmRig.Active) ? liveArm.Left.Zone : s.SupportArm.Zone;
+        FiringArmZone rZone = (isLiveMainCam && s.ArmRig.Active) ? liveArm.Right.Zone : s.FiringArm.Zone;
+
+        bool ProjectWorld(Vector3 wp, out Vector2 pt)
         {
-            Vector3 wp = root.TransformPoint(localPos);
+            float depth = Vector3.Dot(wp - camPos, camFwd);
+            if (depth < nearZ)
+            {
+                pt = Vector2.zero;
+                return false;
+            }
             Vector3 vp = cam.WorldToViewportPoint(wp);
             if (vp.z <= 0.01f)
             {
@@ -325,11 +487,36 @@ internal static class Weapon3DPhysicsOverlay
             return true;
         }
 
-        // Inside weaponTf's own local space, 1.0 local unit IS 1.0 real meter (TransformPoint applies WeaponPreview scale)
+        bool Project(Vector3 localPos, out Vector2 pt) => ProjectWorld(root.TransformPoint(localPos), out pt);
+
+        // Near-plane-clipped 3D line projection so bore/hands/BCG lines never flip when the buttstock
+        // sits tucked behind the first-person main camera!
+        bool ProjectLine(Vector3 localA, Vector3 localB, out Vector2 ptA, out Vector2 ptB)
+        {
+            Vector3 wpA = root.TransformPoint(localA);
+            Vector3 wpB = root.TransformPoint(localB);
+            float zA = Vector3.Dot(wpA - camPos, camFwd);
+            float zB = Vector3.Dot(wpB - camPos, camFwd);
+            if (zA < nearZ && zB < nearZ)
+            {
+                ptA = ptB = Vector2.zero;
+                return false;
+            }
+            if (zA < nearZ)
+                wpA = Vector3.Lerp(wpA, wpB, (nearZ - zA) / Mathf.Max(1e-5f, zB - zA));
+            else if (zB < nearZ)
+                wpB = Vector3.Lerp(wpB, wpA, (nearZ - zB) / Mathf.Max(1e-5f, zA - zB));
+
+            ptA = Vector2.zero;
+            ptB = Vector2.zero;
+            return ProjectWorld(wpA, out ptA) && ProjectWorld(wpB, out ptB);
+        }
+
+        // Inside weaponTf's own local space, 1.0 local unit IS 1.0 real meter (TransformPoint applies WeaponPreview/Ribcage scale)
         const float lpm = 1f;
 
-        // 1. Bore Axis Line (breech/pivot through fireport)
-        if (Project(d.PivotBoreLocal, out Vector2 pPivotBore) && Project(d.FireportLocal, out Vector2 pMuzzle))
+        // 1. Bore Axis Line (breech/pivot through fireport, near-plane clipped for FPS main camera)
+        if (ProjectLine(d.PivotBoreLocal, d.FireportLocal, out Vector2 pPivotBore, out Vector2 pMuzzle))
         {
             DrawDashedLine(pPivotBore, pMuzzle, 8f * uiScale, 5f * uiScale, 1.6f * uiScale, ColBoreAxis);
         }
@@ -337,33 +524,40 @@ internal static class Weapon3DPhysicsOverlay
         // 2. Shoulder/Wrist Pivot + Bore-to-Shoulder Lever Arm h
         if (Project(d.ShoulderPivotLocal, out Vector2 pShoulder) && Project(d.PivotBoreLocal, out Vector2 pBoreAboveShoulder))
         {
-            Color leverCol = s.FiringArm.Zone == FiringArmZone.Cramped ? ColTopHeavy : ColLever;
+            Color leverCol = rZone == FiringArmZone.Cramped ? ColTopHeavy : ColLever;
             DrawCross(pShoulder, 6f * uiScale, 2f * uiScale, ColPivot);
             DrawLine(pShoulder, pBoreAboveShoulder, 2.5f * uiScale, leverCol);
             Vector2 midLever = (pShoulder + pBoreAboveShoulder) * 0.5f + new Vector2(10f * uiScale, -9f * uiScale);
             DrawTag(midLever, _leverLabel, leverCol, uiScale);
         }
 
-        // 3. Firing-Hand <-> Support-Hand Reach Line (tracks WeaponCustomizer slides live!)
-        if (d.HasHands && Project(d.FiringHandLocal, out Vector2 pRightH) && Project(d.SupportHandLocal, out Vector2 pLeftH))
+        // 3. Firing-Hand <-> Support-Hand Reach Line (tracks WeaponCustomizer slides & live LeftStance!)
+        if (d.HasHands && ProjectLine(d.FiringHandLocal, d.SupportHandLocal, out Vector2 pRightH, out Vector2 pLeftH))
         {
-            Color handCol = s.SupportArm.Zone == SupportArmZone.OverExtended ? ColTopHeavy : ColHands;
+            Color handCol = lZone == SupportArmZone.OverExtended ? ColTopHeavy : ColHands;
             DrawLine(pRightH, pLeftH, 2.2f * uiScale, handCol);
-            DrawDot(pRightH, 4.5f * uiScale, handCol);
-            DrawDot(pLeftH, 5.5f * uiScale, handCol);
+            if (Project(d.FiringHandLocal, out Vector2 pR)) DrawDot(pR, 4.5f * uiScale, handCol);
+            if (Project(d.SupportHandLocal, out Vector2 pL)) DrawDot(pL, 5.5f * uiScale, handCol);
             Vector2 midH = (pRightH + pLeftH) * 0.5f + new Vector2(-12f * uiScale, 20f * uiScale);
             DrawTag(midH, _handLabel, handCol, uiScale);
         }
 
-        // 4. Reciprocating BCG Mass Stroke (animated pulse along real BCG axis!)
-        if (d.HasBcg && Project(d.BcgFrontLocal, out Vector2 pBcgF) && Project(d.BcgRearLocal, out Vector2 pBcgR))
+        // 4. Reciprocating BCG Mass Stroke (animated preview loop, or live Stage-2 slam in Main Camera!)
+        if (d.HasBcg && ProjectLine(d.BcgFrontLocal, d.BcgRearLocal, out Vector2 pBcgF, out Vector2 pBcgR))
         {
             DrawLine(pBcgF, pBcgR, 5.5f * uiScale, ColBcgTrack);
-            // Smooth visual cycle animation (rearward slam -> dwell -> forward return)
-            float phase = (Time.unscaledTime * 1.15f) % 1f;
-            float t = phase < 0.28f
-                ? (phase / 0.28f)
-                : (phase < 0.42f ? 1f : Mathf.Max(0f, 1f - (phase - 0.42f) / 0.58f));
+            float t;
+            if (isLiveMainCam)
+            {
+                t = _liveBcgPulse;
+            }
+            else
+            {
+                float phase = (Time.unscaledTime * 1.15f) % 1f;
+                t = phase < 0.28f
+                    ? (phase / 0.28f)
+                    : (phase < 0.42f ? 1f : Mathf.Max(0f, 1f - (phase - 0.42f) / 0.58f));
+            }
             Vector2 pCarrier = Vector2.Lerp(pBcgF, pBcgR, t);
             DrawLine(pBcgF, pCarrier, 3.2f * uiScale, ColBcg);
             DrawDot(pCarrier, 6.0f * uiScale, ColBcg);

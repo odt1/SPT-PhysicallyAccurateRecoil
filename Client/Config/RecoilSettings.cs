@@ -101,6 +101,7 @@ internal static class RecoilSettings
     public static ConfigEntry<bool> ShowModdingSprayPreview = null!;
     public static ConfigEntry<bool> ShowAttachmentRoles = null!;
     public static ConfigEntry<bool> Show3DPhysicsXRay = null!;
+    public static ConfigEntry<bool> ShowMainCameraXRay = null!;
     public static ConfigEntry<KeyboardShortcut> Toggle3DXRayHotkey = null!;
 
     public static event Action? OnSettingsChanged;
@@ -435,8 +436,12 @@ internal static class RecoilSettings
             "[UI / Debug] Projects color-coded Bullet momentum, Propellant Gas plume, Reciprocating BCG stroke, 3D Center of Mass, measured part mass bubbles, bore-to-shoulder lever arm h, and hand reach live onto the rotating 3D gun in Inspect, Weapon Modding, and Edit Preset. Toggle anytime with F9 or the preview pill.",
             null, new ConfigurationManagerAttributes { Order = 55 }));
 
+        ShowMainCameraXRay = config.Bind(secUi, "Show 3D X-Ray on Main Camera (FPS)", false, new ConfigDescription(
+            "[UI / Debug] Projects the live 3D Physics X-Ray Rig directly onto your held weapon in first-person (Hideout shooting range or raid) with real-time recoil, shoulder swap, stance, and hip-fire posture updates. Toggle anytime in-game with F9.",
+            null, new ConfigurationManagerAttributes { Order = 53 }));
+
         Toggle3DXRayHotkey = config.Bind(secUi, "3D Physics X-Ray Toggle Hotkey", new KeyboardShortcut(KeyCode.F9), new ConfigDescription(
-            "Hotkey to toggle the 3D Physics X-Ray Rig Overlay on/off inside Inspect, Weapon Modding, and Edit Preset.",
+            "Hotkey to toggle the 3D Physics X-Ray Rig Overlay on/off (toggles Preview X-Ray in Inspect/Modding/Edit Preset, or Live Main-Camera X-Ray while holding a weapon in Hideout/raid).",
             null, new ConfigurationManagerAttributes { Order = 50 }));
 
         ReconcileStartupPreset();
@@ -620,6 +625,7 @@ internal static class RecoilSettings
         Watch(ShowModdingSprayPreview);
         Watch(ShowAttachmentRoles);
         Watch(Show3DPhysicsXRay);
+        Watch(ShowMainCameraXRay);
     }
 
     private static void NotifyChanged()

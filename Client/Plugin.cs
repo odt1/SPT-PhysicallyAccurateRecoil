@@ -73,9 +73,12 @@ public class Plugin : BaseUnityPlugin
         {
             RecoilSettings.ShowDebugHud.Value = !RecoilSettings.ShowDebugHud.Value;
         }
-        if (RecoilSettings.Toggle3DXRayHotkey.Value.IsDown() && Weapon3DPhysicsOverlay.HasActivePreview)
+        if (RecoilSettings.Toggle3DXRayHotkey.Value.IsDown())
         {
-            RecoilSettings.Show3DPhysicsXRay.Value = !RecoilSettings.Show3DPhysicsXRay.Value;
+            if (Weapon3DPhysicsOverlay.HasActivePreview)
+                RecoilSettings.Show3DPhysicsXRay.Value = !RecoilSettings.Show3DPhysicsXRay.Value;
+            else if (RecoilController.IsActive)
+                RecoilSettings.ShowMainCameraXRay.Value = !RecoilSettings.ShowMainCameraXRay.Value;
         }
 
         RecoilController.OnUnityUpdate();
