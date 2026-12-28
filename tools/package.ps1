@@ -62,7 +62,7 @@ foreach ($doc in @('README.md', 'LICENSE')) {
 $requiredFiles = @(
     (Join-Path $pluginStage 'ODT-PhysicallyAccurateRecoil.dll'),
     (Join-Path $pluginStage 'ODT-PhysicallyAccurateRecoil.Core.dll'),
-    (Join-Path $pluginStage 'overrides\00-base.json'),
+    (Join-Path $pluginStage 'overrides\00-base.jsonc'),
     (Join-Path $pluginStage 'overrides\README.txt'),
     (Join-Path $pluginStage 'README.md'),
     (Join-Path $pluginStage 'LICENSE')

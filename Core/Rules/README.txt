@@ -1,18 +1,18 @@
 ODT-PhysicallyAccurateRecoil - Extensible Overrides Folder
 ==========================================================
 
-Drop any number of *.json files into this folder to extend or customize
-Physically Accurate Recoil without conflicts or editing 00-base.json.
+Drop any number of *.jsonc (or *.json) files into this folder to extend or customize
+Physically Accurate Recoil without conflicts or editing 00-base.jsonc.
 
 How loading works:
-  1. Built-in 00-base.json loads first (updated automatically on mod updates).
-  2. Every other *.json file in this folder loads in alphabetical order
-     (e.g. 10-my-weapon-pack.json, 50-realism-patch.json, 99-personal.json).
-  3. Comments (// and /* */) and trailing commas are supported.
+  1. Built-in 00-base.jsonc loads first (updated automatically on mod updates).
+  2. Every other *.jsonc and *.json file in this folder loads in alphabetical order
+     (e.g. 10-my-weapon-pack.jsonc, 50-realism-patch.json, 99-personal.jsonc).
+  3. Comments (// and /* */) and trailing commas are supported in both .jsonc and .json.
   4. Later files add to or override earlier files cleanly without replacing them.
-  5. Mod updates NEVER overwrite or delete your custom *.json files.
+  5. Mod updates NEVER overwrite or delete your custom override files.
 
-Example drop-in file (save as e.g. 50-my-weapon-mod.json):
+Example drop-in file (save as e.g. 50-my-weapon-mod.jsonc):
 
 {
   "schemaVersion": 1,

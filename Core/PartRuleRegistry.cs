@@ -129,35 +129,51 @@ public sealed class PartRuleSet
 /// </summary>
 public static class PartRuleRegistry
 {
-    private const string EmbeddedBaseResourceSuffix = "Rules.00-base.json";
+    private const string EmbeddedBaseResourceSuffix = "Rules.00-base.jsonc";
     private static PartRuleSet _current = BuildFromEmbedded();
 
     public static PartRuleSet Current => _current;
 
     /// <summary>
-    /// Reloads the active rule set from embedded 00-base.json plus every *.json file in <paramref name="overridesDirectory"/>
-    /// sorted ascending by filename. If overrides/00-base.json exists on disk, it replaces the embedded base;
-    /// all subsequent *.json files merge additively on top.
+    /// Reloads the active rule set from embedded 00-base.jsonc plus every *.jsonc / *.json file in
+    /// <paramref name="overridesDirectory"/> sorted ascending by filename. If overrides/00-base.jsonc
+    /// (or 00-base.json) exists on disk, it replaces the embedded base; all subsequent *.jsonc/*.json
+    /// files merge additively on top.
     /// </summary>
     public static PartRuleSet LoadFromDirectory(string? overridesDirectory)
     {
         var builder = new RuleBuilder();
         string? embeddedJson = ReadEmbeddedBaseJson();
-        string? diskBasePath = !string.IsNullOrEmpty(overridesDirectory)
-            ? Path.Combine(overridesDirectory!, "00-base.json")
-            : null;
+        string? diskBasePath = null;
+        string diskBaseName = "00-base.jsonc";
+
+        if (!string.IsNullOrEmpty(overridesDirectory))
+        {
+            string jsoncBase = Path.Combine(overridesDirectory!, "00-base.jsonc");
+            string jsonBase = Path.Combine(overridesDirectory!, "00-base.json");
+            if (File.Exists(jsoncBase))
+            {
+                diskBasePath = jsoncBase;
+                diskBaseName = "00-base.jsonc";
+            }
+            else if (File.Exists(jsonBase))
+            {
+                diskBasePath = jsonBase;
+                diskBaseName = "00-base.json";
+            }
+        }
 
         bool loadedDiskBase = false;
-        if (diskBasePath != null && File.Exists(diskBasePath))
+        if (diskBasePath != null)
         {
             try
             {
-                builder.MergeJson("00-base.json", File.ReadAllText(diskBasePath));
+                builder.MergeJson(diskBaseName, File.ReadAllText(diskBasePath));
                 loadedDiskBase = true;
             }
             catch (Exception ex)
             {
-                builder.Errors.Add($"00-base.json: {ex.Message} (falling back to embedded base)");
+                builder.Errors.Add($"{diskBaseName}: {ex.Message} (falling back to embedded base)");
             }
         }
 
@@ -165,27 +181,43 @@ public static class PartRuleRegistry
         {
             try
             {
-                builder.MergeJson("00-base.json (embedded)", embeddedJson!);
+                builder.MergeJson("00-base.jsonc (embedded)", embeddedJson!);
             }
             catch (Exception ex)
             {
-                builder.Errors.Add($"embedded 00-base.json: {ex.Message}");
+                builder.Errors.Add($"embedded 00-base.jsonc: {ex.Message}");
             }
         }
 
         if (!string.IsNullOrEmpty(overridesDirectory) && Directory.Exists(overridesDirectory))
         {
-            string[] files = Directory.GetFiles(overridesDirectory!, "*.json", SearchOption.TopDirectoryOnly);
-            Array.Sort(files, (a, b) => StringComparer.OrdinalIgnoreCase.Compare(Path.GetFileName(a), Path.GetFileName(b)));
-
-            for (int i = 0; i < files.Length; i++)
+            // Enumerate all files and filter exact .json / .jsonc extensions so Windows 8.3 wildcard
+            // quirks (*.json matching *.jsonc) never cause duplicate loads.
+            string[] allFiles = Directory.GetFiles(overridesDirectory!, "*", SearchOption.TopDirectoryOnly);
+            var extFiles = new List<string>(allFiles.Length);
+            for (int i = 0; i < allFiles.Length; i++)
             {
-                string fileName = Path.GetFileName(files[i]);
-                if (string.Equals(fileName, "00-base.json", StringComparison.OrdinalIgnoreCase))
+                string ext = Path.GetExtension(allFiles[i]);
+                if (!ext.Equals(".jsonc", StringComparison.OrdinalIgnoreCase)
+                    && !ext.Equals(".json", StringComparison.OrdinalIgnoreCase))
                     continue;
+
+                string fileName = Path.GetFileName(allFiles[i]);
+                if (string.Equals(fileName, "00-base.jsonc", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(fileName, "00-base.json", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                extFiles.Add(allFiles[i]);
+            }
+
+            extFiles.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(Path.GetFileName(a), Path.GetFileName(b)));
+
+            for (int i = 0; i < extFiles.Count; i++)
+            {
+                string fileName = Path.GetFileName(extFiles[i]);
                 try
                 {
-                    builder.MergeJson(fileName, File.ReadAllText(files[i]));
+                    builder.MergeJson(fileName, File.ReadAllText(extFiles[i]));
                 }
                 catch (Exception ex)
                 {
@@ -206,7 +238,7 @@ public static class PartRuleRegistry
         var builder = new RuleBuilder();
         string? embedded = ReadEmbeddedBaseJson();
         if (!string.IsNullOrEmpty(embedded))
-            builder.MergeJson("00-base.json (embedded)", embedded!);
+            builder.MergeJson("00-base.jsonc (embedded)", embedded!);
 
         if (layers != null)
         {
@@ -241,11 +273,11 @@ public static class PartRuleRegistry
         {
             try
             {
-                builder.MergeJson("00-base.json (embedded)", embedded!);
+                builder.MergeJson("00-base.jsonc (embedded)", embedded!);
             }
             catch (Exception ex)
             {
-                builder.Errors.Add($"embedded 00-base.json: {ex.Message}");
+                builder.Errors.Add($"embedded 00-base.jsonc: {ex.Message}");
             }
         }
         return builder.Build();

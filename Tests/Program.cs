@@ -1268,6 +1268,28 @@ internal static class Program
             Assert(PartClassificationRules.IsIgnoredByOverride("deadbeef0000000000000002"), "ignoreMod override respected");
             Assert(merged.TryGetWeaponOverride("deadbeef0000000000000003", out var custWpn) && custWpn.Action == ActionType.BalancedAction && custWpn.IsBullpup, "Custom weapon registered via JSON");
             Assert(BallisticCatalog.TryGetSpec("Caliber65Creedmoor", out var creed) && Math.Abs(creed.DefaultBulletMassG - 9.1) < 0.01, "Custom caliber registered via JSON");
+
+            // 2b. Directory loader handles both .jsonc and .json in sorted order without duplicate loads (and ignores .txt)
+            string tmpDir = Path.Combine(Path.GetTempPath(), "par_overrides_test_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tmpDir);
+            try
+            {
+                File.WriteAllText(Path.Combine(tmpDir, "README.txt"), "not json");
+                File.WriteAllText(Path.Combine(tmpDir, "10-mod.jsonc"), modLayer);
+                File.WriteAllText(Path.Combine(tmpDir, "99-user.json"), userLayer);
+                PartRuleSet dirMerged = PartRuleRegistry.LoadFromDirectory(tmpDir);
+                Assert(dirMerged.LoadErrors.Count == 0, $"Directory loader errors: {string.Join("; ", dirMerged.LoadErrors)}");
+                Assert(dirMerged.LoadedFiles.Count == 3
+                    && dirMerged.LoadedFiles[1] == "10-mod.jsonc"
+                    && dirMerged.LoadedFiles[2] == "99-user.json",
+                    $"Expected [base, 10-mod.jsonc, 99-user.json], got [{string.Join(", ", dirMerged.LoadedFiles)}]");
+                Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -2.0, "random", "deadbeef0000000000000001") == MuzzleType.MuzzleBrake,
+                    "99-user.json must override 10-mod.jsonc in LoadFromDirectory");
+            }
+            finally
+            {
+                try { Directory.Delete(tmpDir, recursive: true); } catch { }
+            }
         }
         finally
         {

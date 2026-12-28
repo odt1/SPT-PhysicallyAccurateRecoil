@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Built-in default classification rules and third-party weapon compat for ODT-PhysicallyAccurateRecoil. Do not edit if you want clean mod updates - drop your own extension file (e.g. 50-my-mod.json or 99-user.json) into this overrides/ folder instead. Files merge in sorted filename order with zero conflicts.",
+  "description": "Built-in default classification rules and third-party weapon compat for ODT-PhysicallyAccurateRecoil. Do not edit if you want clean mod updates - drop your own extension file (e.g. 50-my-mod.jsonc or 99-user.jsonc) into this overrides/ folder instead. Both .jsonc and .json files merge in sorted filename order with zero conflicts.",
 
   "rules": {
     "flowThroughSuppressors": [

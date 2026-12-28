@@ -8,6 +8,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Rules\00-base.json" />
+    <EmbeddedResource Include="Rules\00-base.jsonc" />
   </ItemGroup>
 </Project>
