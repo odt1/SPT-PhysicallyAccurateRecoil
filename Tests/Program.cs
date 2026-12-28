@@ -2177,8 +2177,12 @@ internal static class Program
             new[] { "Enum" }, new[] { "id" });
         CheckMethod("EFT.UI.WeaponModding.WeaponPreview", "PositionGameObject",
             new[] { "GameObject", "Nullable`1" }, new[] { "itemGameObject" });
+        CheckMethod("EFT.UI.WeaponModding.WeaponPreview", "Hide",
+            Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("EFT.UI.CameraImage", "InitCamera",
+            new[] { "Camera" }, new[] { "cam" });
 
-        Console.WriteLine("[PASS] All 27 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
+        Console.WriteLine("[PASS] All 29 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
 #endif
     }
 

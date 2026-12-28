@@ -129,6 +129,7 @@ internal static class WeaponInspectorUi
         try
         {
             ModdingSprayPreviewOverlay.OnSettingsChanged();
+            Weapon3DPhysicsOverlay.OnSettingsChanged();
 
             if (_lastSpecPanel != null
                 && _lastSpecPanel.TryGetTarget(out ItemSpecificationPanel? sp)
@@ -283,8 +284,9 @@ internal static class WeaponInspectorUi
             var ctx = new EftWeaponSynthesizer.PreviewRigContext(weapon, itemGameObject.transform, fireport, ccv);
             PreviewRigs.Remove(weapon);
             PreviewRigs.Add(weapon, ctx);
+            Weapon3DPhysicsOverlay.BindPreview(preview, weapon, ctx);
 
-            if (IsWeaponUiActive || ModdingSprayPreviewOverlay.IsOverlayWanted)
+            if (IsWeaponUiActive || ModdingSprayPreviewOverlay.IsOverlayWanted || RecoilSettings.Show3DPhysicsXRay.Value)
             {
                 RefreshWeaponAndPairedCompare(weapon);
             }
@@ -303,7 +305,7 @@ internal static class WeaponInspectorUi
     {
         if (weapon == null)
             return;
-        if (!IsWeaponUiActive && !ModdingSprayPreviewOverlay.IsOverlayWanted)
+        if (!IsWeaponUiActive && !ModdingSprayPreviewOverlay.IsOverlayWanted && !RecoilSettings.Show3DPhysicsXRay.Value)
             return;
 
         try
@@ -329,6 +331,7 @@ internal static class WeaponInspectorUi
         weapon.UpdateAttributes();
         pairedCmp?.UpdateAttributes();
         ModdingSprayPreviewOverlay.RefreshFromLivePreview(weapon);
+        Weapon3DPhysicsOverlay.RefreshFromWeapon(weapon);
     }
 
     private static Transform? FindFireportTransform(Transform root)

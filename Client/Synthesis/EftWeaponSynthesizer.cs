@@ -35,6 +35,105 @@ internal static class EftWeaponSynthesizer
         public bool IsValid => WeaponRoot != null && Fireport != null && Ccv != null;
     }
 
+    public enum RigPartCategory
+    {
+        CoreStock,
+        BarrelMuzzle,
+        AboveBore,
+        BelowBoreKeel,
+        SideRail,
+        MagazineAmmo,
+    }
+
+    public readonly struct RigPartMassNode
+    {
+        public readonly Vector3 LocalPos;
+        public readonly float WeightKg;
+        public readonly string Label;
+        public readonly RigPartCategory Category;
+
+        public RigPartMassNode(Vector3 localPos, float weightKg, string label, RigPartCategory category)
+        {
+            LocalPos = localPos;
+            WeightKg = weightKg;
+            Label = label;
+            Category = category;
+        }
+    }
+
+    /// <summary>
+    /// Cached 3D weapon-local anchor points, force vectors, reciprocating BCG stroke, and color-coded
+    /// part mass centroids for the toggleable in-game 3D X-Ray Physics Overlay (rebuilt only on
+    /// weapon/part/WeaponCustomizer change; projected at 60+ FPS with zero allocations).
+    /// </summary>
+    public sealed class RigOverlay3DData
+    {
+        public readonly Transform WeaponRoot;
+        public readonly Vector3 FireportLocal;
+        public readonly Vector3 FwdLocal;
+        public readonly Vector3 UpLocal;
+        public readonly Vector3 RightLocal;
+        public readonly Vector3 PivotBoreLocal;
+        public readonly Vector3 ShoulderPivotLocal;
+        public readonly Vector3 ComLocal;
+        public readonly bool HasHands;
+        public readonly Vector3 FiringHandLocal;
+        public readonly Vector3 SupportHandLocal;
+        public readonly string SupportHandTag;
+        public readonly bool HasBcg;
+        public readonly Vector3 BcgFrontLocal;
+        public readonly Vector3 BcgRearLocal;
+        public readonly bool IsRedirectedBolt;
+        public readonly RigPartMassNode[] Parts;
+        public readonly WeaponArchetype Archetype;
+        public readonly WeaponModInput Mods;
+        public readonly WeaponPhysicsSnapshot Snapshot;
+
+        public RigOverlay3DData(
+            Transform weaponRoot,
+            Vector3 fireportLocal,
+            Vector3 fwdLocal,
+            Vector3 upLocal,
+            Vector3 rightLocal,
+            Vector3 pivotBoreLocal,
+            Vector3 shoulderPivotLocal,
+            Vector3 comLocal,
+            bool hasHands,
+            Vector3 firingHandLocal,
+            Vector3 supportHandLocal,
+            string supportHandTag,
+            bool hasBcg,
+            Vector3 bcgFrontLocal,
+            Vector3 bcgRearLocal,
+            bool isRedirectedBolt,
+            RigPartMassNode[] parts,
+            WeaponArchetype archetype,
+            WeaponModInput mods,
+            WeaponPhysicsSnapshot snapshot)
+        {
+            WeaponRoot = weaponRoot;
+            FireportLocal = fireportLocal;
+            FwdLocal = fwdLocal;
+            UpLocal = upLocal;
+            RightLocal = rightLocal;
+            PivotBoreLocal = pivotBoreLocal;
+            ShoulderPivotLocal = shoulderPivotLocal;
+            ComLocal = comLocal;
+            HasHands = hasHands;
+            FiringHandLocal = firingHandLocal;
+            SupportHandLocal = supportHandLocal;
+            SupportHandTag = supportHandTag;
+            HasBcg = hasBcg;
+            BcgFrontLocal = bcgFrontLocal;
+            BcgRearLocal = bcgRearLocal;
+            IsRedirectedBolt = isRedirectedBolt;
+            Parts = parts;
+            Archetype = archetype;
+            Mods = mods;
+            Snapshot = snapshot;
+        }
+    }
+
     public readonly struct SynthesisDiagnostics
     {
         public readonly string WeaponTemplateId;
@@ -1326,6 +1425,236 @@ internal static class EftWeaponSynthesizer
             foregripHandguardGasDetail: gripHgGbDetail,
             rigidGeoDetail: rigidGeoDetail);
         return (arch, ammo, mods, diag);
+    }
+
+    /// <summary>
+    /// Builds a weapon-local 3D visualization snapshot for the toggleable in-game 3D Physics X-Ray Overlay
+    /// in Weapon Modding, Edit Preset, and Item Inspector. Only called when the overlay is enabled.
+    /// </summary>
+    public static RigOverlay3DData? CapturePreviewRigOverlay3D(
+        Weapon weapon,
+        PreviewRigContext previewRig,
+        WeaponArchetype arch,
+        WeaponModInput mods,
+        WeaponPhysicsSnapshot snapshot)
+    {
+        if (weapon == null || previewRig == null || !previewRig.IsValid)
+            return null;
+
+        try
+        {
+            Transform weaponTf = previewRig.WeaponRoot;
+            Transform fireport = previewRig.Fireport;
+            ContainerCollectionView ccv = previewRig.Ccv;
+
+            // Compute exact local frame inside weaponTf so TransformPoint tracks rotation/zoom 1:1
+            Vector3 fpLocal = weaponTf.InverseTransformPoint(fireport.position);
+            Vector3 fwdLocal = weaponTf.InverseTransformDirection(-fireport.up);
+            if (fwdLocal.sqrMagnitude < 1e-4f) fwdLocal = new Vector3(0f, -1f, 0f);
+            else fwdLocal.Normalize();
+
+            Vector3 upLocal = weaponTf.InverseTransformDirection(fireport.forward);
+            if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
+            else upLocal.Normalize();
+
+            Vector3 rightLocal = Vector3.Cross(upLocal, fwdLocal);
+            if (rightLocal.sqrMagnitude < 1e-4f) rightLocal = weaponTf.InverseTransformDirection(fireport.right);
+            rightLocal.Normalize();
+
+            // Convert physical meters -> weaponTf local units (handles any non-unit preview scaling cleanly)
+            float worldPerLocal = weaponTf.TransformVector(fwdLocal).magnitude;
+            float localPerMeter = worldPerLocal > 1e-4f ? (1f / worldPerLocal) : 1f;
+            float lpm = Mathf.Clamp(localPerMeter, 0.1f, 20f);
+
+            // Detect real meter scale from WeaponPreview uniform root scale if present
+            // (On WeaponPreview, itemGameObject's world units ARE meters when lossyScale == 1)
+            Vector3 pivotBoreLocal = fpLocal - fwdLocal * ((float)snapshot.MuzzleDistM * lpm);
+            Vector3 shoulderPivotLocal = pivotBoreLocal - upLocal * ((float)snapshot.BoreOffsetM * lpm);
+            Vector3 comLocal = pivotBoreLocal
+                + rightLocal * ((float)snapshot.ComXMeters * lpm)
+                + upLocal * ((float)snapshot.ComYMeters * lpm)
+                + fwdLocal * ((float)snapshot.ComZMeters * lpm);
+
+            // Gather mods for color-coded 3D mass nodes + live hand span anchors
+            List<Mod> allMods = new(24);
+            try
+            {
+                foreach (Mod m in weapon.Mods)
+                {
+                    if (m != null && !PartClassificationRules.IsIgnoredByOverride(m.TemplateId.ToString()))
+                        allMods.Add(m);
+                }
+            }
+            catch { }
+
+            bool isFolded = false;
+            try
+            {
+                FoldableComponent? fold = weapon.GetItemComponent<FoldableComponent>();
+                isFolded = fold != null && fold.Folded;
+            }
+            catch { }
+
+            PistolGrip? pgMod = null;
+            Foregrip? fgMod = null;
+            for (int i = 0; i < allMods.Count; i++)
+            {
+                if (pgMod == null && allMods[i] is PistolGrip pg) pgMod = pg;
+                else if (fgMod == null && allMods[i] is Foregrip fg) fgMod = fg;
+            }
+
+            bool hasFiringHand = false;
+            Vector3 firingHandLocal = Vector3.zero;
+            if (pgMod != null && TryFindModBone(ccv, pgMod, weapon, false, out Transform? pgBone, out _) && pgBone != null)
+            {
+                firingHandLocal = weaponTf.InverseTransformPoint(pgBone.position);
+                hasFiringHand = true;
+            }
+            else if (TryFindEmptySlotBone(ccv, "mod_pistol_grip", out Transform? emptyPg) && emptyPg != null)
+            {
+                firingHandLocal = weaponTf.InverseTransformPoint(emptyPg.position);
+                hasFiringHand = true;
+            }
+            else if (GripPoseAnalyzer.TryFindDeepestHandPose(weaponTf, GripPose.EHand.Right, null, out Transform? rPose) && rPose != null)
+            {
+                firingHandLocal = weaponTf.InverseTransformPoint(rPose.position);
+                hasFiringHand = true;
+            }
+
+            bool hasSupportHand = false;
+            Vector3 supportHandLocal = Vector3.zero;
+            string supportTag = "bare";
+            if (fgMod != null && TryFindModBone(ccv, fgMod, weapon, false, out Transform? fgBone, out _) && fgBone != null)
+            {
+                supportHandLocal = weaponTf.InverseTransformPoint(fgBone.position);
+                hasSupportHand = true;
+                supportTag = snapshot.ActiveForegripStyle.ToString();
+            }
+            else if (!arch.IsPistol)
+            {
+                if (GripPoseAnalyzer.TryFindDeepestHandPose(weaponTf, GripPose.EHand.Left, null, out Transform? lPose) && lPose != null)
+                {
+                    supportHandLocal = weaponTf.InverseTransformPoint(lPose.position);
+                    hasSupportHand = true;
+                    supportTag = "bare-3D";
+                }
+                else if (GripPoseAnalyzer.TryFindWeaponLeftHandMarker(weaponTf, out Transform? lMarker) && lMarker != null)
+                {
+                    supportHandLocal = weaponTf.InverseTransformPoint(lMarker.position);
+                    hasSupportHand = true;
+                    supportTag = "bare-IK";
+                }
+            }
+
+            // Reciprocating BCG travel vector inside receiver
+            bool hasBcg = arch.Action != ActionType.BoltAction && snapshot.BcgImpulseNs > 0.02;
+            bool isRedirected = arch.Action == ActionType.RedirectedBolt;
+            float recZ = hasFiringHand
+                ? Mathf.Clamp(Vector3.Dot(firingHandLocal - pivotBoreLocal, fwdLocal) / lpm + (arch.IsBullpup ? -0.02f : 0.06f), 0.08f, (float)snapshot.MuzzleDistM * 0.78f)
+                : (float)SafeMath.Clamp(snapshot.ComZMeters * 0.75, 0.12, snapshot.MuzzleDistM * 0.70);
+            float travelM = (float)SafeMath.FiniteClamp(arch.BcgTravelM, 0.04, 0.16, 0.095);
+            float bcgH = (float)SafeMath.FiniteClamp(arch.BcgHeightOffsetM, -0.03, 0.04, 0.005);
+            Vector3 bcgFrontLocal = pivotBoreLocal + fwdLocal * ((recZ + travelM * 0.45f) * lpm) + upLocal * (bcgH * lpm);
+            Vector3 bcgRearLocal = isRedirected
+                ? (bcgFrontLocal - fwdLocal * (travelM * 0.35f * lpm) - upLocal * (travelM * 0.90f * lpm))
+                : (bcgFrontLocal - fwdLocal * (travelM * lpm));
+
+            // Collect color-coded 3D part mass nodes
+            List<RigPartMassNode> nodes = new(24);
+            double barrelLenM = SafeMath.Clamp(mods.BarrelLengthIn * 0.0254, 0.06, 0.95);
+            for (int i = 0; i < allMods.Count; i++)
+            {
+                Mod m = allMods[i];
+                if (m?.Template == null) continue;
+                float wt = (float)SafeMath.FiniteClamp(m.Template.Weight, 0.0, 12.0, 0.0);
+                if (wt <= 0.02f) continue;
+
+                if (!TryFindModBone(ccv, m, weapon, false, out Transform? bone, out _) || bone == null)
+                    continue;
+
+                Vector3 loc = weaponTf.InverseTransformPoint(bone.position);
+                float relX = Vector3.Dot(loc - fpLocal, rightLocal) / lpm;
+                float relY = Vector3.Dot(loc - fpLocal, upLocal) / lpm;
+                RigPartCategory cat;
+
+                if (m is Barrel)
+                {
+                    loc += fwdLocal * ((float)(0.45 * barrelLenM) * lpm);
+                    cat = RigPartCategory.BarrelMuzzle;
+                }
+                else if (m is Silencer || m is MuzzleMod)
+                {
+                    if (m is Silencer) loc += fwdLocal * (0.07f * lpm);
+                    cat = RigPartCategory.BarrelMuzzle;
+                }
+                else if (m is Magazine)
+                {
+                    loc -= upLocal * (0.055f * lpm);
+                    wt += (float)SafeMath.Clamp(mods.AmmoMassKg, 0.0, 5.0);
+                    cat = RigPartCategory.MagazineAmmo;
+                }
+                else if (m is Stock)
+                {
+                    if (!isFolded) loc -= fwdLocal * (0.11f * lpm);
+                    cat = RigPartCategory.CoreStock;
+                }
+                else if (m is Handguard)
+                {
+                    loc += fwdLocal * (0.09f * lpm);
+                    cat = RigPartCategory.CoreStock;
+                }
+                else if (m is SightMod)
+                {
+                    loc += upLocal * (0.025f * lpm);
+                    cat = RigPartCategory.AboveBore;
+                }
+                else if (m is Bipod)
+                {
+                    loc -= upLocal * (0.025f * lpm);
+                    cat = RigPartCategory.BelowBoreKeel;
+                }
+                else if (m is TacticalCombo || m is Flashlight || (m is Mount && IsMountedOnFrontRail(m, weapon)))
+                {
+                    cat = Math.Abs(relX) > 0.025f ? RigPartCategory.SideRail : (relY > 0.025f ? RigPartCategory.AboveBore : RigPartCategory.BelowBoreKeel);
+                }
+                else
+                {
+                    cat = relY > 0.028f
+                        ? RigPartCategory.AboveBore
+                        : (relY < -0.028f ? RigPartCategory.BelowBoreKeel : RigPartCategory.CoreStock);
+                }
+
+                string shortName = WeaponArchetypeDatabase.GetLocalizedName(m.Template);
+                if (shortName.Length > 14) shortName = shortName.Substring(0, 13) + ".";
+                nodes.Add(new RigPartMassNode(loc, wt, shortName, cat));
+            }
+
+            return new RigOverlay3DData(
+                weaponRoot: weaponTf,
+                fireportLocal: fpLocal,
+                fwdLocal: fwdLocal,
+                upLocal: upLocal,
+                rightLocal: rightLocal,
+                pivotBoreLocal: pivotBoreLocal,
+                shoulderPivotLocal: shoulderPivotLocal,
+                comLocal: comLocal,
+                hasHands: hasFiringHand && hasSupportHand,
+                firingHandLocal: firingHandLocal,
+                supportHandLocal: supportHandLocal,
+                supportHandTag: supportTag,
+                hasBcg: hasBcg,
+                bcgFrontLocal: bcgFrontLocal,
+                bcgRearLocal: bcgRearLocal,
+                isRedirectedBolt: isRedirected,
+                parts: nodes.ToArray(),
+                archetype: arch,
+                mods: mods,
+                snapshot: snapshot);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>

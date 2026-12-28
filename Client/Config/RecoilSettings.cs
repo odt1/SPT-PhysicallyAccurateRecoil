@@ -99,6 +99,8 @@ internal static class RecoilSettings
     public static ConfigEntry<bool> ShowExpandedPhysicsBars = null!;
     public static ConfigEntry<bool> ShowModdingSprayPreview = null!;
     public static ConfigEntry<bool> ShowAttachmentRoles = null!;
+    public static ConfigEntry<bool> Show3DPhysicsXRay = null!;
+    public static ConfigEntry<KeyboardShortcut> Toggle3DXRayHotkey = null!;
 
     public static event Action? OnSettingsChanged;
 
@@ -424,6 +426,14 @@ internal static class RecoilSettings
             "[UI] Adds a PAR Role chip and plain-English hover explanation on individual attachment inspect cards (muzzles, suppressors, barrels, stocks, foregrips, adjustable gas blocks) so you can see what each part really does under physics recoil.",
             null, new ConfigurationManagerAttributes { Order = 60 }));
 
+        Show3DPhysicsXRay = config.Bind(secUi, "Show 3D Physics X-Ray Overlay", false, new ConfigDescription(
+            "[UI / Debug] Projects color-coded Bullet momentum, Propellant Gas plume, Reciprocating BCG stroke, 3D Center of Mass, measured part mass bubbles, bore-to-shoulder lever arm h, and hand reach live onto the rotating 3D gun in Inspect, Weapon Modding, and Edit Preset. Toggle anytime with F9 or the preview pill.",
+            null, new ConfigurationManagerAttributes { Order = 55 }));
+
+        Toggle3DXRayHotkey = config.Bind(secUi, "3D Physics X-Ray Toggle Hotkey", new KeyboardShortcut(KeyCode.F9), new ConfigDescription(
+            "Hotkey to toggle the 3D Physics X-Ray Rig Overlay on/off inside Inspect, Weapon Modding, and Edit Preset.",
+            null, new ConfigurationManagerAttributes { Order = 50 }));
+
         ReconcileStartupPreset();
         WireEvents();
     }
@@ -603,6 +613,7 @@ internal static class RecoilSettings
         Watch(ShowExpandedPhysicsBars);
         Watch(ShowModdingSprayPreview);
         Watch(ShowAttachmentRoles);
+        Watch(Show3DPhysicsXRay);
     }
 
     private static void NotifyChanged()

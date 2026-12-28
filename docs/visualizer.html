@@ -1,0 +1,1363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Physically Accurate Recoil (PAR) - 3D Physics vs Vanilla Interactive Visualizer</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #111827;
+    --panel2: #0e1420;
+    --border: rgba(120, 152, 204, 0.22);
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --bullet: #ffdf3d;
+    --gas: #ff6b2b;
+    --comp: #f25ce0;
+    --bcg: #bd70ff;
+    --com: #ffc624;
+    --above: #fa614d;
+    --keel: #3de08a;
+    --side: #fa57b8;
+    --barrel: #5cbdff;
+    --mag: #42e0c7;
+    --par: #f59e0b;
+    --van: #7f8ea6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    font-size: 13px;
+    line-height: 1.4;
+    overflow-x: hidden;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 18px;
+    background: #080c13;
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 16px; letter-spacing: 0.5px; color: #f8fafc; }
+  header h1 span { color: var(--com); }
+  .sub { font-size: 12px; color: var(--muted); }
+  .top-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button, select {
+    background: #1a2438;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  button:hover, select:hover { background: #23314d; border-color: rgba(148, 184, 240, 0.45); }
+  button.primary { background: #d97706; border-color: #f59e0b; color: #090d14; font-weight: 700; }
+  button.primary:hover { background: #f59e0b; }
+  button.fire-btn { background: #dc2626; border-color: #f87171; color: #fff; font-weight: 700; }
+  button.fire-btn:hover { background: #ef4444; }
+  button.active { background: #294066; border-color: var(--barrel); color: #fff; font-weight: 600; }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 315px 1fr 310px;
+    gap: 10px;
+    padding: 10px;
+    min-height: calc(100vh - 58px);
+  }
+  @media (max-width: 1180px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sec-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    color: #9bb4d8;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 4px;
+    margin-bottom: 4px;
+  }
+  .ctrl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+  }
+  .ctrl-row label { color: #cbd5e1; font-size: 12px; }
+  .ctrl-row select { width: 162px; padding: 4px 7px; }
+  .ctrl-row input[type="range"] { width: 128px; accent-color: var(--com); }
+  .val { font-variant-numeric: tabular-nums; color: var(--com); font-weight: 600; font-size: 11px; min-width: 44px; text-align: right; }
+
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .btn-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+  .btn-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+
+  .viewport-wrap {
+    position: relative;
+    background: radial-gradient(circle at 50% 42%, #131d30 0%, #090d16 78%);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .vp-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px 10px;
+    background: rgba(8, 12, 20, 0.85);
+    border-bottom: 1px solid var(--border);
+  }
+  .canvas-box { position: relative; flex: 1; min-height: 460px; }
+  canvas#view3d { width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas#view3d:active { cursor: grabbing; }
+  .vp-hint {
+    position: absolute;
+    left: 10px;
+    top: 8px;
+    font-size: 11px;
+    color: rgba(190, 210, 240, 0.72);
+    pointer-events: none;
+    background: rgba(8, 12, 20, 0.65);
+    padding: 3px 7px;
+    border-radius: 4px;
+  }
+  .legend-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 7px 10px;
+    background: rgba(8, 12, 20, 0.90);
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+  }
+  .leg { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
+  .leg input { accent-color: var(--com); margin: 0; }
+  .sw { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+
+  .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .card {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 8px;
+  }
+  .card .k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+  .card .v { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 1px; }
+  .card .s { font-size: 10px; color: var(--muted); }
+  .good { color: var(--keel); }
+  .warn { color: var(--com); }
+  .bad { color: var(--above); }
+
+  .bar-row { margin-bottom: 6px; }
+  .bar-head { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 2px; }
+  .bar-track { height: 8px; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 4px; transition: width 0.08s; }
+
+  canvas.mini { width: 100%; height: 175px; background: #070b12; border: 1px solid var(--border); border-radius: 6px; display: block; }
+  canvas.wave { width: 100%; height: 96px; background: #070b12; border: 1px solid var(--border); border-radius: 6px; display: block; }
+
+  .diff-box {
+    background: #0c1322;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 6px;
+    padding: 8px 9px;
+    font-size: 11.5px;
+    color: #d6e1f2;
+  }
+  .diff-box b { color: var(--com); }
+  .diff-box ul { margin-left: 15px; margin-top: 4px; }
+  .diff-box li { margin-bottom: 3px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1><span>PAR</span> 3D Physics vs Vanilla EFT Visualizer</h1>
+    <div class="sub">Interactive 3-stage momentum, 3D Center of Mass, bore-centered forces, top-heavy roll, torque arm stamina, and directional walk recoil demo</div>
+  </div>
+  <div class="top-actions">
+    <button id="btnFireSingle" class="primary">Fire 1 Shot (Space)</button>
+    <button id="btnFireBurst" class="fire-btn">Hold Full-Auto (F)</button>
+    <button id="btnReset">Reset Aim & Stamina (R)</button>
+    <select id="selSpeed" title="Simulation playback speed">
+      <option value="1">Speed: 1.0x Real-Time</option>
+      <option value="0.25">Speed: 0.25x Slow-Mo</option>
+      <option value="0.10" selected>Speed: 0.10x Ultra Slow-Mo</option>
+      <option value="0.04">Speed: 0.04x Frame Study</option>
+    </select>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- LEFT CONTROLS -->
+  <div class="panel">
+    <div>
+      <div class="sec-title">1. Weapon Presets (Real Hideout Builds)</div>
+      <select id="selPreset" style="width:100%; margin-bottom:6px;">
+        <option value="m4">M4A1 5.56 (3.8 kg DI Carbine)</option>
+        <option value="m700_tower">M700 8.2 kg (2.43 kg Optic Tower!)</option>
+        <option value="pkm_raw">Unmodded PKM 11.5 kg (7.62x54R LMG)</option>
+        <option value="pkm_kitted">Kitted PKP PKM 12.8 kg (B-50 + B-25U)</option>
+        <option value="spear_clean">SPEAR 6.8 Clean (5.6 kg, LPVO)</option>
+        <option value="spear_4fl">SPEAR 6.8 (4 Stacked Flashlights!)</option>
+        <option value="vector45">KRISS Vector .45 (Redirected Bolt)</option>
+        <option value="ash12">ASh-12 12.7x55 (8.5 kg Bullpup)</option>
+        <option value="obrez">Obrez 12g Slug (2.2 kg, 80.5 J!)</option>
+      </select>
+    </div>
+
+    <div>
+      <div class="sec-title">2. Attachments & 3D Rig Placement</div>
+      <div class="ctrl-row"><label>Muzzle Device</label>
+        <select id="selMuzzle">
+          <option value="bare">Bare / Flash Hider (-2%)</option>
+          <option value="brake">Multi-Chamber Brake (-30%)</option>
+          <option value="comp">Compensator (Downforce)</option>
+          <option value="supp">Baffled Suppressor (+BP)</option>
+          <option value="flow">Flow-Through Can (Low BP)</option>
+        </select>
+      </div>
+      <div class="ctrl-row"><label>Stock / Pivot</label>
+        <select id="selStock">
+          <option value="inline">Inline AR/Tube (h=19mm)</option>
+          <option value="drop">Drop-Comb Wood (h=28mm)</option>
+          <option value="folded">Folded / No Stock (h=42mm)</option>
+        </select>
+      </div>
+      <div class="ctrl-row"><label>Foregrip Style</label>
+        <select id="selGrip">
+          <option value="none">Bare Handguard</option>
+          <option value="vertical">Vertical (Pitch Lock)</option>
+          <option value="angled">Angled (Yaw Steadiness)</option>
+          <option value="canted">Canted 45 (B-25U Anti-Drift)</option>
+        </select>
+      </div>
+      <div class="ctrl-row"><label>Top Optic Stack</label>
+        <select id="selOptic">
+          <option value="none">Iron / Micro Dot (0.15 kg)</option>
+          <option value="lpvo">LPVO + Rings (0.95 kg)</option>
+          <option value="tower">2.43 kg Stacked Tower (+12cm Y!)</option>
+        </select>
+      </div>
+      <div class="ctrl-row"><label>Side-Rail Lights/Lasers</label>
+        <select id="selLights">
+          <option value="none">Clean Rail (0 kg)</option>
+          <option value="one">1x LAM Laser (0.22 kg)</option>
+          <option value="right3">3x Right Rail ONLY (Asym X!)</option>
+          <option value="bal4">4x Flashlights (2L+2R Clutter)</option>
+        </select>
+      </div>
+      <div class="ctrl-row"><label>Under-Bore Keel</label>
+        <select id="selKeel">
+          <option value="std">Standard Mag</option>
+          <option value="heavy">Heavy Drum / Under-Bore (+1.4 kg)</option>
+        </select>
+      </div>
+      <div class="ctrl-row"><label>Support Reach</label>
+        <input id="rngReach" type="range" min="16" max="38" step="1" value="28" />
+        <span id="valReach" class="val">28 cm</span>
+      </div>
+      <div class="ctrl-row"><label>Gas Block / Buffer</label>
+        <select id="selGas">
+          <option value="std">Standard Cycling</option>
+          <option value="tuned">Adj. Gas Block + Hydraulic Buffer</option>
+        </select>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-title">3. Stance, Aim & Movement</div>
+      <div class="ctrl-row"><label>Stance</label>
+        <select id="selStance">
+          <option value="standing">Standing Offhand</option>
+          <option value="crouched">Crouched (0.45x Gravity)</option>
+          <option value="prone">Prone (0x Gravity)</option>
+          <option value="bipod">Mounted / Bipod (Locked)</option>
+        </select>
+      </div>
+      <div class="ctrl-row"><label>Aim Mode</label>
+        <select id="selAim">
+          <option value="ads">ADS (Shouldered)</option>
+          <option value="hip_off">Hip-Fire (Laser OFF)</option>
+          <option value="hip_laser">Hip-Fire (Laser ON!)</option>
+        </select>
+      </div>
+      <div class="ctrl-row"><label>Movement</label>
+        <select id="selMove">
+          <option value="still">Stationary</option>
+          <option value="fwd">Walking Forward (Thrust Drag)</option>
+          <option value="back">Backpedaling (Over Heels)</option>
+          <option value="strafe">Strafing Sideways (Yaw Scatter)</option>
+        </select>
+      </div>
+      <div class="ctrl-row"><label>Dyn. Fire Stamina</label>
+        <input id="rngFireStam" type="range" min="0" max="3" step="0.1" value="1.0" />
+        <span id="valFireStam" class="val">1.0x</span>
+      </div>
+    </div>
+
+    <div class="diff-box" id="diffSummary"></div>
+  </div>
+
+  <!-- CENTER 3D VIEWPORT -->
+  <div class="viewport-wrap">
+    <div class="vp-toolbar">
+      <div class="btn-grid-3" style="width:auto;">
+        <button id="modeSplit" class="active">Split: PAR vs Vanilla</button>
+        <button id="modePar">PAR 3D Only</button>
+        <button id="modeVan">Vanilla EFT Only</button>
+      </div>
+      <div class="btn-grid-4" style="width:auto;">
+        <button class="camBtn active" data-cam="iso">3/4 Rig</button>
+        <button class="camBtn" data-cam="side">Side (h / BCG)</button>
+        <button class="camBtn" data-cam="rear">Rear (Roll)</button>
+        <button class="camBtn" data-cam="top">Top (Yaw)</button>
+      </div>
+    </div>
+    <div class="canvas-box">
+      <canvas id="view3d"></canvas>
+      <div class="vp-hint">Drag to orbit 3D · Scroll to zoom · Space = 1 shot · Hold F = full-auto</div>
+    </div>
+    <div class="legend-bar">
+      <label class="leg"><input type="checkbox" id="chkBullet" checked /><span class="sw" style="background:var(--bullet)"></span>Bullet (p_b)</label>
+      <label class="leg"><input type="checkbox" id="chkGas" checked /><span class="sw" style="background:var(--gas)"></span>Gas Jet (p_g)</label>
+      <label class="leg"><input type="checkbox" id="chkBcg" checked /><span class="sw" style="background:var(--bcg)"></span>Recip. BCG</label>
+      <label class="leg"><input type="checkbox" id="chkParts" checked /><span class="sw" style="background:var(--above)"></span>Part Masses</label>
+      <label class="leg"><input type="checkbox" id="chkCom" checked /><span class="sw" style="background:var(--com)"></span>3D CoM &amp; Lever h</label>
+      <label class="leg"><input type="checkbox" id="chkKeel" checked /><span class="sw" style="background:var(--keel)"></span>Keel / Hands</label>
+      <label class="leg"><input type="checkbox" id="chkSide" checked /><span class="sw" style="background:var(--side)"></span>Side Pull</label>
+    </div>
+  </div>
+
+  <!-- RIGHT TELEMETRY -->
+  <div class="panel">
+    <div>
+      <div class="sec-title">Live 3D Rigid-Body Telemetry (PAR)</div>
+      <div class="metric-grid">
+        <div class="card"><div class="k">Total Impulse</div><div class="v" id="mImp">-</div><div class="s" id="mImpSub">-</div></div>
+        <div class="card"><div class="k">3D Inertia</div><div class="v" id="mInert">-</div><div class="s" id="mInertSub">-</div></div>
+        <div class="card"><div class="k">3D CoM (X, Y)</div><div class="v" id="mCom">-</div><div class="s" id="mComSub">-</div></div>
+        <div class="card"><div class="k">Handling / ADS</div><div class="v" id="mAds">-</div><div class="s" id="mAdsSub">-</div></div>
+        <div class="card"><div class="k">Arm Stamina Hold</div><div class="v" id="mHold">-</div><div class="s" id="mHoldSub">-</div></div>
+        <div class="card"><div class="k">Walk Thrust Drag</div><div class="v" id="mDrag">-</div><div class="s" id="mDragSub">-</div></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-title">Live Arm Stamina &amp; Thrust Meters</div>
+      <div class="bar-row">
+        <div class="bar-head"><span>PAR Arm Stamina (Torque + Firing Energy)</span><span id="txtStamPar">100%</span></div>
+        <div class="bar-track"><div id="barStamPar" class="bar-fill" style="width:100%; background:var(--keel);"></div></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-head"><span>Vanilla Arm Stamina (Flat sqrt Weight)</span><span id="txtStamVan">100%</span></div>
+        <div class="bar-track"><div id="barStamVan" class="bar-fill" style="width:100%; background:var(--van);"></div></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-head"><span>Forward Walk Speed (Recoil Counter-Thrust)</span><span id="txtWalkSpd">100%</span></div>
+        <div class="bar-track"><div id="barWalkSpd" class="bar-fill" style="width:100%; background:var(--barrel);"></div></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-title">2D Muzzle Path: PAR (Amber) vs Vanilla (Gray)</div>
+      <canvas id="sprayCanvas" class="mini" width="286" height="175"></canvas>
+    </div>
+
+    <div>
+      <div class="sec-title">3-Stage Impulse Wave (S1 Gas · S2 BCG · S3 Return)</div>
+      <canvas id="waveCanvas" class="wave" width="286" height="96"></canvas>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const PRESETS = {
+    m4: {
+      name: 'M4A1 5.56 (DI)', action: 'DI', rpm: 800, bullpup: false,
+      baseMass: 2.85, barrelLenIn: 14.5, barrelWt: 0.51, magWt: 0.46, bcgMass: 0.33, bcgH: 0.002, bcgTravel: 0.095,
+      bulletG: 3.37, powderG: 1.54, velMps: 960, rawErgo: 68,
+      muzzle: 'bare', stock: 'inline', grip: 'none', optic: 'none', lights: 'none', keel: 'std', reachCm: 28, gas: 'std',
+      note: 'Reference 3.8 kg inline carbine. Smooth DI cycling, neutral CoM, ~110 s standing ADS hold.'
+    },
+    m700_tower: {
+      name: 'M700 8.2 kg Optic Tower', action: 'Bolt', rpm: 40, bullpup: false,
+      baseMass: 4.10, barrelLenIn: 20.0, barrelWt: 1.20, magWt: 0.22, bcgMass: 0.0, bcgH: 0.0, bcgTravel: 0.0,
+      bulletG: 9.50, powderG: 2.88, velMps: 920, rawErgo: 42,
+      muzzle: 'supp', stock: 'inline', grip: 'angled', optic: 'tower', lights: 'bal4', keel: 'std', reachCm: 26, gas: 'std',
+      note: 'Same raw Ergo=42 as a carbine, yet 2.43 kg stacked optics + 0.68 kg suppressor spikes I_roll ~2.5x, cuts ADS to ~0.58x, and burns arm stamina in ~28 s standing (calm when mounted!).'
+    },
+    pkm_raw: {
+      name: 'Unmodded PKM 11.5 kg', action: 'LongPiston', rpm: 650, bullpup: false,
+      baseMass: 6.10, barrelLenIn: 25.9, barrelWt: 2.40, magWt: 2.90, bcgMass: 0.72, bcgH: 0.007, bcgTravel: 0.130,
+      bulletG: 9.60, powderG: 2.79, velMps: 902, rawErgo: 16,
+      muzzle: 'bare', stock: 'drop', grip: 'none', optic: 'none', lights: 'none', keel: 'heavy', reachCm: 18, gas: 'std',
+      note: '45+ N*m cantilever torque offhand (~30 s ADS hold), short 18 cm bare-IK reach, 135 N full-auto rearward thrust slowing forward walk, and massive drop when mounted/bipod!'
+    },
+    pkm_kitted: {
+      name: 'Kitted PKP PKM 12.8 kg', action: 'LongPiston', rpm: 650, bullpup: false,
+      baseMass: 6.30, barrelLenIn: 25.9, barrelWt: 3.20, magWt: 2.90, bcgMass: 0.72, bcgH: 0.007, bcgTravel: 0.130,
+      bulletG: 9.60, powderG: 2.79, velMps: 902, rawErgo: 35,
+      muzzle: 'bare', stock: 'drop', grip: 'canted', optic: 'none', lights: 'one', keel: 'heavy', reachCm: 35, gas: 'std',
+      note: 'B-50 rail + B-25U canted 45 grip doubles support-hand reach (18 -> 35 cm), slashing standing climb ~38% and horizontal wobble ~45%.'
+    },
+    spear_clean: {
+      name: 'SPEAR 6.8 Clean (5.6 kg)', action: 'ShortPiston', rpm: 800, bullpup: false,
+      baseMass: 3.30, barrelLenIn: 13.0, barrelWt: 0.48, magWt: 0.90, bcgMass: 0.42, bcgH: 0.006, bcgTravel: 0.100,
+      bulletG: 8.70, powderG: 2.95, velMps: 887, rawErgo: 72,
+      muzzle: 'brake', stock: 'inline', grip: 'angled', optic: 'lpvo', lights: 'one', keel: 'std', reachCm: 29, gas: 'tuned',
+      note: 'Clean 5.6 kg battle rifle with 0.95 kg LPVO (0% rail clutter). Compare Standing vs 4-Flashlight build and Hip-Fire Laser ON vs Vanilla 6x laser magic!'
+    },
+    spear_4fl: {
+      name: 'SPEAR 6.8 (4 Flashlights)', action: 'ShortPiston', rpm: 800, bullpup: false,
+      baseMass: 3.30, barrelLenIn: 13.0, barrelWt: 0.48, magWt: 0.90, bcgMass: 0.42, bcgH: 0.006, bcgTravel: 0.100,
+      bulletG: 8.70, powderG: 2.95, velMps: 887, rawErgo: 45,
+      muzzle: 'brake', stock: 'inline', grip: 'canted', optic: 'lpvo', lights: 'bal4', keel: 'std', reachCm: 29, gas: 'tuned',
+      note: 'Bolting 1.0 kg of flashlights onto the front rail raises standing cantilever & clutter load, worsening standing ADS & hipfire climb (+20%) and sway.'
+    },
+    vector45: {
+      name: 'KRISS Vector .45 ACP', action: 'Redirected', rpm: 1100, bullpup: false,
+      baseMass: 2.40, barrelLenIn: 5.5, barrelWt: 0.28, magWt: 0.55, bcgMass: 0.36, bcgH: -0.028, bcgTravel: 0.080,
+      bulletG: 14.9, powderG: 0.42, velMps: 280, rawErgo: 74,
+      muzzle: 'bare', stock: 'inline', grip: 'vertical', optic: 'none', lights: 'one', keel: 'std', reachCm: 22, gas: 'std',
+      note: 'Watch the Purple BCG dive DOWNWARD behind the magwell in 0.04x slow-mo! Also subsonic .45 has tiny propellant gas (15%), so muzzle brakes barely cut kick.'
+    },
+    ash12: {
+      name: 'ASh-12 12.7x55 Bullpup', action: 'ShortPiston', rpm: 650, bullpup: true,
+      baseMass: 5.80, barrelLenIn: 13.0, barrelWt: 0.52, magWt: 1.10, bcgMass: 0.68, bcgH: 0.005, bcgTravel: 0.110,
+      bulletG: 18.0, powderG: 2.30, velMps: 580, rawErgo: 41,
+      muzzle: 'supp', stock: 'inline', grip: 'vertical', optic: 'none', lights: 'one', keel: 'std', reachCm: 23, gas: 'std',
+      note: 'Bullpup places action and mag near the shoulder pocket: 8.5 kg mass yet only ~23 N*m cantilever torque (half a PKM!).'
+    },
+    obrez: {
+      name: 'Obrez 12g Poleva-6u', action: 'Bolt', rpm: 90, bullpup: false,
+      baseMass: 1.35, barrelLenIn: 12.2, barrelWt: 0.80, magWt: 0.10, bcgMass: 0.0, bcgH: 0.0, bcgTravel: 0.0,
+      bulletG: 36.0, powderG: 2.35, velMps: 443, rawErgo: 53,
+      muzzle: 'bare', stock: 'folded', grip: 'none', optic: 'none', lights: 'none', keel: 'std', reachCm: 20, gas: 'std',
+      note: '80.5 Joules of free recoil energy into 2.2 kg with no buttstock (h=48 mm): huge wrist flip (+14 deg), massive Z kickback, and instant arm-stamina shock.'
+    }
+  };
+
+  const els = {
+    preset: document.getElementById('selPreset'),
+    muzzle: document.getElementById('selMuzzle'),
+    stock: document.getElementById('selStock'),
+    grip: document.getElementById('selGrip'),
+    optic: document.getElementById('selOptic'),
+    lights: document.getElementById('selLights'),
+    keel: document.getElementById('selKeel'),
+    reach: document.getElementById('rngReach'),
+    valReach: document.getElementById('valReach'),
+    gas: document.getElementById('selGas'),
+    stance: document.getElementById('selStance'),
+    aim: document.getElementById('selAim'),
+    move: document.getElementById('selMove'),
+    fireStam: document.getElementById('rngFireStam'),
+    valFireStam: document.getElementById('valFireStam'),
+    speed: document.getElementById('selSpeed'),
+    diff: document.getElementById('diffSummary'),
+    canvas3d: document.getElementById('view3d'),
+    spray: document.getElementById('sprayCanvas'),
+    wave: document.getElementById('waveCanvas')
+  };
+
+  const state = {
+    viewMode: 'split', // 'split' | 'par' | 'van'
+    yawCam: 0.58,
+    pitchCam: 0.24,
+    zoom: 1.05,
+    dragging: false,
+    lastMouseX: 0,
+    lastMouseY: 0,
+    triggerHeld: false,
+    fireCooldown: 0,
+    simTime: 0,
+    parStam: 80,
+    vanStam: 80,
+    thrustN: 0,
+    particles: [],
+    waveHistory: [],
+    // PAR dynamic state
+    par: { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0, tp: 0, ty: 0, bcg: 0, pulses: [], shots: [] },
+    // Vanilla simplified EFT state (strong auto-comp after shot 3, flat camera bounce, laser hipfire magic, no roll)
+    van: { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, tp: 0, ty: 0, shotN: 0, shots: [] }
+  };
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function gauss() {
+    let u = 0, v = 0;
+    while (u === 0) u = Math.random();
+    while (v === 0) v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+
+  function loadPreset(key) {
+    const pr = PRESETS[key] || PRESETS.m4;
+    els.muzzle.value = pr.muzzle;
+    els.stock.value = pr.stock;
+    els.grip.value = pr.grip;
+    els.optic.value = pr.optic;
+    els.lights.value = pr.lights;
+    els.keel.value = pr.keel;
+    els.reach.value = String(pr.reachCm);
+    els.valReach.textContent = pr.reachCm + ' cm';
+    els.gas.value = pr.gas;
+    resetSim();
+    updateUI();
+  }
+
+  function computeRigPhysics() {
+    const pr = PRESETS[els.preset.value] || PRESETS.m4;
+    const muz = els.muzzle.value;
+    const stk = els.stock.value;
+    const grp = els.grip.value;
+    const opt = els.optic.value;
+    const lgt = els.lights.value;
+    const keel = els.keel.value;
+    const reachM = Number(els.reach.value) / 100;
+    const tuned = els.gas.value === 'tuned';
+    const stance = els.stance.value;
+    const aim = els.aim.value;
+    const move = els.move.value;
+
+    const hasStock = stk !== 'folded';
+    const barrelM = pr.barrelLenIn * 0.0254;
+    const L_muz = hasStock ? ((pr.bullpup ? 0.30 : 0.36) + barrelM) : (0.16 + barrelM * 0.88);
+
+    // Part list: { name, x, y, z, wt, cat, color }
+    // Frame: X=right of bore, Y=above bore, Z=forward of shoulder/wrist pivot
+    const parts = [];
+    const rCore = hasStock ? (pr.bullpup ? 0.24 : 0.30) : 0.15;
+    const rBarrel = rCore + barrelM * 0.48;
+    const stockWt = hasStock ? 0.55 : 0.0;
+    const muzWt = muz === 'supp' ? 0.68 : (muz === 'flow' ? 0.46 : (muz === 'brake' || muz === 'comp' ? 0.13 : 0.06));
+    const optWt = opt === 'tower' ? 2.43 : (opt === 'lpvo' ? 0.95 : 0.15);
+    const optY = opt === 'tower' ? 0.125 : (opt === 'lpvo' ? 0.072 : 0.048);
+    const magWt = pr.magWt + (keel === 'heavy' ? 1.40 : 0.0);
+    const magY = keel === 'heavy' ? -0.105 : -0.080;
+    const magZ = pr.bullpup ? 0.17 : (rCore + 0.04);
+
+    if (hasStock) parts.push({ name: 'Stock', x: 0, y: -0.020, z: 0.10, wt: stockWt, cat: 'core', color: '#8fa3bd' });
+    parts.push({ name: 'Receiver', x: 0, y: -0.015, z: rCore, wt: pr.baseMass, cat: 'core', color: '#8fa3bd' });
+    parts.push({ name: 'Barrel', x: 0, y: 0.0, z: rBarrel, wt: pr.barrelWt, cat: 'barrel', color: '#5cbdff' });
+    if (muzWt > 0.04) parts.push({ name: muz === 'supp' || muz === 'flow' ? 'Suppressor' : 'Muzzle', x: 0, y: 0.0, z: L_muz + (muz === 'supp' ? 0.06 : 0.01), wt: muzWt, cat: 'barrel', color: '#5cbdff' });
+    parts.push({ name: keel === 'heavy' ? 'Heavy Mag/Keel' : 'Mag+Ammo', x: 0, y: magY, z: magZ, wt: magWt, cat: 'mag', color: '#42e0c7' });
+    parts.push({ name: opt === 'tower' ? '2.43kg Optic Tower' : 'Optic', x: 0, y: optY, z: rCore + 0.03, wt: optWt, cat: 'above', color: '#fa614d' });
+
+    let frontAccWt = 0, frontAccCnt = 0;
+    const railZ = clamp(rCore + reachM + 0.06, rCore + 0.16, L_muz - 0.02);
+    if (lgt === 'one') {
+      frontAccWt = 0.22; frontAccCnt = 1;
+      parts.push({ name: 'LAM Laser', x: 0.038, y: 0.012, z: railZ, wt: 0.22, cat: 'side', color: '#fa57b8' });
+    } else if (lgt === 'right3') {
+      frontAccWt = 0.90; frontAccCnt = 3;
+      parts.push({ name: '3x Right Lights', x: 0.056, y: 0.008, z: railZ, wt: 0.90, cat: 'side', color: '#fa57b8' });
+    } else if (lgt === 'bal4') {
+      frontAccWt = 1.00; frontAccCnt = 4;
+      parts.push({ name: '2x Right Lights', x: 0.052, y: 0.008, z: railZ, wt: 0.50, cat: 'side', color: '#fa57b8' });
+      parts.push({ name: '2x Left Lights', x: -0.052, y: 0.008, z: railZ, wt: 0.50, cat: 'side', color: '#fa57b8' });
+    }
+    if (grp !== 'none') {
+      parts.push({ name: 'Foregrip', x: grp === 'canted' ? -0.032 : 0.0, y: -0.055, z: rCore + reachM, wt: 0.14, cat: 'keel', color: '#3de08a' });
+    }
+
+    let M = 0, sMx = 0, sMy = 0, sMz = 0, sMxx = 0, sMyy = 0, sMzz = 0;
+    for (const pt of parts) {
+      M += pt.wt;
+      sMx += pt.wt * pt.x; sMy += pt.wt * pt.y; sMz += pt.wt * pt.z;
+      sMxx += pt.wt * pt.x * pt.x; sMyy += pt.wt * pt.y * pt.y; sMzz += pt.wt * pt.z * pt.z;
+    }
+    const comX = sMx / M, comY = sMy / M, comZ = sMz / M;
+
+    let hBase = stk === 'inline' ? 0.019 : (stk === 'drop' ? 0.028 : 0.043);
+    const boreComShift = clamp(-(comY - (-0.020)) * 0.10, -0.0035, 0.0030);
+    const boreOffsetM = clamp(hBase + boreComShift, 0.008, 0.065);
+    const yPivot = -boreOffsetM;
+
+    const yTerm = Math.max(0, sMyy - 2 * yPivot * sMy + M * yPivot * yPivot);
+    const iPitch = clamp(sMzz + yTerm + pr.barrelWt * barrelM * barrelM / 12 + 0.015 * pr.baseMass, 0.04, 12);
+    const iYaw = clamp((sMzz + sMxx + pr.barrelWt * barrelM * barrelM / 12) * 1.05, 0.04, 12);
+    const iRoll = clamp(sMxx + yTerm + M * 0.0020, 0.005, 1.5);
+
+    const balNm = 9.81 * M * comZ;
+    const standingOverload = clamp(Math.max(0, balNm - 27) / 110 + Math.max(0, M - 6.8) / 28, 0, 0.55);
+    const railClutter = clamp(Math.max(0, frontAccWt - 0.30) * 0.38 + Math.max(0, frontAccCnt - 1) * 0.036, 0, 0.42);
+    const yAboveSupport = comY + boreOffsetM;
+    let topHeavy = 0, keelBonus = 0;
+    if (yAboveSupport > 0.008) {
+      const thNm = M * 9.81 * (yAboveSupport - 0.008);
+      const rollExcess = Math.max(0, iRoll - (0.012 + M * 0.0038));
+      topHeavy = clamp(thNm / 3.6 + rollExcess / 0.052, 0, 1.0);
+    } else if (yAboveSupport < -0.004) {
+      keelBonus = clamp((-yAboveSupport - 0.004) * 5.0, 0, 0.18);
+    }
+    const asymYawLeverM = clamp(-comX * 0.60, -0.016, 0.016);
+
+    // Ballistic impulse (Bullet + Gas)
+    const pBullet = (pr.bulletG / 1000) * pr.velMps;
+    const vGas = 1080 + 400 * clamp((pr.velMps - 320) / 530, 0, 1);
+    const pGasRaw = (pr.powderG / 1000) * vGas;
+    let gasCut = 0.03, compFrac = 0, bp = 0;
+    if (muz === 'brake') { gasCut = 0.80; compFrac = 0.006; }
+    else if (muz === 'comp') { gasCut = 0.52; compFrac = 0.015; }
+    else if (muz === 'supp') { gasCut = 0.40; bp = 0.35; }
+    else if (muz === 'flow') { gasCut = 0.28; bp = 0.09; }
+    const pGasEff = pGasRaw * (1 - gasCut);
+    const pTot = pBullet + pGasEff;
+    const gasFrac = pGasRaw / (pBullet + pGasRaw);
+    const brakeCutPct = (1 - pTot / (pBullet + pGasRaw)) * 100;
+    const compTorque = Math.min(0.85 * pTot * boreOffsetM, compFrac * pGasRaw * L_muz);
+    const E_r = 0.5 * pTot * pTot / M;
+
+    // BCG Stage 2/3
+    const bcgDamp = tuned ? 0.62 : 1.0;
+    let pBcg = 0, bcgTime = 0.028, bcgLever = boreOffsetM + pr.bcgH;
+    if (pr.action !== 'Bolt' && pr.bcgMass > 0) {
+      const drive = clamp(Math.sqrt(pTot / 6.0), 0.60, 1.35);
+      const scale = pr.action === 'DI' ? 3.4 : (pr.action === 'Redirected' ? 4.2 : 3.9);
+      pBcg = Math.min(0.75 * pTot, pr.bcgMass * scale * drive * (1 + bp * 0.75) * bcgDamp);
+      bcgTime = pr.action === 'Redirected' ? 0.017 : (pr.action === 'LongPiston' ? 0.030 : 0.025);
+      if (pr.action === 'Redirected') bcgLever = -0.0055;
+    }
+
+    const stockCoup = hasStock ? (stk === 'inline' ? 0.90 : 0.86) : 0.05;
+    const reachFac = clamp((reachM + (pr.bullpup ? 0.05 : 0)) / 0.28, 0.82, 1.25);
+    const grpPitch = grp === 'vertical' ? 1.18 : (grp === 'canted' ? 1.12 : (grp === 'angled' ? 1.07 : 1.0));
+    const grpYaw = grp === 'angled' ? 1.18 : (grp === 'canted' ? 1.16 : (grp === 'vertical' ? 1.06 : 1.0));
+    const handLevP = reachFac * grpPitch;
+    const handLevY = reachFac * grpYaw;
+
+    // Handling & Stamina (exact WeaponHandlingModel formulas)
+    const gravSup = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.65 : (stance === 'bipod' ? 0.25 : 0.35));
+    const effortRaw = (iPitch / 0.55) * 0.46 + (balNm / 13) * 0.36 + (M / 3.8) * 0.18 + topHeavy * (0.35 + 0.65 * gravSup) * 0.62 + railClutter * (0.30 + 0.70 * gravSup) * 0.38;
+    const handlingEffort = effortRaw > 1 ? 1 + (effortRaw - 1) * (0.45 + 0.55 * gravSup) : effortRaw;
+    const adsMult = clamp((1 + Math.max(0, 1 - handlingEffort) * 0.14) / (1 + 0.28 * Math.max(0, handlingEffort - 1)), 0.38, 1.25);
+    const swingPost = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.80 : (stance === 'bipod' ? 0.28 : 0.45));
+    const rollSway = clamp(1 + (topHeavy * 0.95 + Math.max(0, iRoll / 0.024 - 1) * 0.24 + railClutter * 0.30 - keelBonus) * swingPost, 0.72, 2.60);
+
+    const effTorqueNm = Math.max(2.5, balNm) + topHeavy * 14 + railClutter * 8;
+    const ergoComf = 1.08 - 0.16 * (pr.rawErgo / 100);
+    const holdDrainStand = (0.38 + 2.287 * Math.pow(effTorqueNm / 45.4, 1.35)) * ergoComf;
+    const stanceHoldMult = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.75 : (stance === 'bipod' ? 0.20 : 0.15));
+    const holdSec = 80 / Math.max(0.12, holdDrainStand * stanceHoldMult);
+
+    const armLoad = stance === 'standing' ? (aim === 'ads' ? 1.0 : 0.80) : (stance === 'crouched' ? 0.68 : (stance === 'bipod' ? 0.12 : 0.25));
+    const fireDrain = (E_r * 0.055 + 0.008 * pTot * (balNm / 20)) * armLoad * Number(els.fireStam.value);
+
+    // Vanilla ADS drain (flat sqrt)
+    const vanErgoWt = M * (1 - Math.sqrt(pr.rawErgo) / 25);
+    const vanHoldDrain = Math.sqrt(Math.max(0.2, vanErgoWt)) * 1.1 * stanceHoldMult;
+
+    const avgThrustN = pTot * (pr.rpm / 60);
+    const walkDragPct = clamp((avgThrustN / (90 * 9.81)) * 2.2, 0, 0.55);
+
+    return {
+      pr, muz, stk, grp, opt, lgt, keel, reachM, tuned, stance, aim, move,
+      hasStock, L_muz, rCore, barrelM, parts, M, comX, comY, comZ,
+      boreOffsetM, iPitch, iYaw, iRoll, balNm, standingOverload, railClutter,
+      topHeavy, keelBonus, asymYawLeverM,
+      pBullet, pGasRaw, pGasEff, pTot, gasFrac, brakeCutPct, compTorque, E_r,
+      pBcg, bcgTime, bcgLever, stockCoup, handLevP, handLevY,
+      adsMult, rollSway, holdDrainStand: holdDrainStand * stanceHoldMult, holdSec, fireDrain,
+      vanHoldDrain, avgThrustN, walkDragPct
+    };
+  }
+
+  let rig = computeRigPhysics();
+
+  function fireShot() {
+    const r = rig;
+    const ads = r.aim === 'ads';
+    const laserOn = r.aim === 'hip_laser';
+    const gravSup = r.stance === 'standing' ? 1.0 : (r.stance === 'crouched' ? 0.45 : 0.0);
+
+    // 1. PAR Shot (3-Stage Impulse: S1 Bullet+Gas, S2 BCG Slam, S3 Return)
+    const pS1 = r.pTot - r.pBcg;
+    const pRet = r.pBcg * 0.30;
+    const pS2 = r.pBcg + pRet;
+    const pS3 = -pRet;
+    const tauP1 = r.pTot * r.boreOffsetM - r.pBcg * r.bcgLever - r.compTorque;
+    const tauP2 = pS2 * r.bcgLever;
+    const tauP3 = pS3 * r.bcgLever;
+
+    const hipScat = ads ? 1.0 : 1.24; // Laser-independent!
+    const moveScat = r.move === 'strafe' ? 1.48 : (r.move !== 'still' ? 1.20 : 1.0);
+    const balScat = 1 + (r.standingOverload * 0.38 + r.railClutter * 0.55 + r.topHeavy * 0.42) * gravSup;
+    const yawDisp = 0.011 * hipScat * moveScat * balScat * (1 + 0.65 * (1 - r.stockCoup));
+    const shLat = r.hasStock ? 0.0045 : 0.009;
+    const tauY1 = r.pTot * (shLat * 0.34 + r.asymYawLeverM) + gauss() * r.pTot * yawDisp;
+    const rollPost = r.stance === 'standing' ? 1.0 : (r.stance === 'crouched' ? 0.5 : 0.2);
+    const rollMult = clamp(1 + (r.railClutter * 0.90 + r.topHeavy * 0.95) * rollPost - r.keelBonus * 0.70, 0.65, 2.5);
+    const tauR1 = (gauss() * r.pTot * 0.005 + (r.topHeavy * 0.014 * gauss())) * rollMult;
+
+    state.par.pulses.push({ t0: state.simTime, dur: 0.004, fz: pS1, tp: tauP1, ty: tauY1, tr: tauR1, stage: 1 });
+    if (pS2 > 0.01) {
+      state.par.pulses.push({ t0: state.simTime + r.bcgTime, dur: 0.012, fz: pS2, tp: tauP2, ty: gauss() * pS2 * yawDisp, tr: gauss() * pS2 * 0.003 * rollMult, stage: 2 });
+      state.par.pulses.push({ t0: state.simTime + r.bcgTime * 2.4, dur: 0.014, fz: pS3, tp: tauP3, ty: 0, tr: 0, stage: 3 });
+    }
+
+    // Dynamic firing stamina drain (10% soft floor!)
+    const floor = 8.0;
+    const avail = Math.max(0, state.parStam - floor);
+    state.parStam = Math.max(floor, state.parStam - Math.min(r.fireDrain, avail));
+    state.thrustN = Math.min(320, state.thrustN + r.pTot / 0.18);
+
+    // Visual Bullet + Gas Particles
+    state.particles.push({ kind: 'bullet', t: 0, dur: 0.09, speed: 6.0 });
+    for (let i = 0; i < 8; i++) {
+      const side = (r.muz === 'brake' || r.muz === 'comp') && i < 4;
+      const upComp = r.muz === 'comp' && i === 4;
+      state.particles.push({
+        kind: 'gas', t: 0, dur: r.muz === 'supp' ? 0.24 : 0.14,
+        vx: side ? (i % 2 === 0 ? 1 : -1) * (1.2 + Math.random() * 0.7) : (Math.random() - 0.5) * 0.45,
+        vy: upComp ? 1.5 : (Math.random() - 0.5) * 0.45,
+        vz: side ? -0.25 : (r.muz === 'supp' ? 0.9 : 2.1) * (0.7 + Math.random() * 0.5)
+      });
+    }
+
+    // 2. Vanilla EFT Approximation (big initial kick, strong auto-comp after shot 3, 6x laser hipfire magic, ignores top-heavy/clutter!)
+    state.van.shotN++;
+    const vanLaserBuff = (!ads && laserOn) ? 0.35 : (!ads ? 1.55 : 1.0);
+    const vanStance = r.stance === 'bipod' ? 0.30 : (r.stance === 'prone' ? 0.55 : (r.stance === 'crouched' ? 0.78 : 1.0));
+    const vanAutoRamp = state.van.shotN <= 3 ? 1.25 : (state.van.shotN <= 6 ? 0.55 : 0.20);
+    const vanKick = (0.018 + r.pTot * 0.0022) * (r.hasStock ? 1.0 : 1.8) * vanStance * vanLaserBuff;
+    state.van.vp += vanKick * 18 * vanAutoRamp;
+    state.van.tp += vanKick * 0.65 * vanAutoRamp;
+    state.van.vy += gauss() * vanKick * 10;
+    state.van.vz += 0.32;
+
+    state.par.shots.push({ p: (state.par.tp + state.par.p) * 57.2958, y: (state.par.ty + state.par.y) * 57.2958 });
+    state.van.shots.push({ p: (state.van.tp + state.van.p) * 57.2958, y: (state.van.ty + state.van.y) * 57.2958 });
+    if (state.par.shots.length > 40) state.par.shots.shift();
+    if (state.van.shots.length > 40) state.van.shots.shift();
+  }
+
+  function stepPhysics(dt) {
+    const r = rig;
+    const sub = 1 / 240;
+    let rem = dt;
+    while (rem > 1e-6) {
+      const h = Math.min(sub, rem);
+      rem -= h;
+      state.simTime += h;
+
+      // Evaluate 3-stage pulses
+      let fz = 0, tp = 0, ty = 0, tr = 0, s1 = 0, s2 = 0, s3 = 0;
+      for (let i = state.par.pulses.length - 1; i >= 0; i--) {
+        const p = state.par.pulses[i];
+        if (state.simTime >= p.t0 && state.simTime <= p.t0 + p.dur) {
+          const u = (state.simTime - p.t0) / p.dur;
+          const shape = (1 - Math.cos(2 * Math.PI * u)) / p.dur;
+          fz += p.fz * shape; tp += p.tp * shape; ty += p.ty * shape; tr += p.tr * shape;
+          if (p.stage === 1) s1 += p.fz * shape;
+          else if (p.stage === 2) s2 += p.fz * shape;
+          else s3 += p.fz * shape;
+        } else if (state.simTime > p.t0 + p.dur) {
+          state.par.pulses.splice(i, 1);
+        }
+      }
+
+      // BCG visual position (peaks during Stage 2 slam)
+      let bcgTarget = 0;
+      for (const p of state.par.pulses) {
+        if (p.stage === 2) {
+          const prog = clamp((state.simTime - (p.t0 - r.bcgTime)) / (r.bcgTime * 1.15), 0, 1);
+          bcgTarget = Math.max(bcgTarget, prog);
+        } else if (p.stage === 3) {
+          const prog = clamp(1 - (state.simTime - p.t0) / (p.dur * 1.4), 0, 1);
+          bcgTarget = Math.max(bcgTarget, prog * 0.85);
+        }
+      }
+      state.par.bcg += (bcgTarget - state.par.bcg) * Math.min(1, h * 90);
+
+      // PAR Burgers Viscoplastic Biomechanics
+      const stanceK = r.stance === 'bipod' ? 3.4 : (r.stance === 'prone' ? 1.9 : (r.stance === 'crouched' ? 1.32 : 1.0));
+      const stanceY = r.stance === 'bipod' ? 0.16 : (r.stance === 'prone' ? 0.42 : (r.stance === 'crouched' ? 0.74 : 1.0));
+      const gravSup = r.stance === 'standing' ? 1.0 : (r.stance === 'crouched' ? 0.45 : 0.0);
+      const stamN = state.parStam / 80;
+      const aimK = r.aim === 'ads' ? 1.0 : 0.74;
+      const aimY = r.aim === 'ads' ? 1.0 : 1.22;
+      const moveY = r.move === 'back' ? 1.56 : (r.move === 'fwd' ? 1.13 : (r.move === 'strafe' ? 1.28 : 1.0));
+      const balK = clamp(1 - (r.standingOverload * 0.26 + r.railClutter * 0.44 + r.topHeavy * 0.24) * gravSup, 0.54, 1);
+      const balY = clamp(1 + (r.standingOverload * 0.28 + r.railClutter * 0.40 + r.topHeavy * 0.24) * gravSup, 1, 1.55);
+
+      const kM = stanceK * aimK * balK * (0.6 + 0.4 * stamN);
+      const yM = stanceY * aimY * moveY * balY * (1.3 - 0.3 * stamN);
+      const mEff = r.M + (1.6 + 5.2 * r.stockCoup) * (r.stance === 'bipod' ? 3.0 : 1.0);
+      const iP = r.iPitch + (0.04 + 0.14 * r.stockCoup);
+      const iY = r.iYaw + (0.04 + 0.13 * r.stockCoup);
+      const iR = r.iRoll + 0.015;
+      const kZ = (1150 + 2250 * r.stockCoup) * kM;
+      const cZ = 2 * 0.76 * Math.sqrt(kZ * mEff);
+      const kP = (26 + 50 * r.stockCoup) * r.handLevP * kM;
+      const cP = 2 * 0.68 * Math.sqrt(kP * iP);
+      const kY = (24 + 46 * r.stockCoup) * r.handLevY * kM;
+      const cY = 2 * 0.70 * Math.sqrt(kY * iY);
+      const kR = 8.0 * r.handLevY * kM;
+      const cR = 2 * 0.60 * Math.sqrt(kR * iR);
+
+      const rawInP = clamp(Math.pow(0.66 / Math.max(0.12, iP), 0.42), 0.45, 1.45);
+      const offBlend = clamp((r.standingOverload * 0.70 + r.railClutter * 1.25 + r.topHeavy * 0.55) * gravSup, 0, 0.62);
+      const inP = rawInP < 1 ? rawInP + (1 - rawInP) * offBlend : rawInP;
+      const torsoVelP = (state.par.p >= 0 ? 3.6 : 1.26) * yM * inP * state.par.p;
+      const torsoVelY = 2.3 * yM * inP * state.par.y;
+
+      const az = (fz - kZ * state.par.z - cZ * state.par.vz) / mEff;
+      state.par.vz += az * h; state.par.z += state.par.vz * h;
+
+      const ap = (tp - kP * state.par.p - cP * (state.par.vp - torsoVelP)) / iP;
+      state.par.vp += ap * h; state.par.tp += torsoVelP * h; state.par.p += (state.par.vp - torsoVelP) * h;
+
+      const ay = (ty - kY * state.par.y - cY * (state.par.vy - torsoVelY)) / iY;
+      state.par.vy += ay * h; state.par.ty += torsoVelY * h; state.par.y += (state.par.vy - torsoVelY) * h;
+
+      const ar = (tr - kR * state.par.r - cR * state.par.vr) / iR;
+      state.par.vr += ar * h; state.par.r += state.par.vr * h;
+
+      // Vanilla EFT auto-recovery spring
+      const vKp = 110, vCp = 16;
+      state.van.vp += (-vKp * state.van.p - vCp * state.van.vp) * h;
+      state.van.p += state.van.vp * h;
+      state.van.vy += (-vKp * state.van.y - vCp * state.van.vy) * h;
+      state.van.y += state.van.vy * h;
+      state.van.vz += (-260 * state.van.z - 22 * state.van.vz) * h;
+      state.van.z += state.van.vz * h;
+      if (!state.triggerHeld) {
+        state.van.tp *= Math.exp(-5.2 * h);
+        state.van.ty *= Math.exp(-5.2 * h);
+      }
+
+      // Thrust & Stamina holding drain
+      state.thrustN *= Math.exp(-h / 0.18);
+      if (state.thrustN < 0.2) state.thrustN = 0;
+      if (r.aim === 'ads') {
+        state.parStam = Math.max(0, state.parStam - r.holdDrainStand * h);
+        state.vanStam = Math.max(0, state.vanStam - r.vanHoldDrain * h);
+      } else {
+        state.parStam = Math.min(80, state.parStam + 2.6 * h);
+        state.vanStam = Math.min(80, state.vanStam + 2.6 * h);
+      }
+
+      if (state.waveHistory.length === 0 || state.simTime - state.waveHistory[state.waveHistory.length - 1].t > 0.003) {
+        state.waveHistory.push({ t: state.simTime, s1, s2, s3 });
+        if (state.waveHistory.length > 160) state.waveHistory.shift();
+      }
+    }
+
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      state.particles[i].t += dt;
+      if (state.particles[i].t >= state.particles[i].dur) state.particles.splice(i, 1);
+    }
+  }
+
+  // Minimal 3D Software Renderer (zero external dependencies, crisp X-ray layering)
+  function rotVec(v, p, y, r) {
+    // Roll (Z), Pitch (X, nose up = +p -> +Y for +Z), Yaw (Y, nose right = +y -> +X for +Z)
+    let x = v[0], yy = v[1], z = v[2];
+    const cr = Math.cos(r), sr = Math.sin(r);
+    let x1 = x * cr - yy * sr, y1 = x * sr + yy * cr, z1 = z;
+    const cp = Math.cos(p), sp = Math.sin(p);
+    let y2 = y1 * cp + z1 * sp, z2 = -y1 * sp + z1 * cp, x2 = x1;
+    const cy = Math.cos(y), sy = Math.sin(y);
+    let x3 = x2 * cy + z2 * sy, z3 = -x2 * sy + z2 * cy, y3 = y2;
+    return [x3, y3, z3];
+  }
+
+  function makeProjector(cx, cy, scale) {
+    const cyCam = Math.cos(state.yawCam), syCam = Math.sin(state.yawCam);
+    const cpCam = Math.cos(state.pitchCam), spCam = Math.sin(state.pitchCam);
+    const dist = 1.65 / state.zoom;
+    return (pt) => {
+      // Shift weapon midpoint to origin for comfortable orbiting
+      const wx = pt[0], wy = pt[1], wz = pt[2] - 0.36;
+      const x1 = wx * cyCam - wz * syCam;
+      const z1 = wx * syCam + wz * cyCam;
+      const y2 = wy * cpCam - z1 * spCam;
+      const z2 = wy * spCam + z1 * cpCam;
+      const dz = z2 + dist;
+      const f = (scale * 1.35) / Math.max(0.25, dz);
+      return { x: cx + x1 * f, y: cy - y2 * f, z: dz, s: f };
+    };
+  }
+
+  function drawBox3D(ctx, proj, xform, cx, cy, cz, sx, sy, sz, fill, stroke) {
+    const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+    const raw = [
+      [cx-hx, cy-hy, cz-hz], [cx+hx, cy-hy, cz-hz], [cx+hx, cy+hy, cz-hz], [cx-hx, cy+hy, cz-hz],
+      [cx-hx, cy-hy, cz+hz], [cx+hx, cy-hy, cz+hz], [cx+hx, cy+hy, cz+hz], [cx-hx, cy+hy, cz+hz]
+    ].map(v => proj(xform(v)));
+    const faces = [[0,1,2,3],[4,5,6,7],[0,1,5,4],[2,3,7,6],[0,3,7,4],[1,2,6,5]];
+    const sorted = faces.map(f => ({ f, z: (raw[f[0]].z + raw[f[1]].z + raw[f[2]].z + raw[f[3]].z) * 0.25 }))
+      .sort((a, b) => b.z - a.z);
+    for (const face of sorted) {
+      ctx.beginPath();
+      ctx.moveTo(raw[face.f[0]].x, raw[face.f[0]].y);
+      for (let i = 1; i < 4; i++) ctx.lineTo(raw[face.f[i]].x, raw[face.f[i]].y);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  function drawArrow2D(ctx, a, b, color, width = 2.2) {
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+    if (len < 4) return;
+    const ux = dx / len, uy = dy / len, hs = 7;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x - ux * hs - uy * hs * 0.5, b.y - uy * hs + ux * hs * 0.5);
+    ctx.lineTo(b.x - ux * hs + uy * hs * 0.5, b.y - uy * hs - ux * hs * 0.5);
+    ctx.closePath(); ctx.fill();
+  }
+
+  function drawGunScene(ctx, rect, isPar) {
+    const r = rig;
+    const s = isPar ? state.par : state.van;
+    const proj = makeProjector(rect.x + rect.w * 0.5, rect.y + rect.h * 0.54, Math.min(rect.w, rect.h) * 0.78);
+
+    const pitch = isPar ? (s.tp + s.p) : (s.tp + s.p);
+    const yaw = isPar ? (s.ty + s.y) : (s.ty + s.y);
+    const roll = isPar ? s.r : 0;
+    const zKick = -s.z * 1.4;
+    const pivY = -r.boreOffsetM;
+
+    const xform = (pt) => {
+      // Pivot around shoulder/wrist (0, pivY, 0)
+      const rel = [pt[0], pt[1] - pivY, pt[2]];
+      const rot = rotVec(rel, pitch, yaw, roll);
+      return [rot[0], rot[1] + pivY, rot[2] + zKick];
+    };
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
+
+    // Header badge
+    ctx.fillStyle = isPar ? 'rgba(245, 158, 11, 0.16)' : 'rgba(127, 142, 166, 0.16)';
+    ctx.strokeStyle = isPar ? '#f59e0b' : '#7f8ea6';
+    ctx.lineWidth = 1;
+    ctx.fillRect(rect.x + 10, rect.y + 32, 230, 22);
+    ctx.strokeRect(rect.x + 10, rect.y + 32, 230, 22);
+    ctx.fillStyle = isPar ? '#ffd166' : '#cbd5e1';
+    ctx.font = '700 11px sans-serif';
+    ctx.fillText(
+      isPar
+        ? `PAR 3D PHYSICS | Climb +${(pitch * 57.3).toFixed(1)}° Roll ${(roll * 57.3).toFixed(1)}°`
+        : `VANILLA EFT | Climb +${(pitch * 57.3).toFixed(1)}° (Auto-Comp)`,
+      rect.x + 17, rect.y + 47
+    );
+
+    // Reference ground / bore horizon cross at shoulder pivot
+    const pOrigin = proj([0, pivY, 0]);
+    const pRefFwd = proj([0, pivY, r.L_muz + 0.15]);
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(148,163,184,0.22)';
+    ctx.beginPath(); ctx.moveTo(pOrigin.x, pOrigin.y); ctx.lineTo(pRefFwd.x, pRefFwd.y); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Stylized translucent 3D firearm geometry
+    const bodyFill = isPar ? 'rgba(71, 85, 105, 0.34)' : 'rgba(90, 102, 122, 0.42)';
+    const bodyStroke = isPar ? 'rgba(148, 178, 220, 0.52)' : 'rgba(148, 163, 184, 0.42)';
+
+    // Stock
+    if (r.hasStock) {
+      const stkY = r.stk === 'drop' ? -0.024 : -0.012;
+      drawBox3D(ctx, proj, xform, 0, stkY, 0.11, 0.036, 0.068, 0.22, bodyFill, bodyStroke);
+    }
+    // Receiver (translucent cutaway so purple BCG shines inside!)
+    drawBox3D(ctx, proj, xform, 0, -0.006, r.rCore, 0.044, 0.066, 0.22, 'rgba(51, 65, 85, 0.26)', bodyStroke);
+    // Pistol grip
+    drawBox3D(ctx, proj, xform, 0, -0.072, r.rCore - 0.05, 0.032, 0.095, 0.042, bodyFill, bodyStroke);
+    // Magazine (green-cyan keel tint when heavy)
+    const magH = r.keel === 'heavy' ? 0.16 : 0.125;
+    const magW = r.keel === 'heavy' ? 0.078 : 0.032;
+    const magZ = r.pr.bullpup ? 0.17 : (r.rCore + 0.045);
+    drawBox3D(ctx, proj, xform, 0, -0.03 - magH * 0.5, magZ, magW, magH, 0.064,
+      r.keel === 'heavy' ? 'rgba(66, 224, 199, 0.28)' : bodyFill,
+      r.keel === 'heavy' ? '#42e0c7' : bodyStroke);
+    // Handguard
+    const hgLen = Math.min(r.barrelM * 0.72, 0.32);
+    drawBox3D(ctx, proj, xform, 0, -0.002, r.rCore + 0.10 + hgLen * 0.45, 0.046, 0.052, hgLen, bodyFill, bodyStroke);
+    // Barrel
+    drawBox3D(ctx, proj, xform, 0, 0, r.rCore + 0.08 + r.barrelM * 0.5, 0.022, 0.022, r.barrelM, 'rgba(92, 189, 255, 0.28)', '#5cbdff');
+    // Muzzle / Suppressor
+    if (r.muz === 'supp' || r.muz === 'flow') {
+      drawBox3D(ctx, proj, xform, 0, 0, r.L_muz + 0.06, 0.038, 0.038, 0.16, 'rgba(92, 189, 255, 0.36)', '#5cbdff');
+    } else if (r.muz === 'brake' || r.muz === 'comp') {
+      drawBox3D(ctx, proj, xform, 0, 0, r.L_muz + 0.02, 0.032, 0.028, 0.06, 'rgba(255, 107, 43, 0.38)', '#ff6b2b');
+    }
+    // Optic / Tower
+    if (r.opt === 'tower') {
+      drawBox3D(ctx, proj, xform, 0, 0.065, r.rCore + 0.03, 0.046, 0.065, 0.16, 'rgba(250, 97, 77, 0.34)', '#fa614d');
+      drawBox3D(ctx, proj, xform, 0, 0.145, r.rCore + 0.03, 0.056, 0.072, 0.22, 'rgba(250, 97, 77, 0.46)', '#fa614d');
+    } else if (r.opt === 'lpvo') {
+      drawBox3D(ctx, proj, xform, 0, 0.068, r.rCore + 0.03, 0.042, 0.044, 0.22, 'rgba(250, 97, 77, 0.28)', '#fa614d');
+    }
+    // Foregrip
+    if (r.grp !== 'none') {
+      const gx = r.grp === 'canted' ? -0.035 : 0;
+      const gh = r.grp === 'angled' ? 0.032 : 0.088;
+      drawBox3D(ctx, proj, xform, gx, -0.028 - gh * 0.5, r.rCore + r.reachM, 0.026, gh, 0.044, 'rgba(61, 224, 138, 0.36)', '#3de08a');
+    }
+    // Side-rail lights/lasers
+    const railZ = clamp(r.rCore + r.reachM + 0.06, r.rCore + 0.16, r.L_muz - 0.02);
+    if (r.lgt === 'one' || r.lgt === 'right3' || r.lgt === 'bal4') {
+      const cntR = r.lgt === 'right3' ? 3 : (r.lgt === 'bal4' ? 2 : 1);
+      for (let i = 0; i < cntR; i++) {
+        drawBox3D(ctx, proj, xform, 0.042 + i * 0.012, 0.008 + (i - 1) * 0.012, railZ, 0.024, 0.024, 0.095, 'rgba(250, 87, 184, 0.45)', '#fa57b8');
+      }
+      if (r.lgt === 'bal4') {
+        for (let i = 0; i < 2; i++) {
+          drawBox3D(ctx, proj, xform, -0.042 - i * 0.012, 0.008 + (i - 0.5) * 0.014, railZ, 0.024, 0.024, 0.095, 'rgba(250, 87, 184, 0.45)', '#fa57b8');
+        }
+      }
+    }
+
+    // Vanilla laser magic beam indicator when hip-firing with laser ON
+    if (!isPar && r.aim === 'hip_laser') {
+      const pL0 = proj(xform([0.04, 0.01, railZ + 0.05]));
+      const pL1 = proj(xform([0.04, 0.01, r.L_muz + 0.55]));
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(pL0.x, pL0.y); ctx.lineTo(pL1.x, pL1.y); ctx.stroke();
+      ctx.fillStyle = '#4ade80';
+      ctx.font = '700 10px sans-serif';
+      ctx.fillText('BSG 6x Laser Hipfire Magic!', pL1.x - 110, pL1.y - 8);
+    }
+
+    // PAR Color-Coded Physics Overlays!
+    if (isPar) {
+      const showBullet = document.getElementById('chkBullet').checked;
+      const showGas = document.getElementById('chkGas').checked;
+      const showBcg = document.getElementById('chkBcg').checked;
+      const showParts = document.getElementById('chkParts').checked;
+      const showCom = document.getElementById('chkCom').checked;
+      const showKeel = document.getElementById('chkKeel').checked;
+      const showSide = document.getElementById('chkSide').checked;
+
+      // Bore axis
+      const pB0 = proj(xform([0, 0, 0]));
+      const pB1 = proj(xform([0, 0, r.L_muz]));
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = 'rgba(82, 217, 255, 0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(pB0.x, pB0.y); ctx.lineTo(pB1.x, pB1.y); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Reciprocating BCG block (animated Stage 2 slam!)
+      if (showBcg && r.pBcg > 0.01) {
+        const travel = r.pr.bcgTravel;
+        const bcgZ = r.rCore + 0.04 - (r.pr.action === 'Redirected' ? state.par.bcg * travel * 0.35 : state.par.bcg * travel);
+        const bcgY = r.pr.bcgH - (r.pr.action === 'Redirected' ? state.par.bcg * travel * 0.90 : 0);
+        drawBox3D(ctx, proj, xform, 0, bcgY, bcgZ, 0.026, 0.024, 0.075, 'rgba(189, 112, 255, 0.78)', '#e9d5ff');
+      }
+
+      // Color-coded part mass bubbles
+      if (showParts) {
+        for (const pt of r.parts) {
+          const p2 = proj(xform([pt.x, pt.y, pt.z]));
+          const rad = clamp(4 + Math.sqrt(pt.wt) * 5.8, 4.5, 16);
+          ctx.beginPath(); ctx.arc(p2.x, p2.y, rad, 0, Math.PI * 2);
+          ctx.fillStyle = pt.color + '44'; ctx.fill();
+          ctx.strokeStyle = pt.color; ctx.lineWidth = 1.6; ctx.stroke();
+        }
+      }
+
+      // Hand reach span
+      if (showKeel) {
+        const pPg = proj(xform([0, -0.06, r.rCore - 0.05]));
+        const pFg = proj(xform([0, -0.04, r.rCore + r.reachM]));
+        ctx.strokeStyle = '#3de08a'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(pPg.x, pPg.y); ctx.lineTo(pFg.x, pFg.y); ctx.stroke();
+      }
+
+      // 3D CoM + Gravity Cantilever + Top-Heavy Roll Arc + Bore-to-Shoulder Lever h
+      if (showCom) {
+        const pSh = proj(xform([0, pivY, 0]));
+        const pBoreSh = proj(xform([0, 0, 0]));
+        ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(pSh.x, pSh.y); ctx.lineTo(pBoreSh.x, pBoreSh.y); ctx.stroke();
+        ctx.fillStyle = '#fdba74'; ctx.font = '700 10px sans-serif';
+        ctx.fillText(`h=${(r.boreOffsetM * 1000).toFixed(0)}mm`, pSh.x - 42, (pSh.y + pBoreSh.y) * 0.5 + 3);
+
+        const pCom = proj(xform([r.comX, r.comY, r.comZ]));
+        const pGrav = proj(xform([r.comX, r.comY - clamp(0.06 + r.balNm / 320, 0.06, 0.22), r.comZ]));
+        drawArrow2D(ctx, pCom, pGrav, '#f97316', 2.2);
+
+        if (r.topHeavy > 0.08) {
+          ctx.strokeStyle = '#fa614d'; ctx.lineWidth = 2.6;
+          ctx.beginPath(); ctx.arc(pCom.x, pCom.y, 16 + r.topHeavy * 9, -Math.PI * 0.82, -Math.PI * 0.18); ctx.stroke();
+        } else if (r.keelBonus > 0.03) {
+          ctx.strokeStyle = '#3de08a'; ctx.lineWidth = 2.4;
+          ctx.beginPath(); ctx.arc(pCom.x, pCom.y, 15, Math.PI * 0.18, Math.PI * 0.82); ctx.stroke();
+        }
+        ctx.beginPath(); ctx.arc(pCom.x, pCom.y, 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffc624'; ctx.fill();
+        ctx.strokeStyle = '#090d16'; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = '#fde68a'; ctx.font = '700 10px sans-serif';
+        ctx.fillText('3D CoM', pCom.x + 11, pCom.y - 6);
+      }
+
+      // Asymmetric lateral yaw pull arrow
+      if (showSide && Math.abs(r.asymYawLeverM) > 0.001) {
+        const dir = r.asymYawLeverM > 0 ? 1 : -1;
+        const pA1 = proj(xform([dir * 0.14, 0, r.L_muz]));
+        drawArrow2D(ctx, pB1, pA1, '#fa57b8', 2.5);
+      }
+
+      // Bullet + Gas Vectors & Animated Particles
+      if (showBullet) {
+        const pBulVec = proj(xform([0, 0, r.L_muz + 0.18]));
+        drawArrow2D(ctx, pB1, pBulVec, '#ffdf3d', 2.4);
+      }
+      if (showGas && r.compTorque > 0.002) {
+        const pCompDn = proj(xform([0, -0.10, r.L_muz]));
+        drawArrow2D(ctx, pB1, pCompDn, '#f25ce0', 2.2);
+      }
+      for (const pt of state.particles) {
+        const frac = pt.t / pt.dur;
+        if (pt.kind === 'bullet' && showBullet) {
+          const zB = r.L_muz + pt.t * pt.speed;
+          const p0 = proj(xform([0, 0, Math.max(r.L_muz, zB - 0.12)]));
+          const p1 = proj(xform([0, 0, zB]));
+          ctx.strokeStyle = `rgba(255, 223, 61, ${1 - frac})`;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+        } else if (pt.kind === 'gas' && showGas) {
+          const pG = proj(xform([pt.vx * pt.t, pt.vy * pt.t, r.L_muz + pt.vz * pt.t]));
+          ctx.beginPath(); ctx.arc(pG.x, pG.y, 4 + frac * 14, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 107, 43, ${(1 - frac) * 0.55})`;
+          ctx.fill();
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function drawSprayAndWave() {
+    // 2D Spray comparison
+    const sc = els.spray, sctx = sc.getContext('2d');
+    sctx.clearRect(0, 0, sc.width, sc.height);
+    const ox = sc.width * 0.5, oy = sc.height * 0.84, pxPerDeg = 5.5;
+    sctx.strokeStyle = 'rgba(148,163,184,0.18)';
+    sctx.beginPath(); sctx.moveTo(0, oy); sctx.lineTo(sc.width, oy); sctx.moveTo(ox, 0); sctx.lineTo(ox, sc.height); sctx.stroke();
+
+    const drawDots = (arr, col) => {
+      sctx.strokeStyle = col + '77'; sctx.lineWidth = 1.4;
+      if (arr.length > 1) {
+        sctx.beginPath();
+        arr.forEach((s, i) => {
+          const x = ox + s.y * pxPerDeg, y = oy - s.p * pxPerDeg;
+          if (i === 0) sctx.moveTo(x, y); else sctx.lineTo(x, y);
+        });
+        sctx.stroke();
+      }
+      sctx.fillStyle = col;
+      for (const s of arr) {
+        sctx.beginPath(); sctx.arc(ox + s.y * pxPerDeg, oy - s.p * pxPerDeg, 2.5, 0, Math.PI * 2); sctx.fill();
+      }
+    };
+    drawDots(state.van.shots, '#7f8ea6');
+    drawDots(state.par.shots, '#f59e0b');
+
+    // 3-Stage Force Wave
+    const wc = els.wave, wctx = wc.getContext('2d');
+    wctx.clearRect(0, 0, wc.width, wc.height);
+    const baseY = wc.height * 0.74;
+    wctx.strokeStyle = 'rgba(148,163,184,0.20)';
+    wctx.beginPath(); wctx.moveTo(0, baseY); wctx.lineTo(wc.width, baseY); wctx.stroke();
+    const hist = state.waveHistory;
+    if (hist.length > 2) {
+      const plot = (key, col) => {
+        wctx.strokeStyle = col; wctx.lineWidth = 1.6; wctx.beginPath();
+        hist.forEach((pt, i) => {
+          const x = (i / (hist.length - 1)) * wc.width;
+          const y = baseY - clamp(pt[key] / 38, -22, 66);
+          if (i === 0) wctx.moveTo(x, y); else wctx.lineTo(x, y);
+        });
+        wctx.stroke();
+      };
+      plot('s1', '#ff6b2b');
+      plot('s2', '#bd70ff');
+      plot('s3', '#3de08a');
+    }
+  }
+
+  function updateUI() {
+    rig = computeRigPhysics();
+    const r = rig;
+    document.getElementById('mImp').textContent = `${r.pTot.toFixed(2)} N*s`;
+    document.getElementById('mImpSub').textContent = `Bul ${r.pBullet.toFixed(1)} + Gas ${r.pGasEff.toFixed(1)} (${r.E_r.toFixed(1)} J)`;
+    document.getElementById('mInert').textContent = `Ip ${r.iPitch.toFixed(2)} | Ir ${r.iRoll.toFixed(3)}`;
+    document.getElementById('mInertSub').textContent = `Mass ${r.M.toFixed(2)} kg | Bal ${r.balNm.toFixed(1)} N*m`;
+    document.getElementById('mCom').textContent = `X${(r.comX*100)>=0?'+':''}${(r.comX*100).toFixed(1)} Y${(r.comY*100)>=0?'+':''}${(r.comY*100).toFixed(1)}cm`;
+    document.getElementById('mComSub').innerHTML = r.topHeavy > 0.08
+      ? `<span class="bad">Top-Heavy ${(r.topHeavy*100).toFixed(0)}%</span>`
+      : (r.keelBonus > 0.03 ? `<span class="good">Below-Bore Keel -${(r.keelBonus*100).toFixed(0)}%</span>` : 'Neutral Bore Balance');
+    document.getElementById('mAds').textContent = `${(r.adsMult*100).toFixed(0)}% ADS`;
+    document.getElementById('mAdsSub').innerHTML = `Roll Sway <span class="${r.rollSway>1.35?'bad':r.rollSway<1?'good':'warn'}">${r.rollSway.toFixed(2)}x</span> (Ergo ${r.pr.rawErgo})`;
+    document.getElementById('mHold').textContent = `~${r.holdSec.toFixed(0)} s`;
+    document.getElementById('mHoldSub').textContent = `Fire drain -${r.fireDrain.toFixed(2)}/rd (soft floor 10%)`;
+    document.getElementById('mDrag').textContent = `${r.avgThrustN.toFixed(0)} N`;
+    document.getElementById('mDragSub').textContent = `Fwd walk drag -${(r.walkDragPct*100).toFixed(0)}%`;
+
+    els.diff.innerHTML = `<b>${r.pr.name}</b><br/>${r.pr.note}<ul>` +
+      `<li><b>PAR vs Vanilla:</b> Vanilla ignores 3D CoM, top-heavy roll (${r.rollSway.toFixed(2)}x), BCG slam (${r.pBcg.toFixed(1)} N*s), and uses flat sqrt(weight) stamina.</li>` +
+      `<li><b>Hip-Fire Laser:</b> PAR keeps hipfire honest (no 6x magic beam buff!).</li></ul>`;
+  }
+
+  function resetSim() {
+    state.par = { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0, tp: 0, ty: 0, bcg: 0, pulses: [], shots: [] };
+    state.van = { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, tp: 0, ty: 0, shotN: 0, shots: [] };
+    state.parStam = 80; state.vanStam = 80; state.thrustN = 0; state.particles = []; state.waveHistory = [];
+  }
+
+  // Events
+  els.preset.addEventListener('change', () => loadPreset(els.preset.value));
+  for (const el of [els.muzzle, els.stock, els.grip, els.optic, els.lights, els.keel, els.gas, els.stance, els.aim, els.move]) {
+    el.addEventListener('change', updateUI);
+  }
+  els.reach.addEventListener('input', () => { els.valReach.textContent = els.reach.value + ' cm'; updateUI(); });
+  els.fireStam.addEventListener('input', () => { els.valFireStam.textContent = Number(els.fireStam.value).toFixed(1) + 'x'; updateUI(); });
+  document.getElementById('btnFireSingle').addEventListener('click', fireShot);
+  document.getElementById('btnReset').addEventListener('click', resetSim);
+  const btnBurst = document.getElementById('btnFireBurst');
+  btnBurst.addEventListener('mousedown', () => { state.triggerHeld = true; state.fireCooldown = 0; });
+  window.addEventListener('mouseup', () => { state.triggerHeld = false; state.van.shotN = 0; });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && !e.repeat) { e.preventDefault(); fireShot(); }
+    if (e.code === 'KeyF') { state.triggerHeld = true; }
+    if (e.code === 'KeyR') { resetSim(); }
+  });
+  window.addEventListener('keyup', (e) => { if (e.code === 'KeyF') { state.triggerHeld = false; state.van.shotN = 0; } });
+
+  for (const id of ['modeSplit', 'modePar', 'modeVan']) {
+    document.getElementById(id).addEventListener('click', () => {
+      state.viewMode = id === 'modeSplit' ? 'split' : (id === 'modePar' ? 'par' : 'van');
+      ['modeSplit', 'modePar', 'modeVan'].forEach(k => document.getElementById(k).classList.toggle('active', k === id));
+    });
+  }
+  document.querySelectorAll('.camBtn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.camBtn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const m = btn.dataset.cam;
+      if (m === 'iso') { state.yawCam = 0.58; state.pitchCam = 0.24; state.zoom = 1.05; }
+      else if (m === 'side') { state.yawCam = Math.PI * 0.5; state.pitchCam = 0.02; state.zoom = 1.05; }
+      else if (m === 'rear') { state.yawCam = 0.08; state.pitchCam = 0.14; state.zoom = 1.25; }
+      else if (m === 'top') { state.yawCam = Math.PI * 0.5; state.pitchCam = 1.42; state.zoom = 1.0; }
+    });
+  });
+
+  els.canvas3d.addEventListener('mousedown', (e) => { state.dragging = true; state.lastMouseX = e.clientX; state.lastMouseY = e.clientY; });
+  window.addEventListener('mousemove', (e) => {
+    if (!state.dragging) return;
+    state.yawCam += (e.clientX - state.lastMouseX) * 0.009;
+    state.pitchCam = clamp(state.pitchCam + (e.clientY - state.lastMouseY) * 0.009, -1.35, 1.48);
+    state.lastMouseX = e.clientX; state.lastMouseY = e.clientY;
+  });
+  window.addEventListener('mouseup', () => { state.dragging = false; });
+  els.canvas3d.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    state.zoom = clamp(state.zoom * (e.deltaY > 0 ? 0.92 : 1.08), 0.55, 2.4);
+  }, { passive: false });
+
+  // Main render loop
+  let lastTs = performance.now();
+  function frame(ts) {
+    const realDt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    const simDt = realDt * Number(els.speed.value);
+
+    if (state.triggerHeld) {
+      state.fireCooldown -= simDt;
+      if (state.fireCooldown <= 0) {
+        fireShot();
+        state.fireCooldown = 60 / Math.max(30, rig.pr.rpm);
+      }
+    }
+    stepPhysics(simDt);
+
+    // Resize canvas cleanly
+    const box = els.canvas3d.parentElement;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(300, box.clientWidth), h = Math.max(420, box.clientHeight);
+    if (els.canvas3d.width !== Math.round(w * dpr) || els.canvas3d.height !== Math.round(h * dpr)) {
+      els.canvas3d.width = Math.round(w * dpr);
+      els.canvas3d.height = Math.round(h * dpr);
+    }
+    const ctx = els.canvas3d.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    if (state.viewMode === 'split') {
+      const half = w * 0.5;
+      drawGunScene(ctx, { x: 0, y: 0, w: half, h }, true);
+      drawGunScene(ctx, { x: half, y: 0, w: half, h }, false);
+      ctx.strokeStyle = 'rgba(148, 184, 240, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(half, 0); ctx.lineTo(half, h); ctx.stroke();
+    } else if (state.viewMode === 'par') {
+      drawGunScene(ctx, { x: 0, y: 0, w, h }, true);
+    } else {
+      drawGunScene(ctx, { x: 0, y: 0, w, h }, false);
+    }
+
+    drawSprayAndWave();
+
+    // Update live stamina & walk speed bars
+    const pPct = (state.parStam / 80) * 100;
+    const vPct = (state.vanStam / 80) * 100;
+    document.getElementById('txtStamPar').textContent = `${pPct.toFixed(0)}%`;
+    document.getElementById('barStamPar').style.width = `${pPct}%`;
+    document.getElementById('barStamPar').style.background = pPct < 20 ? '#fa614d' : (pPct < 45 ? '#ffc624' : '#3de08a');
+    document.getElementById('txtStamVan').textContent = `${vPct.toFixed(0)}%`;
+    document.getElementById('barStamVan').style.width = `${vPct}%`;
+
+    const curDrag = rig.move === 'fwd' ? clamp((state.thrustN / (90 * 9.81)) * 2.2, 0, 0.55) : 0;
+    const walkPct = (1 - curDrag) * 100;
+    document.getElementById('txtWalkSpd').textContent = rig.move === 'fwd' ? `${walkPct.toFixed(0)}% (-${(curDrag*100).toFixed(0)}% drag)` : '100% (not advancing)';
+    document.getElementById('barWalkSpd').style.width = `${walkPct}%`;
+
+    requestAnimationFrame(frame);
+  }
+
+  loadPreset('m700_tower');
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

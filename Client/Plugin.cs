@@ -20,6 +20,7 @@ public class Plugin : BaseUnityPlugin
     internal static ManualLogSource Log = null!;
     private PhysicsDebugHudBehaviour? _hudBehaviour;
     private ModdingSprayPreviewBehaviour? _sprayPreviewBehaviour;
+    private Weapon3DPhysicsOverlayBehaviour? _xrayBehaviour;
 
     private void Awake()
     {
@@ -49,6 +50,9 @@ public class Plugin : BaseUnityPlugin
         _sprayPreviewBehaviour = gameObject.AddComponent<ModdingSprayPreviewBehaviour>();
         ModdingSprayPreviewOverlay.BindBehaviour(_sprayPreviewBehaviour);
 
+        _xrayBehaviour = gameObject.AddComponent<Weapon3DPhysicsOverlayBehaviour>();
+        Weapon3DPhysicsOverlay.BindBehaviour(_xrayBehaviour);
+
         new PatchManager(this, autoPatch: true).EnablePatches();
     }
 
@@ -69,6 +73,10 @@ public class Plugin : BaseUnityPlugin
         {
             RecoilSettings.ShowDebugHud.Value = !RecoilSettings.ShowDebugHud.Value;
         }
+        if (RecoilSettings.Toggle3DXRayHotkey.Value.IsDown() && Weapon3DPhysicsOverlay.HasActivePreview)
+        {
+            RecoilSettings.Show3DPhysicsXRay.Value = !RecoilSettings.Show3DPhysicsXRay.Value;
+        }
 
         RecoilController.OnUnityUpdate();
     }
@@ -78,6 +86,7 @@ public class Plugin : BaseUnityPlugin
         RecoilController.ResetSession("Plugin unloaded");
         WeaponInspectorUi.Dispose();
         ModdingSprayPreviewOverlay.Dispose();
+        Weapon3DPhysicsOverlay.Dispose();
         PhysicsDebugHud.Dispose();
     }
 

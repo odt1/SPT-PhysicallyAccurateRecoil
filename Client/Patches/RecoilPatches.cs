@@ -294,6 +294,7 @@ internal sealed class GameWorldDisposeResetPatch : ModulePatch
     {
         RecoilController.ResetSession("Raid/Hideout ended");
         ModdingSprayPreviewOverlay.DetachPanel(null);
+        Weapon3DPhysicsOverlay.OnWeaponPreviewHidden(null);
     }
 }
 
@@ -459,5 +460,33 @@ internal sealed class WeaponPreviewPositionPatch : ModulePatch
     private static void Postfix(WeaponPreview __instance, GameObject itemGameObject)
     {
         WeaponInspectorUi.OnWeaponPreviewPositioned(__instance, itemGameObject);
+    }
+}
+
+internal sealed class WeaponPreviewHidePatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(WeaponPreview), nameof(WeaponPreview.Hide));
+    }
+
+    [PatchPostfix]
+    private static void Postfix(WeaponPreview __instance)
+    {
+        Weapon3DPhysicsOverlay.OnWeaponPreviewHidden(__instance);
+    }
+}
+
+internal sealed class CameraImageInitCameraPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(CameraImage), nameof(CameraImage.InitCamera), new[] { typeof(Camera) });
+    }
+
+    [PatchPostfix]
+    private static void Postfix(CameraImage __instance, Camera cam)
+    {
+        Weapon3DPhysicsOverlay.OnCameraImageInit(__instance, cam);
     }
 }
