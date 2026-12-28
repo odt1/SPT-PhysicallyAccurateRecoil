@@ -373,8 +373,10 @@ internal static class PhysicsDebugHud
         SimOutput o = RecoilController.LastOutput;
 
         string flags = string.Empty;
-        bool hasPenalty = op.Moving || op.ArmInjured || op.Stamina < 0.35;
-        if (op.Moving) flags += " | MOVING";
+        bool hasPenalty = op.Moving || op.IsAirborne || op.IsBlindfiring || op.ArmInjured || op.Stamina < 0.35;
+        if (op.IsAirborne) flags += " | AIRBORNE";
+        else if (op.Moving) flags += $" | MOVE {op.MoveSpeedFactor * 100:F0}%";
+        if (op.IsBlindfiring) flags += " | BLINDFIRE";
         if (op.ArmInjured) flags += " | INJURED";
         if (op.Stamina < 0.35) flags += " | LOW STAM";
 
@@ -786,6 +788,7 @@ internal static class PhysicsDebugHud
             || Math.Abs(m.ShoulderDriftScale - d.ShoulderDriftScale) > 1e-3
             || Math.Abs(m.BcgChatterScale - d.BcgChatterScale) > 1e-3
             || Math.Abs(m.InertiaClimbResist - d.InertiaClimbResist) > 1e-3
+            || Math.Abs(m.StandingBalanceScale - d.StandingBalanceScale) > 1e-3
             || Math.Abs(m.StanceBonusScale - d.StanceBonusScale) > 1e-3
             || Math.Abs(m.HipfirePenaltyScale - d.HipfirePenaltyScale) > 1e-3
             || Math.Abs(m.MovementPenaltyScale - d.MovementPenaltyScale) > 1e-3
@@ -840,6 +843,7 @@ internal static class PhysicsDebugHud
         AddIf(Math.Abs(m.BufferTubeScale - d.BufferTubeScale) > 1e-3, $"Buf {m.BufferTubeScale:0.##}x");
         AddIf(Math.Abs(m.HorizontalJitterScale - d.HorizontalJitterScale) > 1e-3, $"Jit {m.HorizontalJitterScale:0.##}x");
         AddIf(Math.Abs(m.ShoulderDriftScale - d.ShoulderDriftScale) > 1e-3, $"Drf {m.ShoulderDriftScale:0.##}x");
+        AddIf(Math.Abs(m.StandingBalanceScale - d.StandingBalanceScale) > 1e-3, $"Bal {m.StandingBalanceScale:0.##}x");
 
         if (string.IsNullOrEmpty(parts))
             parts = "Custom tuning curves";

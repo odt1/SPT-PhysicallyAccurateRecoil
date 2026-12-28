@@ -147,6 +147,36 @@ internal sealed class PwaClearPreviousWeaponPatch : ModulePatch
     }
 }
 
+internal sealed class BreathEffectorOnShotPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(BreathEffector), nameof(BreathEffector.OnShot));
+    }
+
+    [PatchPrefix]
+    private static bool Prefix(BreathEffector __instance)
+    {
+        return !RecoilController.ShouldSuppressVanillaBreathOnShot(__instance);
+    }
+}
+
+internal sealed class FirearmUpdateHipInaccuracyPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(
+            typeof(Player.FirearmController),
+            nameof(Player.FirearmController.UpdateHipInaccuracy));
+    }
+
+    [PatchPostfix]
+    private static void Postfix(Player.FirearmController __instance)
+    {
+        RecoilController.OnAfterUpdateHipInaccuracy(__instance);
+    }
+}
+
 internal sealed class PlayerRotatePatch : ModulePatch
 {
     protected override MethodBase GetTargetMethod()

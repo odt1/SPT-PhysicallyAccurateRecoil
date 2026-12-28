@@ -210,6 +210,9 @@ public sealed class WeaponModInput
     public double HandguardReachM { get; set; } = 0.28;
     public double HandguardWeightKg { get; set; } = 0.0;
     public double HandguardRecoilPct { get; set; } = 0.0;
+    public double FrontAccessoryWeightKg { get; set; } = 0.0;
+    public int FrontAccessoryCount { get; set; } = 0;
+    public double OpticWeightKg { get; set; } = 0.0;
     public bool HasPistolGrip { get; set; } = false;
     public double PistolGripErgonomics { get; set; } = 5.0;
     public double PistolGripRecoilPct { get; set; } = 0.0;
@@ -249,7 +252,19 @@ public sealed class PhysicsOperatorState
 {
     public Stance Stance { get; set; } = Stance.Standing;
     public bool Ads { get; set; } = true;
-    public bool Moving { get; set; } = false;
+
+    // Continuous horizontal movement speed factor (0 = stationary, 1 = full walk/strafe ~3.0 m/s).
+    public double MoveSpeedFactor { get; set; } = 0.0;
+
+    // Compatibility helper: true when MoveSpeedFactor > 0.05; assigning true/false sets 1.0/0.0.
+    public bool Moving
+    {
+        get => MoveSpeedFactor > 0.05;
+        set => MoveSpeedFactor = value ? (MoveSpeedFactor > 0.05 ? MoveSpeedFactor : 1.0) : 0.0;
+    }
+
+    public bool IsAirborne { get; set; } = false;
+    public bool IsBlindfiring { get; set; } = false;
 
     // Default OFF: locks skills to neutral 1.0x trained-operator baseline.
     public bool EnableRecoilControl { get; set; } = false;
@@ -304,6 +319,7 @@ public sealed class AdvancedMultipliers
     public double ShoulderDriftScale { get; set; } = 1.0;
     public double BcgChatterScale { get; set; } = 1.0;
     public double InertiaClimbResist { get; set; } = 1.0;
+    public double StandingBalanceScale { get; set; } = 1.0;
     public double StanceBonusScale { get; set; } = 1.0;
     public double HipfirePenaltyScale { get; set; } = 1.0;
     public double MovementPenaltyScale { get; set; } = 1.0;
@@ -364,6 +380,9 @@ public readonly struct WeaponPhysicsSnapshot
     public readonly double GripRollStabilityMult;
     public readonly double BcgChatterMult;
     public readonly double ButtpadDampingBonus;
+    public readonly double StandingCantileverNm;
+    public readonly double StandingOverload;
+    public readonly double RailClutterLoad;
     public readonly double ErgoFactor;
     public readonly double CheekShockFactor;
     public readonly double BlastConcussion;
@@ -428,7 +447,10 @@ public readonly struct WeaponPhysicsSnapshot
         BufferTubeTier activeBufferTubeTier = BufferTubeTier.None,
         bool hasButtpad = false,
         double bcgChatterMult = 1.0,
-        ForegripPoseMetrics activeForegripPose = default)
+        ForegripPoseMetrics activeForegripPose = default,
+        double standingCantileverNm = 0.0,
+        double standingOverload = 0.0,
+        double railClutterLoad = 0.0)
     {
         WeaponMassKg = weaponMassKg;
         PitchInertia = pitchInertia;
@@ -461,6 +483,9 @@ public readonly struct WeaponPhysicsSnapshot
         GripRollStabilityMult = gripRollStabilityMult;
         BcgChatterMult = bcgChatterMult;
         ButtpadDampingBonus = buttpadDampingBonus;
+        StandingCantileverNm = standingCantileverNm;
+        StandingOverload = standingOverload;
+        RailClutterLoad = railClutterLoad;
         ErgoFactor = ergoFactor;
         CheekShockFactor = cheekShockFactor;
         BlastConcussion = blastConcussion;

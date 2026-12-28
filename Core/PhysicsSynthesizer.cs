@@ -37,6 +37,7 @@ public static class PhysicsSynthesizer
         double bufTubeScale = strictSandboxParity ? 0.0 : SafeMath.FiniteClamp(mult.BufferTubeScale, 0.0, 2.5, 1.0);
         double gasScale = strictSandboxParity ? 1.0 : SafeMath.FiniteClamp(mult.PropellantGasScale, 0.5, 1.5, 1.0);
         double bcgChatterScale = strictSandboxParity ? 1.0 : SafeMath.FiniteClamp(mult.BcgChatterScale, 0.0, 2.5, 1.0);
+        double balanceScale = strictSandboxParity ? 0.0 : SafeMath.FiniteClamp(mult.StandingBalanceScale, 0.0, 2.0, 1.0);
         double wcInfluence = SafeMath.FiniteClamp(mult.WeaponCustomizerInfluence, 0.0, 1.5, 1.0);
         double parity = strictSandboxParity
             ? 0.0
@@ -76,6 +77,15 @@ public static class PhysicsSynthesizer
         double handguardWt = (!strictSandboxParity && !unstockedPistol)
             ? SafeMath.FiniteClamp(mods.HandguardWeightKg, 0.0, 3.0, 0.0)
             : 0.0;
+        double frontAccWt = (!strictSandboxParity && !unstockedPistol)
+            ? SafeMath.FiniteClamp(mods.FrontAccessoryWeightKg, 0.0, 4.0, 0.0)
+            : 0.0;
+        int frontAccCount = (!strictSandboxParity && !unstockedPistol)
+            ? Math.Max(0, mods.FrontAccessoryCount)
+            : 0;
+        double opticWt = (!strictSandboxParity && !unstockedPistol)
+            ? SafeMath.FiniteClamp(mods.OpticWeightKg, 0.0, 3.5, 0.0)
+            : 0.0;
         double ammoMassKg = SafeMath.FiniteClamp(mods.AmmoMassKg, 0.0, 5.0, 0.0);
 
         double coreMassKg;
@@ -84,17 +94,29 @@ public static class PhysicsSynthesizer
         {
             weaponMassKg = SafeMath.Clamp(mods.TotalWeaponWeightKg, 0.45, 30.0);
             double nonCore = effBarrelWt + muzzleWt + stockWt + ammoMassKg;
-            // Place handguard mass at its true forward moment arm (clamped so receiver core never drops below 0.25 kg)
-            double availForHg = Math.Max(0.0, weaponMassKg - nonCore - 0.25);
-            handguardWt = Math.Min(handguardWt, availForHg);
-            coreMassKg = Math.Max(0.25, weaponMassKg - nonCore - handguardWt);
+            // Distribute handguard, front rail accessories, and optics at their true physical moment arms
+            // while conserving exact TotalWeaponWeightKg and keeping receiver core >= 0.25 kg.
+            double avail = Math.Max(0.0, weaponMassKg - nonCore - 0.25);
+            handguardWt = Math.Min(handguardWt, avail);
+            avail = Math.Max(0.0, avail - handguardWt);
+            frontAccWt = Math.Min(frontAccWt, avail);
+            avail = Math.Max(0.0, avail - frontAccWt);
+            opticWt = Math.Min(opticWt, avail);
+            coreMassKg = Math.Max(0.25, weaponMassKg - nonCore - handguardWt - frontAccWt - opticWt);
         }
         else
         {
             coreMassKg = Math.Max(0.30, SafeMath.FiniteClamp(mods.ChassisMassKg, 0.30, 20.0, 1.50));
-            if (handguardWt > 0.0)
-                coreMassKg = Math.Max(0.25, coreMassKg - Math.Min(handguardWt, Math.Max(0.0, coreMassKg - 0.25)));
-            weaponMassKg = Math.Max(0.45, coreMassKg + handguardWt + effBarrelWt + muzzleWt + stockWt + ammoMassKg);
+            double removable = Math.Max(0.0, coreMassKg - 0.25);
+            double takeHg = Math.Min(handguardWt, removable);
+            coreMassKg -= takeHg;
+            removable = Math.Max(0.0, coreMassKg - 0.25);
+            double takeAcc = Math.Min(frontAccWt, removable);
+            coreMassKg -= takeAcc;
+            removable = Math.Max(0.0, coreMassKg - 0.25);
+            double takeOpt = Math.Min(opticWt, removable);
+            coreMassKg -= takeOpt;
+            weaponMassKg = Math.Max(0.45, coreMassKg + handguardWt + frontAccWt + opticWt + effBarrelWt + muzzleWt + stockWt + ammoMassKg);
         }
 
         // 2. Unified Muzzle Velocity
@@ -158,6 +180,9 @@ public static class PhysicsSynthesizer
         double iPitch;
         double iYaw;
         double iRoll;
+        double standingCantileverNm = 0.0;
+        double standingOverload = 0.0;
+        double railClutterLoad = 0.0;
         if (unstockedPistol)
         {
             double rCore = 0.07;
@@ -180,19 +205,59 @@ public static class PhysicsSynthesizer
             double rStock = Math.Max(0.03, (hasStock ? 0.10 : 0.04) + pivotShift * 0.35);
             double rCore = Math.Max(0.08, (bullpupRig ? 0.245 : (hasStock ? 0.30 : 0.15)) + pivotShift);
             double coreDistTerm = bullpupRig ? 0.032 : 0.014;
+            double rOptic = Math.Max(0.09, rCore + 0.02);
             double rMag = Math.Max(0.08, (bullpupRig ? 0.17 : (hasStock ? 0.34 : 0.16)) + pivotShift);
             double maxPhysReachPre = Math.Max(0.24, Math.Min(0.52, muzzleDistM - 0.05));
             double hgReachEst = SafeMath.FiniteClamp(mods.HandguardReachM, 0.14, maxPhysReachPre, 0.28);
             double rHandguard = Math.Max(0.14, (bullpupRig ? (0.28 + 0.45 * hgReachEst) : (hasStock ? (0.35 + 0.55 * hgReachEst) : (0.16 + 0.50 * hgReachEst))) + pivotShift);
+            double rFrontAcc = SafeMath.Clamp(rHandguard + 0.10, rCore + 0.14, muzzleDistM);
             double rBarrel = Math.Max(0.12, (bullpupRig ? (0.28 + barrelLenM * 0.48) : (hasStock ? (0.36 + barrelLenM * 0.5) : (0.18 + barrelLenM * 0.5))) + pivotShift);
             iPitch = stockWt * (rStock * rStock + 0.005)
                    + coreMassKg * (rCore * rCore + coreDistTerm)
+                   + opticWt * (rOptic * rOptic + 0.005)
                    + handguardWt * (rHandguard * rHandguard + 0.008)
+                   + frontAccWt * (rFrontAcc * rFrontAcc + 0.004)
                    + ammoMassKg * (rMag * rMag)
                    + effBarrelWt * (rBarrel * rBarrel + (barrelLenM * barrelLenM) / 12.0)
                    + muzzleWt * (muzzleDistM * muzzleDistM);
             iYaw = iPitch * 1.08;
-            iRoll = Math.Max(0.006, weaponMassKg * 0.0038);
+            iRoll = Math.Max(0.006, weaponMassKg * 0.0038 + opticWt * 0.008 + frontAccWt * 0.006);
+
+            // Real-world gravitational shoulder-cantilever torque (N*m) + off-axis rail clutter load.
+            // Every gram still obeys Newton in M and I_p, while standing offhand support-arm isometric torque
+            // budget saturates on nose-heavy / >6 kg guns (e.g. 12 kg PKM offhand) and bulky multi-light rails.
+            // Posture-gated in RecoilSimulator: full when Standing, halved Crouched, ZERO when Prone/Mounted/Bipod!
+            if (balanceScale > 1e-4)
+            {
+                standingCantileverNm = 9.81 * (
+                    stockWt * rStock
+                    + coreMassKg * rCore
+                    + opticWt * rOptic
+                    + ammoMassKg * rMag
+                    + handguardWt * rHandguard
+                    + frontAccWt * rFrontAcc
+                    + effBarrelWt * rBarrel
+                    + muzzleWt * muzzleDistM);
+
+                // Standard carbines, battle rifles, and heavy-barrel DMRs up to ~6.5 kg (~12-26 N*m) sit inside
+                // a trained operator's comfortable standing isometric torque budget (0% heavy-MG overload).
+                // Above ~27 N*m / 6.8 kg (RPD ~39 N*m, M249 ~54 N*m, PKM ~56 N*m), standing offhand support-arm
+                // fatigue/instability ramps smoothly - halved when crouched and zero when prone/mounted/bipod!
+                double excessTorqueNm = Math.Max(0.0, standingCantileverNm - 27.0);
+                double torqueOverload = excessTorqueNm / 110.0;
+                double massOverload = Math.Max(0.0, weaponMassKg - 6.8) / 28.0;
+                standingOverload = SafeMath.Clamp((torqueOverload + massOverload) * balanceScale, 0.0, 0.55);
+
+                // Off-axis front-rail clutter (tacticals/flashlights/folded bipods past 1 standard LAM ~0.30 kg)
+                // and very heavy top-mounted optics (>0.65 kg, e.g. 1.9 kg night scopes) crowd handguard wrap
+                // and introduce off-bore roll/yaw wobble without extending support-hand leverage.
+                double excessFrontKg = Math.Max(0.0, frontAccWt - 0.30);
+                int excessFrontCnt = Math.Max(0, frontAccCount - 1);
+                double excessOpticKg = Math.Max(0.0, opticWt - 0.65);
+                railClutterLoad = SafeMath.Clamp(
+                    (excessFrontKg * 0.38 + excessFrontCnt * 0.034 + excessOpticKg * 0.14) * balanceScale,
+                    0.0, 0.42);
+            }
         }
         iPitch = SafeMath.Clamp(iPitch, 0.004, 15.0);
         iYaw = SafeMath.Clamp(iYaw, 0.004, 15.0);
@@ -745,7 +810,10 @@ public static class PhysicsSynthesizer
             activeBufferTubeTier: activeBufferTier,
             hasButtpad: activeButtpad,
             bcgChatterMult: bcgChatterMult,
-            activeForegripPose: unstockedPistol ? ForegripPoseMetrics.None : activePose
+            activeForegripPose: unstockedPistol ? ForegripPoseMetrics.None : activePose,
+            standingCantileverNm: standingCantileverNm,
+            standingOverload: standingOverload,
+            railClutterLoad: railClutterLoad
         );
     }
 }

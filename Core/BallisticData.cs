@@ -173,7 +173,7 @@ public static class BallisticCatalog
             isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 3900.0, maxPowderMassG: 3.10),
         new("Caliber68x51", "6.8x51", new[] { "68x51" },
             defaultBulletMassG: 8.7, defaultVelocityMps: 914.0, defaultCartridgeWeightKg: 0.022, defaultDiameterMm: 6.80,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4100.0, maxPowderMassG: 3.30),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4100.0, maxPowderMassG: 2.95),
         new("Caliber127x55", "12.7x55mm", new[] { "127x55" },
             defaultBulletMassG: 33.0, defaultVelocityMps: 300.0, defaultCartridgeWeightKg: 0.056, defaultDiameterMm: 12.70,
             isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 2.30),

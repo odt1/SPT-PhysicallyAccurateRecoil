@@ -108,4 +108,96 @@ internal static class GripPoseAnalyzer
             return false;
         }
     }
+
+    /// <summary>
+    /// Finds the deepest active <see cref="GripPose"/> for <paramref name="hand"/> under <paramref name="weaponTf"/>,
+    /// mirroring EFT's <c>Player.UpdateFirstPersonGrip</c> selection (prefers <see cref="GripPose.EGripType.Common"/>
+    /// over <see cref="GripPose.EGripType.Alternative"/>, ignores <see cref="GripPose.EGripType.UnderbarrelWeapon"/>,
+    /// and optionally excludes a subtree such as a currently-mounted foregrip during hover-removal preview).
+    /// </summary>
+    public static bool TryFindDeepestHandPose(
+        Transform weaponTf,
+        GripPose.EHand hand,
+        Transform? excludeSubtree,
+        out Transform? poseTransform)
+    {
+        poseTransform = null;
+        if (weaponTf == null)
+            return false;
+
+        try
+        {
+            GripPose[] poses = weaponTf.GetComponentsInChildren<GripPose>(includeInactive: true);
+            if (poses == null || poses.Length == 0)
+                return false;
+
+            Transform? bestCommon = null;
+            int bestCommonDepth = -1;
+            Transform? bestFallback = null;
+            int bestFallbackDepth = -1;
+
+            for (int i = 0; i < poses.Length; i++)
+            {
+                GripPose p = poses[i];
+                if (p == null || p.Hand != hand || p.transform == null)
+                    continue;
+                if (p.GripType == GripPose.EGripType.UnderbarrelWeapon)
+                    continue;
+                if (excludeSubtree != null && IsSameOrDescendant(p.transform, excludeSubtree))
+                    continue;
+
+                int depth = ComputeDepthRelativeTo(p.transform, weaponTf);
+                if (depth < 0)
+                    continue;
+
+                if (p.GripType == GripPose.EGripType.Common)
+                {
+                    if (depth > bestCommonDepth)
+                    {
+                        bestCommonDepth = depth;
+                        bestCommon = p.transform;
+                    }
+                }
+                else if (depth > bestFallbackDepth)
+                {
+                    bestFallbackDepth = depth;
+                    bestFallback = p.transform;
+                }
+            }
+
+            poseTransform = bestCommon ?? bestFallback;
+            return poseTransform != null;
+        }
+        catch
+        {
+            poseTransform = null;
+            return false;
+        }
+    }
+
+    private static bool IsSameOrDescendant(Transform candidate, Transform ancestor)
+    {
+        Transform? cur = candidate;
+        int guard = 0;
+        while (cur != null && guard < 32)
+        {
+            if (cur == ancestor)
+                return true;
+            cur = cur.parent;
+            guard++;
+        }
+        return false;
+    }
+
+    private static int ComputeDepthRelativeTo(Transform child, Transform ancestor)
+    {
+        Transform? cur = child;
+        int depth = 0;
+        while (cur != null && cur != ancestor && depth < 32)
+        {
+            cur = cur.parent;
+            depth++;
+        }
+        return cur == ancestor ? depth : -1;
+    }
 }

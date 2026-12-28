@@ -277,6 +277,10 @@ internal static class RecoilController
     private static double _burstTotalCamY;
     private static Stance _burstStance;
     private static bool _burstAds;
+    private static double _burstMinStam = 1.0;
+    private static double _burstPeakMove;
+    private static bool _burstAnyAirborne;
+    private static bool _burstAnyBlindfire;
     private static BurstSummary _lastSettledBurst;
     private static BurstSummary _prevSettledBurst;
     private static float _lastRibcageScale = 1.0f;
@@ -428,7 +432,18 @@ internal static class RecoilController
             Simulator.ClearTransientState();
         }
 
+        RefreshLocalHipInaccuracy();
         SnapshotVersion++;
+    }
+
+    private static void RefreshLocalHipInaccuracy()
+    {
+        try
+        {
+            if (_localFirearmController != null)
+                _localFirearmController.UpdateHipInaccuracy();
+        }
+        catch { /* never throw from live F12 toggle */ }
     }
 
     public static void ResetSession(string reason)
@@ -502,6 +517,10 @@ internal static class RecoilController
         _burstPeakShockDeg = 0.0;
         _burstTotalCamP = 0.0;
         _burstTotalCamY = 0.0;
+        _burstMinStam = 1.0;
+        _burstPeakMove = 0.0;
+        _burstAnyAirborne = false;
+        _burstAnyBlindfire = false;
     }
 
     private static void ClearVisualizerTrace(bool clearMouseRates)
@@ -589,8 +608,12 @@ internal static class RecoilController
 
         if (emitLog && RecoilSettings.VerboseLogging.Value)
         {
+            string opFlags = $"Stam={_burstMinStam * 100:F0}%";
+            if (_burstPeakMove > 0.05) opFlags += $", Move={_burstPeakMove:F2}";
+            if (_burstAnyAirborne) opFlags += ", Air";
+            if (_burstAnyBlindfire) opFlags += ", Blind";
             Plugin.Log.LogInfo(
-                $"[Burst] {Simulator.Archetype.Name} | {_burstShots} rd ({_burstStance}, {(_burstAds ? "ADS" : "Hip")}) | " +
+                $"[Burst] {Simulator.Archetype.Name} | {_burstShots} rd ({_burstStance}, {(_burstAds ? "ADS" : "Hip")}, {opFlags}) | " +
                 $"Peak HandP={_burstPeakHandP:+0.00;-0.00}deg HandY=+-{_burstPeakHandYAbs:0.00}deg HandZ={_burstPeakZmm:F1}mm Shock={_burstPeakShockDeg:+0.00;-0.00}deg | " +
                 $"Net CamClimb={_burstTotalCamP:+0.00;-0.00}deg CamYaw={_burstTotalCamY:+0.00;-0.00}deg | EndSplit={_lastOutput.HandPitchDeg:+0.00;-0.00}deg");
         }
@@ -717,6 +740,7 @@ internal static class RecoilController
             _consecutiveErrors = 0;
 
             ResynthesizeActiveWeapon(resetSimState: true);
+            RefreshLocalHipInaccuracy();
             // Retry up to 15 frames until Fireport is parented under the new Weapon prefab
             _rigidReadyAttempts = 0;
             _deferredResynthRetries = 15;
@@ -790,6 +814,7 @@ internal static class RecoilController
                 $"  [Rig ] Stock: {diag.StockDetail} [coup={s.StockCoupling * 100:F0}%, h={s.BoreOffsetM * 1000:F1}mm] | {diag.ForegripHandguardGasDetail}");
             Plugin.Log.LogInfo(
                 $"  [Geo ] {diag.GeometrySource}: {diag.RigidGeoDetail} | bbl={mods.BarrelLengthIn:F1}\" L_muz={s.MuzzleDistM * 100:F1}cm reach={s.EffectiveHandguardReachM * 100:F1}cm ({s.HandLeverage:F2}x) | " +
+                $"Bal={s.StandingCantileverNm:F1}Nm (ov={s.StandingOverload * 100:F0}% clt={s.RailClutterLoad * 100:F0}%) | " +
                 $"BCG S2={s.BcgImpulseNs:F2}N*s@{s.BcgBottomTimeS * 1000:F0}ms (lev={s.BcgPitchLeverM * 1000:F1}mm) | " +
                 $"Mults: Glob={Simulator.Multipliers.GlobalRecoilScale:F2} V={Simulator.Multipliers.VerticalClimbScale:F2} H={Simulator.Multipliers.HorizontalYawScale:F2} Z={Simulator.Multipliers.KickBackZScale:F2}x{Simulator.Multipliers.VisualKickBackGain:F1} Punch={Simulator.Multipliers.CheekShockScale:F2} | " +
                 $"Axes: pos=({_axes.PosKickAxis},{_axes.PosKickSign:+0;-0}) pitch=({_axes.RotPitchAxis},{_axes.RotPitchSign:+0;-0}) yaw=({_axes.RotYawAxis},{_axes.RotYawSign:+0;-0}) cam=({_axes.CamShockAxis},{_axes.CamShockSign:+0;-0})");
@@ -892,6 +917,10 @@ internal static class RecoilController
             {
                 _burstStance = Simulator.Operator.Stance;
                 _burstAds = Simulator.Operator.Ads;
+                _burstMinStam = Simulator.Operator.Stamina;
+                _burstPeakMove = Simulator.Operator.MoveSpeedFactor;
+                _burstAnyAirborne = Simulator.Operator.IsAirborne;
+                _burstAnyBlindfire = Simulator.Operator.IsBlindfiring;
                 StartVisualizerBurst();
                 PushVisualizerShot(0f, 0f, 0f, 0f);
             }
@@ -1012,6 +1041,10 @@ internal static class RecoilController
                 if (output.CheekShockDeg > _burstPeakShockDeg) _burstPeakShockDeg = output.CheekShockDeg;
                 _burstTotalCamP += appliedCamP;
                 _burstTotalCamY += appliedCamY;
+                if (Simulator.Operator.Stamina < _burstMinStam) _burstMinStam = Simulator.Operator.Stamina;
+                if (Simulator.Operator.MoveSpeedFactor > _burstPeakMove) _burstPeakMove = Simulator.Operator.MoveSpeedFactor;
+                if (Simulator.Operator.IsAirborne) _burstAnyAirborne = true;
+                if (Simulator.Operator.IsBlindfiring) _burstAnyBlindfire = true;
 
                 // Accumulate pure physics raw climb vs assist pull-back + live burst-relative aim path
                 _visRawTorsoP += (float)(Simulator.LastStepPhysYieldPitchDeg - clippedP);
@@ -1072,6 +1105,40 @@ internal static class RecoilController
     public static bool ShouldSuppressVanillaCameraFollow(ProceduralWeaponAnimation pwa)
     {
         return ReferenceEquals(pwa, _localPwa) && IsActive;
+    }
+
+    /// <summary>
+    /// Suppress BSG's hidden per-shot hipfire bloom inside BreathEffector.OnShot() for the local player
+    /// so hipfire never double-dips PAR's physics with BSG's random circle-bloom (and toggling a laser
+    /// stops magically slashing hipfire recoil by 6x). Breathing sway, fractures, and concussion stay untouched.
+    /// </summary>
+    public static bool ShouldSuppressVanillaBreathOnShot(BreathEffector breath)
+    {
+        if (!IsActive || _localPwa == null || !ReferenceEquals(breath, _localPwa.Breath))
+            return false;
+        return RecoilSettings.DisableVanillaLaserHipfireMagic.Value;
+    }
+
+    /// <summary>
+    /// Postfix of Player.FirearmController.UpdateHipInaccuracy: removes BSG's Light.IsActive magic
+    /// 6x reduction on Breath.HipPenalty, leaving a clean, laser-independent ergonomic point-fire sway baseline.
+    /// </summary>
+    public static void OnAfterUpdateHipInaccuracy(Player.FirearmController controller)
+    {
+        if (!ReferenceEquals(controller, _localFirearmController) || !IsActive)
+            return;
+        if (!RecoilSettings.DisableVanillaLaserHipfireMagic.Value)
+            return;
+
+        try
+        {
+            float ergo = (float)SafeMath.FiniteClamp(Simulator.Mods.TotalErgonomics, 0.0, 100.0, 50.0);
+            float cleanHip = Mathf.Clamp(0.35f - ergo / 500f, 0.14f, 0.40f);
+            controller.HipInaccuracy = cleanHip;
+            if (_localPwa != null && _localPwa.Breath != null)
+                _localPwa.Breath.HipPenalty = cleanHip;
+        }
+        catch { /* non-fatal */ }
     }
 
     /// <summary>
@@ -1186,7 +1253,15 @@ internal static class RecoilController
 
         op.Ads = pwa.IsAiming;
         op.LeftStance = pwa.LeftStance;
-        op.Moving = mc != null && mc.CharacterMovementSpeed > 0.15f && mc.Velocity.sqrMagnitude > 0.04f;
+        double horizSpeed = 0.0;
+        if (mc != null)
+        {
+            Vector3 v = mc.Velocity;
+            horizSpeed = Math.Sqrt((double)v.x * v.x + (double)v.z * v.z);
+        }
+        op.MoveSpeedFactor = SafeMath.Clamp((horizSpeed - 0.15) / 2.65, 0.0, 1.0);
+        op.IsAirborne = mc != null && !mc.IsGrounded;
+        op.IsBlindfiring = Math.Abs(pwa.BlindfireBlender.Value) > 0.25f;
 
         // 2. Arm stamina (0..1)
         if (player.Physical?.HandsStamina != null)

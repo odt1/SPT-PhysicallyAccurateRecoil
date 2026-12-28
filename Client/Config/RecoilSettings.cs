@@ -28,6 +28,7 @@ internal static class RecoilSettings
     public static ConfigEntry<bool> EnableRecoilControlSkill = null!;
     public static ConfigEntry<bool> EnableWeaponSkill = null!;
     public static ConfigEntry<float> TorsoCompliance = null!;
+    public static ConfigEntry<bool> DisableVanillaLaserHipfireMagic = null!;
 
     // 04. Advanced Multipliers (IsAdvanced = true)
     public static ConfigEntry<float> GlobalRecoilScale = null!;
@@ -56,6 +57,7 @@ internal static class RecoilSettings
     public static ConfigEntry<float> ShoulderDriftScale = null!;
     public static ConfigEntry<float> BcgChatterScale = null!;
     public static ConfigEntry<float> InertiaClimbResist = null!;
+    public static ConfigEntry<float> StandingBalanceScale = null!;
     public static ConfigEntry<float> StanceBonusScale = null!;
     public static ConfigEntry<float> HipfirePenaltyScale = null!;
     public static ConfigEntry<float> MovementPenaltyScale = null!;
@@ -156,6 +158,10 @@ internal static class RecoilSettings
             "[Approximation] How much your upper body gives backward under recoil. 0.5x = aggressive stiff lean-in (less climb), 1.0x = realistic trained shooter, 1.5x = relaxed upright stance (more climb).",
             new AcceptableValueRange<float>(0.5f, 1.5f), new ConfigurationManagerAttributes { Order = 80 }));
 
+        DisableVanillaLaserHipfireMagic = config.Bind(secOp, "Disable Vanilla Laser Hipfire Magic", true, new ConfigDescription(
+            "[Realism] ON (default) removes BSG's hidden 6x hipfire recoil/sway reduction from toggling on a laser or flashlight (and suppresses BSG's double-dipped BreathEffector hipfire bloom so lasers give you a real aiming dot without magical stability buffs). Turn OFF to restore BSG's laser hipfire bonus.",
+            null, new ConfigurationManagerAttributes { Order = 75 }));
+
         // 04. Advanced Multipliers
         GlobalRecoilScale = config.Bind(secAdv, "Global Recoil Multiplier", 1.0f, new ConfigDescription(
             "[Magic Number] Master dial scaling all physical recoil impulse up or down proportionally. Tweak this first if the whole mod feels too strong or too mild for your taste.",
@@ -253,6 +259,10 @@ internal static class RecoilSettings
         InertiaClimbResist = config.Bind(secTune, "Heavy-Gun Inertia Climb Resistance", 1.0f, new ConfigDescription(
             "[Physics Scale] Scales how strongly adding weapon mass and barrel/rail rotational inertia resists permanent upward torso climb. Raise if you want heavy builds to feel even steadier vs lightweight carbines.",
             new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 200, IsAdvanced = true }));
+
+        StandingBalanceScale = config.Bind(secTune, "Standing Balance & Rail Clutter Load", 1.0f, new ConfigDescription(
+            "[Physics Scale] Models real-world standing support-arm cantilever gravity torque (nose-heavy 9-12 kg machine guns standing offhand) and off-axis front-rail clutter (stacking multiple flashlights/lasers or huge optics). Halved when Crouched, and ZERO when Prone / Mounted / Bipod. Set to 0 for pure bench-rest Newtonian mass.",
+            new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 195, IsAdvanced = true }));
 
         StanceBonusScale = config.Bind(secTune, "Stance Bonus Scale (Crouch / Prone / Mount)", 1.0f, new ConfigDescription(
             "[Approximation] Scales the recoil stability bonus gained from Crouching, Prone, Mounting, and Bipods (relative to Standing). 0 = identical recoil in every stance; 1.0 = realistic default; 1.5+ = stronger tactical stance reward.",
@@ -483,6 +493,7 @@ internal static class RecoilSettings
         Watch(EnableRecoilControlSkill);
         Watch(EnableWeaponSkill);
         Watch(TorsoCompliance);
+        Watch(DisableVanillaLaserHipfireMagic);
         Watch(GlobalRecoilScale);
         Watch(VerticalClimbScale);
         Watch(HorizontalYawScale);
@@ -507,6 +518,7 @@ internal static class RecoilSettings
         Watch(ShoulderDriftScale);
         Watch(BcgChatterScale);
         Watch(InertiaClimbResist);
+        Watch(StandingBalanceScale);
         Watch(StanceBonusScale);
         Watch(HipfirePenaltyScale);
         Watch(MovementPenaltyScale);
@@ -576,6 +588,7 @@ internal static class RecoilSettings
         sim.Multipliers.ShoulderDriftScale = ShoulderDriftScale.Value;
         sim.Multipliers.BcgChatterScale = BcgChatterScale.Value;
         sim.Multipliers.InertiaClimbResist = InertiaClimbResist.Value;
+        sim.Multipliers.StandingBalanceScale = StandingBalanceScale.Value;
         sim.Multipliers.StanceBonusScale = StanceBonusScale.Value;
         sim.Multipliers.HipfirePenaltyScale = HipfirePenaltyScale.Value;
         sim.Multipliers.MovementPenaltyScale = MovementPenaltyScale.Value;
@@ -631,6 +644,7 @@ internal static class RecoilSettings
             ShoulderDriftScale = ShoulderDriftScale.Value,
             BcgChatterScale = BcgChatterScale.Value,
             InertiaClimbResist = InertiaClimbResist.Value,
+            StandingBalanceScale = StandingBalanceScale.Value,
             StanceBonusScale = StanceBonusScale.Value,
             HipfirePenaltyScale = HipfirePenaltyScale.Value,
             MovementPenaltyScale = MovementPenaltyScale.Value,

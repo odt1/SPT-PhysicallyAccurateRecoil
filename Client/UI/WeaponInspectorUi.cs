@@ -1543,6 +1543,36 @@ internal static class WeaponInspectorUi
             return true;
         }
 
+        // 9. Frame-mounted pistol compensators (USP Match/Elite, HK UCP), Bipods, & Front-Rail Tacticals
+        if (mod is Mount && vanillaRec <= -5.0 && (search.Contains("compensator") || search.Contains("brake") || search.Contains("компенсатор")))
+        {
+            chipValue = "Frame Comp";
+            tooltip = BuildModTooltip(itemName, "Frame-Mounted Compensator (Upward Gas Ports)",
+                $"Vents barrel gas upward and forward ({weightGrams} g) to drive the muzzle downward and reduce pistol flip.",
+                vanillaRec, usedAsTier: true);
+            return true;
+        }
+
+        if (mod is Bipod)
+        {
+            chipValue = "Bipod";
+            tooltip = BuildModTooltip(itemName, "Foldable Bipod (Front Mass vs Supported Brace)",
+                $"Adds {weightGrams} g of forward cantilever weight when standing offhand, but delivers maximum braced stability when deployed prone or mounted on cover (zero gravity penalty when supported).",
+                vanillaRec, usedAsTier: false);
+            return true;
+        }
+
+        if (mod is TacticalCombo || mod is Flashlight)
+        {
+            chipValue = mod is Flashlight ? "Flashlight" : "Tactical / Laser";
+            tooltip = BuildModTooltip(itemName, mod is Flashlight ? "Weapon Light (Front Rail Mass)" : "Aiming Laser / Tactical Device",
+                RecoilSettings.DisableVanillaLaserHipfireMagic.Value
+                    ? $"Provides a visible/IR point-of-aim dot or illumination without BSG's magical laser hipfire recoil buff ({weightGrams} g). One unit balances normally; stacking extra bulky lights/lasers adds nose-heavy cantilever load and off-axis clutter while standing."
+                    : $"Provides illumination/laser dot ({weightGrams} g). Stacking bulky front-rail devices adds standing cantilever weight and off-axis wobble (vanilla laser hipfire bonus is currently enabled in F12).",
+                vanillaRec, usedAsTier: false);
+            return true;
+        }
+
         return false;
     }
 

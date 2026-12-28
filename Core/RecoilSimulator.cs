@@ -382,12 +382,30 @@ public sealed class RecoilSimulator
             cM *= SafeMath.Clamp(1.0 - 0.10 * hipScale, 0.70, 1.0);
             yM *= SafeMath.Clamp(1.0 + 0.22 * hipScale, 1.0, 1.65);
         }
-        if (Operator.Moving)
+        double moveFactor = SafeMath.FiniteClamp(Operator.MoveSpeedFactor, 0.0, 1.0, 0.0);
+        if (moveFactor > 0.01)
         {
-            mM *= SafeMath.Clamp(1.0 - 0.16 * moveScale, 0.60, 1.0);
-            kM *= SafeMath.Clamp(1.0 - 0.22 * moveScale, 0.50, 1.0);
-            cM *= SafeMath.Clamp(1.0 - 0.08 * moveScale, 0.75, 1.0);
-            yM *= SafeMath.Clamp(1.0 + 0.25 * moveScale, 1.0, 1.75);
+            double mv = moveFactor * moveScale;
+            mM *= SafeMath.Clamp(1.0 - 0.18 * mv, 0.55, 1.0);
+            kM *= SafeMath.Clamp(1.0 - 0.24 * mv, 0.45, 1.0);
+            cM *= SafeMath.Clamp(1.0 - 0.10 * mv, 0.72, 1.0);
+            yM *= SafeMath.Clamp(1.0 + 0.28 * mv, 1.0, 1.80);
+        }
+        if (Operator.IsAirborne)
+        {
+            // No ground reaction force while jumping/falling: shoulder & legs cannot brace recoil.
+            mM *= SafeMath.Clamp(1.0 - 0.36 * Math.Max(0.5, moveScale), 0.40, 1.0);
+            kM *= SafeMath.Clamp(1.0 - 0.40 * Math.Max(0.5, moveScale), 0.38, 1.0);
+            cM *= SafeMath.Clamp(1.0 - 0.18 * Math.Max(0.5, moveScale), 0.65, 1.0);
+            yM *= SafeMath.Clamp(1.0 + 0.45 * Math.Max(0.5, moveScale), 1.0, 2.00);
+        }
+        if (Operator.IsBlindfiring)
+        {
+            // One-handed / extended overhead or around-corner blindfire breaks shoulder anchor completely.
+            mM *= 0.58;
+            kM *= 0.52;
+            cM *= 0.78;
+            yM *= 1.42;
         }
         if (Operator.ArmInjured)
         {
@@ -397,6 +415,34 @@ public sealed class RecoilSimulator
         kM *= 0.60 + 0.40 * st;
         cM *= 0.84 + 0.16 * st;
         yM *= 1.30 - 0.30 * st;
+
+        // Posture-gated standing balance, gravitational cantilever load, and off-axis rail clutter:
+        //   Standing = 1.0 (full gravity load on support arm)
+        //   Crouched = 0.45 (elbow braced against knee/torso)
+        //   Prone / Mounted / Bipod = 0.0 (ground/barricade carries gravity -> full Newtonian M & I_p win!)
+        double gravSupport = Operator.Stance switch
+        {
+            Stance.Standing => 1.0,
+            Stance.Crouched => 0.45,
+            _ => 0.0,
+        };
+        if (gravSupport > 0.0)
+        {
+            double ov = Snapshot.StandingOverload * gravSupport;
+            double clutter = Snapshot.RailClutterLoad * (0.25 + 0.75 * gravSupport);
+            if (ov > 1e-4 || clutter > 1e-4)
+            {
+                kM *= SafeMath.Clamp(1.0 - ov * 0.26 - clutter * 0.44, 0.58, 1.0);
+                cM *= SafeMath.Clamp(1.0 - ov * 0.10 - clutter * 0.14, 0.78, 1.0);
+                yM *= SafeMath.Clamp(1.0 + ov * 0.28 + clutter * 0.40, 1.0, 1.50);
+            }
+        }
+        else if (Snapshot.RailClutterLoad > 1e-4)
+        {
+            // Even when braced prone/mounted, severe rail crowding still slightly hinders handguard grip wrap.
+            double cSupported = Snapshot.RailClutterLoad * 0.20;
+            kM *= SafeMath.Clamp(1.0 - cSupported * 0.40, 0.85, 1.0);
+        }
     }
 
     public void GetSkillFactors(
@@ -679,7 +725,35 @@ public sealed class RecoilSimulator
             rapidGripShift = 1.0 + Math.Min(gripShiftMax, Math.Abs(_pitch) * 18.0);
         }
         double effYawDisc = yawDisc * unanchoredYawMult * rapidGripShift * s.GripYawJitterMult;
+        if (!StrictSandboxParity)
+        {
+            double hipScale = SafeMath.FiniteClamp(Multipliers.HipfirePenaltyScale, 0.0, 2.0, 1.0);
+            double moveScale = SafeMath.FiniteClamp(Multipliers.MovementPenaltyScale, 0.0, 2.0, 1.0);
+            // Clean, laser-independent lateral scatter when firing out of ADS, moving, airborne, blindfiring,
+            // or muscling a heavy/front-cluttered rifle standing offhand.
+            if (!Operator.Ads)
+                effYawDisc *= SafeMath.Clamp(1.0 + 0.24 * hipScale, 1.0, 1.65);
+            double mv = SafeMath.FiniteClamp(Operator.MoveSpeedFactor, 0.0, 1.0, 0.0);
+            if (mv > 0.01)
+                effYawDisc *= SafeMath.Clamp(1.0 + 0.22 * mv * moveScale, 1.0, 1.60);
+            if (Operator.IsAirborne)
+                effYawDisc *= 1.45;
+            if (Operator.IsBlindfiring)
+                effYawDisc *= 1.55;
+
+            double gravSupport = Operator.Stance == Stance.Standing ? 1.0 : (Operator.Stance == Stance.Crouched ? 0.45 : 0.0);
+            if (gravSupport > 0.0 && (s.StandingOverload > 1e-4 || s.RailClutterLoad > 1e-4))
+            {
+                effYawDisc *= SafeMath.Clamp(1.0 + s.StandingOverload * 0.38 * gravSupport + s.RailClutterLoad * 0.55 * gravSupport, 1.0, 1.65);
+            }
+        }
         double rollStab = s.GripRollStabilityMult;
+        if (!StrictSandboxParity && s.RailClutterLoad > 1e-4)
+        {
+            // Off-axis rail bulk (stacked side/top lights, lasers, tall scopes) increases offhand roll wobble.
+            double clutterRollBoost = Operator.Stance == Stance.Standing ? 1.0 : (Operator.Stance == Stance.Crouched ? 0.5 : 0.2);
+            rollStab *= 1.0 + s.RailClutterLoad * 0.90 * clutterRollBoost;
+        }
 
         // Stage 1: Bullet + Propellant Gas (strict angular momentum conservation in live mode!)
         // When an internal carrier/piston accelerates rearward to pBcg at height BcgPitchLeverM,
@@ -1072,8 +1146,15 @@ public sealed class RecoilSimulator
             double creepFrac = unstockedPistol ? 0.26 : (stocklessCarbine ? 0.38 : 0.50);
             double stockYieldScale = unstockedPistol ? 0.36 : (stocklessCarbine ? 0.68 : 1.0);
             double inertiaScale = SafeMath.FiniteClamp(Multipliers.InertiaClimbResist, 0.0, 2.0, 1.0);
-            double inertiaResistP = unanchored ? 1.0 : SafeMath.Clamp(Math.Pow(0.66 / Math.Max(0.12, iP), 0.42 * inertiaScale), 0.45, 1.45);
-            double inertiaResistY = unanchored ? 1.0 : SafeMath.Clamp(Math.Pow(0.70 / Math.Max(0.12, iY), 0.35 * inertiaScale), 0.50, 1.40);
+            double rawInertiaP = SafeMath.Clamp(Math.Pow(0.66 / Math.Max(0.12, iP), 0.42 * inertiaScale), 0.45, 1.45);
+            double rawInertiaY = SafeMath.Clamp(Math.Pow(0.70 / Math.Max(0.12, iY), 0.35 * inertiaScale), 0.50, 1.40);
+            // When standing offhand with an overloaded nose-heavy gun (e.g. 12 kg PKM) or heavy rail clutter,
+            // blend the "heavy gun inertia discount" back toward 1.0 - you only get the full sandbag-like
+            // inertia climb bonus when your support arm isn't maxed out fighting gravity (crouch/prone/bipod)!
+            double gravSupport = Operator.Stance == Stance.Standing ? 1.0 : (Operator.Stance == Stance.Crouched ? 0.45 : 0.0);
+            double offloadBlend = SafeMath.Clamp((s.StandingOverload * 0.70 + s.RailClutterLoad * 1.25) * gravSupport, 0.0, 0.58);
+            double inertiaResistP = unanchored ? 1.0 : (rawInertiaP < 1.0 ? (rawInertiaP + (1.0 - rawInertiaP) * offloadBlend) : rawInertiaP);
+            double inertiaResistY = unanchored ? 1.0 : (rawInertiaY < 1.0 ? (rawInertiaY + (1.0 - rawInertiaY) * offloadBlend) : rawInertiaY);
             double rifleThreshGain = unanchored ? 1.0 : 1.15;
 
             double absP = Math.Abs(_pitch);

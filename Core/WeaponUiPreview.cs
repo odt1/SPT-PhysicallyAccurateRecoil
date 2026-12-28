@@ -485,7 +485,9 @@ public static class WeaponUiPreviewEvaluator
         {
             Stance = Stance.Standing,
             Ads = true,
-            Moving = false,
+            MoveSpeedFactor = 0.0,
+            IsAirborne = false,
+            IsBlindfiring = false,
             EnableRecoilControl = src.EnableRecoilControl,
             RecoilControlLevel = src.RecoilControlLevel,
             EnableWeaponSkill = src.EnableWeaponSkill,
@@ -543,6 +545,7 @@ public static class WeaponUiPreviewEvaluator
             ShoulderDriftScale = src.ShoulderDriftScale,
             BcgChatterScale = src.BcgChatterScale,
             InertiaClimbResist = src.InertiaClimbResist,
+            StandingBalanceScale = src.StandingBalanceScale,
             StanceBonusScale = src.StanceBonusScale,
             HipfirePenaltyScale = src.HipfirePenaltyScale,
             MovementPenaltyScale = src.MovementPenaltyScale,

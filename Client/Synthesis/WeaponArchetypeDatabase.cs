@@ -206,8 +206,8 @@ internal static class WeaponArchetypeDatabase
         ["64637076203536ad5600c990"] = LmgLongPiston, // PKM
         ["64ca3d3954fc657e230529cc"] = LmgLongPiston, // PKP
         ["657857faeff4c850222dff1b"] = LmgLongPiston, // PKTM
-        ["6513ef33e06849f06c0957ca"] = LmgLongPiston, // RPD
-        ["65268d8ecb944ff1e90ea385"] = LmgLongPiston, // RPDN
+        ["6513ef33e06849f06c0957ca"] = LmgIntermediatePiston, // RPD (7.62x39)
+        ["65268d8ecb944ff1e90ea385"] = LmgIntermediatePiston, // RPDN (7.62x39)
         ["65fb023261d5829b2d090755"] = LmgLongPiston, // M60E4
         ["661ceb1b9311543c7104149b"] = LmgLongPiston, // M60E6
         ["661cec09b2c6356b4d0c7a36"] = LmgLongPiston, // M60E6 FDE

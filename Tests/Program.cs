@@ -1402,6 +1402,155 @@ internal static class Program
             "ShoulderDriftScale=0 must remove deterministic shoulder push");
 
         Console.WriteLine($"[PASS] JSON Overrides, 3D GripPose & Surfaced Multipliers: BCM-MLOK={bcmMlokEval.VerticalScore:F0}V/{bcmMlokEval.HorizontalScore:F0}H < DD={ddEval.VerticalScore:F0}V/{ddEval.HorizontalScore:F0}H | CQR={cqrEval.VerticalScore:F0}V/{cqrEval.HorizontalScore:F0}H | JP-GS5B={jpgsEval.VerticalScore:F0}V/{jpgsEval.HorizontalScore:F0}H < MK12={mk12Eval.VerticalScore:F0}V/{mk12Eval.HorizontalScore:F0}H | PG(0/1/2x)={pg0.VerticalScore:F0}/{pg1.VerticalScore:F0}/{pg2.VerticalScore:F0}V");
+
+        // 5. Standing Cantilever Torque, Off-Axis Rail Clutter (Flashlight Stacking), PKM vs SPEAR, & Movement/Hipfire/Airborne/Blindfire
+        RunStandingBalanceAndMovementTests();
+    }
+
+    private static void RunStandingBalanceAndMovementTests()
+    {
+        // 5a. 6.8x51 Hybrid powder cap stays realistic (<= 2.95 g, not exceeding 7.62x54R case gas!)
+        var ammo68 = new AmmoPhysicsInput
+        {
+            Name = "6.8x51 Hybrid", Caliber = "Caliber68x51",
+            BulletMassGrams = 8.70, InitialSpeedMps = 914.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 6.80,
+        };
+        double pow68G = ammo68.ComputePowderMassKg() * 1000.0;
+        Assert(pow68G <= 2.96, $"6.8x51 powder mass too hot: {pow68G:F2}g (expected <= 2.95g)");
+
+        // 5b. SPEAR 6.8 clean vs stacking 4 flashlights (+0.72 kg, count=4, -7 Ergo):
+        //     Taping 4 flashlights onto the front rails MUST NOT make Standing recoil better!
+        var spearArch = new WeaponArchetype
+        {
+            Name = "SPEAR 6.8", Action = ActionType.ShortStrokePiston, Rpm = 800.0,
+            BoreOffsetInlineM = 0.021, BcgMassKg = 0.54, BcgHeightOffsetM = 0.006, BcgTravelM = 0.112,
+            DefaultStockType = StockType.Inline, RefBarrelLengthIn = 13.0,
+        };
+        WeaponModInput MakeSpear(double frontAccKg, int frontAccCnt, double ergo) => new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 5.61 + frontAccKg,
+            DirectSpeedFactor = 0.970,
+            MeasuredMuzzleDistM = 0.756,
+            BarrelLengthIn = 13.0, PresetBarrelLengthIn = 13.0, RefBarrelLengthIn = 13.0,
+            BarrelWeightKg = 0.48,
+            MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -11.0, MuzzleWeightKg = 0.11,
+            StockType = StockType.Inline, StockRecoilPct = -21.5, StockWeightKg = 0.64,
+            ForegripStyle = ForegripStyle.Angled, ForegripPose = new ForegripPoseMetrics(1.0, 0.0, 0.0, true),
+            HandguardReachM = 0.292, HandguardWeightKg = 0.43,
+            FrontAccessoryWeightKg = frontAccKg, FrontAccessoryCount = frontAccCnt,
+            HasPistolGrip = true, PistolGripErgonomics = 10.0,
+            HasAdjustableGasBlock = true, GasBlockRecoilPct = -3.0,
+            TotalErgonomics = ergo, AmmoMassKg = 1.20,
+        };
+
+        var spearClean = WeaponUiPreviewEvaluator.Evaluate(spearArch, ammo68, MakeSpear(0.0, 0, 72.0));
+        var spearOneLam = WeaponUiPreviewEvaluator.Evaluate(spearArch, ammo68, MakeSpear(0.22, 1, 70.0));
+        var spear4Lights = WeaponUiPreviewEvaluator.Evaluate(spearArch, ammo68, MakeSpear(0.72, 4, 65.0));
+        var spear4LightsBench = WeaponUiPreviewEvaluator.Evaluate(spearArch, ammo68, MakeSpear(0.72, 4, 65.0),
+            new AdvancedMultipliers { StandingBalanceScale = 0.0 });
+
+        Assert(spearOneLam.Snapshot.RailClutterLoad < 1e-6, $"Single 0.22 kg LAM should have 0 clutter load, got {spearOneLam.Snapshot.RailClutterLoad:F3}");
+        Assert(spear4Lights.VerticalScore >= spearClean.VerticalScore,
+            $"Stacking 4 flashlights must NOT reduce Standing vertical recoil: 4Lights={spear4Lights.VerticalScore:F1}V vs Clean={spearClean.VerticalScore:F1}V");
+        Assert(spear4Lights.HorizontalScore > spearClean.HorizontalScore,
+            $"Stacking 4 flashlights must increase Standing horizontal wobble: 4Lights={spear4Lights.HorizontalScore:F1}H vs Clean={spearClean.HorizontalScore:F1}H");
+        Assert(spear4LightsBench.VerticalScore < spearClean.VerticalScore,
+            $"StandingBalanceScale=0 (pure bench-rest) should restore Newtonian dead-mass benefit: Bench={spear4LightsBench.VerticalScore:F1}V vs Clean={spearClean.VerticalScore:F1}V");
+
+        // 5c. Raw 11.5 kg PKM standing offhand vs Crouched vs Bipod, AND vs kitted SPEAR 6.8 standing!
+        var pkmArch = new WeaponArchetype
+        {
+            Name = "PKM", Action = ActionType.LongStrokePiston, Rpm = 650.0,
+            BoreOffsetInlineM = 0.022, BcgMassKg = 0.72, BcgHeightOffsetM = 0.007, BcgTravelM = 0.130,
+            DefaultStockType = StockType.DropComb, RefBarrelLengthIn = 22.0,
+        };
+        var ammo54r = new AmmoPhysicsInput
+        {
+            Name = "7.62x54R T-46M", Caliber = "Caliber762x54R",
+            BulletMassGrams = 9.60, InitialSpeedMps = 800.0, CartridgeWeightKg = 0.025, BulletDiameterMm = 7.92,
+        };
+        var pkmMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 11.52,
+            DirectSpeedFactor = 1.128,
+            MeasuredMuzzleDistM = 1.047,
+            BarrelLengthIn = 25.9, PresetBarrelLengthIn = 25.9, RefBarrelLengthIn = 22.0,
+            BarrelWeightKg = 2.40,
+            MuzzleType = MuzzleType.FlashHider, MuzzleRecoilPct = -5.0, MuzzleWeightKg = 0.06,
+            StockType = StockType.DropComb, StockRecoilPct = -20.0, StockWeightKg = 0.60,
+            HandguardReachM = 0.25,
+            HasPistolGrip = true, PistolGripErgonomics = 3.0,
+            TotalErgonomics = 16.0, AmmoMassKg = 2.50,
+        };
+
+        (double climbPerRd, double peakYaw) RunBurst(WeaponArchetype a, AmmoPhysicsInput am, WeaponModInput m, PhysicsOperatorState op, int rounds = 15)
+        {
+            var sim = new RecoilSimulator(seed: 1337, strictSandboxParity: false);
+            sim.Operator.Stance = op.Stance;
+            sim.Operator.Ads = op.Ads;
+            sim.Operator.MoveSpeedFactor = op.MoveSpeedFactor;
+            sim.Operator.IsAirborne = op.IsAirborne;
+            sim.Operator.IsBlindfiring = op.IsBlindfiring;
+            sim.SetWeapon(a, am, m, resetState: true);
+            double interval = 60.0 / a.Rpm;
+            double nextShot = 0.0, t = 0.0, dt = 0.01, maxY = 0.0, totalCamP = 0.0;
+            int fired = 0;
+            while (fired < rounds || t < nextShot + 0.35)
+            {
+                if (fired < rounds && t >= nextShot - 1e-9)
+                {
+                    sim.FireShot();
+                    fired++;
+                    nextShot += interval;
+                }
+                var o = sim.Step(dt, fired < rounds);
+                totalCamP += o.DeltaCamPitchDeg;
+                if (Math.Abs(o.HandYawDeg) > maxY) maxY = Math.Abs(o.HandYawDeg);
+                t += dt;
+            }
+            return (totalCamP / rounds, maxY);
+        }
+
+        var pkmStand = RunBurst(pkmArch, ammo54r, pkmMods, new PhysicsOperatorState { Stance = Stance.Standing, Ads = true });
+        var pkmCrouch = RunBurst(pkmArch, ammo54r, pkmMods, new PhysicsOperatorState { Stance = Stance.Crouched, Ads = true });
+        var pkmBipod = RunBurst(pkmArch, ammo54r, pkmMods, new PhysicsOperatorState { Stance = Stance.BipodLoaded, Ads = true });
+        var spearStand = RunBurst(spearArch, ammo68, MakeSpear(0.0, 0, 72.0), new PhysicsOperatorState { Stance = Stance.Standing, Ads = true });
+        double pkmStandDegPerSec = pkmStand.climbPerRd * (650.0 / 60.0);
+        double spearStandDegPerSec = spearStand.climbPerRd * (800.0 / 60.0);
+
+        Assert(pkmStand.climbPerRd > pkmCrouch.climbPerRd * 1.40 && pkmCrouch.climbPerRd > pkmBipod.climbPerRd * 2.0,
+            $"PKM stance progression failed: Stand={pkmStand.climbPerRd:F3}, Crouch={pkmCrouch.climbPerRd:F3}, Bipod={pkmBipod.climbPerRd:F3} deg/rd");
+        Assert(pkmStandDegPerSec > spearStandDegPerSec * 1.35,
+            $"Raw 11.5 kg PKM standing offhand must climb clearly faster/harder than kitted SPEAR 6.8: PKM={pkmStandDegPerSec:F2} deg/s vs SPEAR={spearStandDegPerSec:F2} deg/s");
+
+        // 5d. Continuous Movement, Hipfire lateral scatter, Airborne, & Blindfire progression
+        var spearAdsStill = RunBurst(spearArch, ammo68, MakeSpear(0.0, 0, 72.0), new PhysicsOperatorState { Stance = Stance.Standing, Ads = true, MoveSpeedFactor = 0.0 });
+        var spearAdsSlow = RunBurst(spearArch, ammo68, MakeSpear(0.0, 0, 72.0), new PhysicsOperatorState { Stance = Stance.Standing, Ads = true, MoveSpeedFactor = 0.35 });
+        var spearAdsStrafe = RunBurst(spearArch, ammo68, MakeSpear(0.0, 0, 72.0), new PhysicsOperatorState { Stance = Stance.Standing, Ads = true, MoveSpeedFactor = 1.0 });
+        var spearAirborne = RunBurst(spearArch, ammo68, MakeSpear(0.0, 0, 72.0), new PhysicsOperatorState { Stance = Stance.Standing, Ads = false, MoveSpeedFactor = 0.8, IsAirborne = true });
+        var spearHip = RunBurst(spearArch, ammo68, MakeSpear(0.0, 0, 72.0), new PhysicsOperatorState { Stance = Stance.Standing, Ads = false });
+        var spearBlind = RunBurst(spearArch, ammo68, MakeSpear(0.0, 0, 72.0), new PhysicsOperatorState { Stance = Stance.Standing, Ads = false, IsBlindfiring = true });
+
+        Assert(spearAdsStill.climbPerRd < spearAdsSlow.climbPerRd && spearAdsSlow.climbPerRd < spearAdsStrafe.climbPerRd && spearAdsStrafe.climbPerRd < spearAirborne.climbPerRd,
+            $"Continuous movement progression failed: Still={spearAdsStill.climbPerRd:F3} < Slow={spearAdsSlow.climbPerRd:F3} < Strafe={spearAdsStrafe.climbPerRd:F3} < Air={spearAirborne.climbPerRd:F3}");
+        Assert(spearHip.climbPerRd > spearAdsStill.climbPerRd * 1.40 && spearHip.peakYaw > spearAdsStill.peakYaw * 1.15,
+            $"Hipfire must increase both climb AND lateral bounce vs ADS: Hip={spearHip.climbPerRd:F3}d/rd (+-{spearHip.peakYaw:F2}d) vs ADS={spearAdsStill.climbPerRd:F3}d/rd (+-{spearAdsStill.peakYaw:F2}d)");
+        Assert(spearBlind.climbPerRd > spearHip.climbPerRd * 1.30 && spearBlind.peakYaw > spearHip.peakYaw * 1.25,
+            $"Blindfire must be noticeably looser than shouldered hipfire: Blind={spearBlind.climbPerRd:F3}d/rd (+-{spearBlind.peakYaw:F2}d) vs Hip={spearHip.climbPerRd:F3}d/rd (+-{spearHip.peakYaw:F2}d)");
+
+        // 5e. Bullpup natural standing cantilever advantage vs conventional rifle of same mass & barrel
+        var convArch = new WeaponArchetype { Name = "Conv 5.56", Action = ActionType.ShortStrokePiston, Rpm = 750.0, IsBullpup = false, DefaultStockType = StockType.Inline, RefBarrelLengthIn = 16.0 };
+        var bullArch = new WeaponArchetype { Name = "Bullpup 5.56", Action = ActionType.ShortStrokePiston, Rpm = 750.0, IsBullpup = true, DefaultStockType = StockType.Inline, RefBarrelLengthIn = 16.0 };
+        var (m4s, m4a, _) = MakeM4A1();
+        var heavyBase = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 5.2, BarrelLengthIn = 16.0, BarrelWeightKg = 0.85, StockWeightKg = 0.55, HandguardWeightKg = 0.40, AmmoMassKg = 0.65, StockType = StockType.Inline, StockRecoilPct = -20.0, MuzzleType = MuzzleType.FlashHider, MuzzleRecoilPct = -5.0, MuzzleWeightKg = 0.08, TotalErgonomics = 55.0 };
+        var convSnap = PhysicsSynthesizer.Synthesize(convArch, m4a, heavyBase);
+        var bullSnap = PhysicsSynthesizer.Synthesize(bullArch, m4a, heavyBase);
+        Assert(bullSnap.StandingCantileverNm < convSnap.StandingCantileverNm - 1.5,
+            $"Bullpup must have lower standing cantilever torque than conventional rifle of same weight: Bullpup={bullSnap.StandingCantileverNm:F1}Nm vs Conv={convSnap.StandingCantileverNm:F1}Nm");
+
+        Console.WriteLine($"[PASS] Standing Balance, Rail Clutter & Movement: SPEAR Clean={spearClean.VerticalScore:F0}V/{spearClean.HorizontalScore:F0}H vs 4-Lights={spear4Lights.VerticalScore:F0}V/{spear4Lights.HorizontalScore:F0}H (Bench={spear4LightsBench.VerticalScore:F0}V) | PKM Stand={pkmStandDegPerSec:F1}d/s > SPEAR={spearStandDegPerSec:F1}d/s, PKM Crouch={pkmCrouch.climbPerRd:F2}d/rd, Bipod={pkmBipod.climbPerRd:F2}d/rd | Move(0/35/100/Air)={spearAdsStill.climbPerRd:F2}/{spearAdsSlow.climbPerRd:F2}/{spearAdsStrafe.climbPerRd:F2}/{spearAirborne.climbPerRd:F2}d/rd | Hip={spearHip.climbPerRd:F2}d/rd Blind={spearBlind.climbPerRd:F2}d/rd");
     }
 
     private static int RunDbAudit(string itemsPath, string? enPath, bool verbose = false)
@@ -1975,6 +2124,10 @@ internal static class Program
             new[] { "Single" }, Array.Empty<string>());
         CheckMethod("EFT.Animations.ProceduralWeaponAnimation", "ClearPreviousWeapon",
             Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("EFT.Animations.BreathEffector", "OnShot",
+            Array.Empty<string>(), Array.Empty<string>());
+        CheckMethod("EFT.Player+FirearmController", "UpdateHipInaccuracy",
+            Array.Empty<string>(), Array.Empty<string>());
         CheckMethod("EFT.Player", "Rotate",
             new[] { "Vector2", "Boolean" }, Array.Empty<string>());
         CheckMethod("EFT.GameWorld", "Dispose",
@@ -2002,7 +2155,7 @@ internal static class Program
         CheckMethod("EFT.UI.WeaponModding.WeaponPreview", "PositionGameObject",
             new[] { "GameObject", "Nullable`1" }, new[] { "itemGameObject" });
 
-        Console.WriteLine("[PASS] All 20 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
+        Console.WriteLine("[PASS] All 22 Harmony patch targets & injected parameter names verified against live Assembly-CSharp.dll!");
 #endif
     }
 }
