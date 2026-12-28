@@ -203,8 +203,9 @@
     <button id="btnReset">Reset Aim & Stamina (R)</button>
     <select id="selSpeed" title="Simulation playback speed">
       <option value="1">Speed: 1.0x Real-Time</option>
+      <option value="0.5" selected>Speed: 0.5x Half Speed</option>
       <option value="0.25">Speed: 0.25x Slow-Mo</option>
-      <option value="0.10" selected>Speed: 0.10x Ultra Slow-Mo</option>
+      <option value="0.10">Speed: 0.10x Ultra Slow-Mo</option>
       <option value="0.04">Speed: 0.04x Frame Study</option>
     </select>
   </div>
@@ -315,6 +316,44 @@
       <div class="ctrl-row"><label>Dyn. Fire Stamina</label>
         <input id="rngFireStam" type="range" min="0" max="3" step="0.1" value="1.0" />
         <span id="valFireStam" class="val">1.0x</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-title">4. Control Assists &amp; Pull-Down (PAR vs Vanilla)</div>
+      <div class="ctrl-row"><label>PAR Control Preset</label>
+        <select id="selAssistPreset">
+          <option value="cs" selected>Pure Physics (CS: 0% / 0%)</option>
+          <option value="hybrid">Hybrid (50% Rec / 30% Comp)</option>
+          <option value="tarkov">Tarkov Assist (85% / 75%)</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="ctrl-row"><label>PAR Auto-Recovery</label>
+        <input id="rngAutoRec" type="range" min="0" max="100" step="5" value="0" />
+        <span id="valAutoRec" class="val">0%</span>
+      </div>
+      <div class="ctrl-row"><label>PAR In-Burst Comp</label>
+        <input id="rngAutoComp" type="range" min="0" max="100" step="5" value="0" />
+        <span id="valAutoComp" class="val">0%</span>
+      </div>
+      <div class="ctrl-row"><label>Sim Mouse Pull-Down</label>
+        <select id="selPullDown">
+          <option value="0" selected>None (0% - Raw Climb)</option>
+          <option value="0.55">Light Pull (55%)</option>
+          <option value="0.85">Skilled Pull (85%)</option>
+          <option value="1.0">Full Counter-Pull (100%)</option>
+        </select>
+      </div>
+      <div class="ctrl-row"><label>Aim Reset Mode</label>
+        <select id="selAimReset">
+          <option value="native" selected>System Native (PAR vs Vanilla)</option>
+          <option value="recenter">Auto Re-Center Between Bursts</option>
+          <option value="hold">Freeze Final Aim (No Reset)</option>
+        </select>
+      </div>
+      <div class="ctrl-row">
+        <label class="leg" style="font-size:12px;"><input type="checkbox" id="chkCompAware" checked /> Comp-Aware Mouse (prevents floor dive)</label>
       </div>
     </div>
 
@@ -479,6 +518,14 @@
     move: document.getElementById('selMove'),
     fireStam: document.getElementById('rngFireStam'),
     valFireStam: document.getElementById('valFireStam'),
+    assistPreset: document.getElementById('selAssistPreset'),
+    autoRec: document.getElementById('rngAutoRec'),
+    valAutoRec: document.getElementById('valAutoRec'),
+    autoComp: document.getElementById('rngAutoComp'),
+    valAutoComp: document.getElementById('valAutoComp'),
+    pullDown: document.getElementById('selPullDown'),
+    aimReset: document.getElementById('selAimReset'),
+    compAware: document.getElementById('chkCompAware'),
     speed: document.getElementById('selSpeed'),
     diff: document.getElementById('diffSummary'),
     canvas3d: document.getElementById('view3d'),
@@ -502,10 +549,19 @@
     thrustN: 0,
     particles: [],
     waveHistory: [],
-    // PAR dynamic state
-    par: { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0, tp: 0, ty: 0, bcg: 0, pulses: [], shots: [] },
-    // Vanilla simplified EFT state (strong auto-comp after shot 3, flat camera bounce, laser hipfire magic, no roll)
-    van: { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, tp: 0, ty: 0, shotN: 0, shots: [] }
+    // PAR dynamic state (mirrors Core RecoilSimulator: elastic + torso yield + uncomp assist buffer + mouse aim)
+    par: {
+      z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0,
+      tp: 0, ty: 0, uncompP: 0, uncompY: 0, aimP: 0, aimY: 0, rawTp: 0, rawTy: 0,
+      bcg: 0, firingTime: 0, idleTime: 99, burstShots: 0, pulledDeg: 0,
+      pulses: [], shots: [], rawShots: []
+    },
+    // Vanilla EFT state (auto-comp after shot 3, non-comp-aware auto-recovery, 6x laser hipfire magic, no roll)
+    van: {
+      z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0,
+      tp: 0, ty: 0, aimP: 0, aimY: 0, idleTime: 99, shotN: 0, pulledDeg: 0,
+      shots: []
+    }
   };
 
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -715,6 +771,10 @@
     const rollMult = clamp(1 + (r.railClutter * 0.90 + r.topHeavy * 0.95) * rollPost - r.keelBonus * 0.70, 0.65, 2.5);
     const tauR1 = (gauss() * r.pTot * 0.005 + (r.topHeavy * 0.014 * gauss())) * rollMult;
 
+    state.par.burstShots = state.par.idleTime > 0.25 ? 1 : state.par.burstShots + 1;
+    state.par.idleTime = 0;
+    state.van.idleTime = 0;
+
     state.par.pulses.push({ t0: state.simTime, dur: 0.004, fz: pS1, tp: tauP1, ty: tauY1, tr: tauR1, stage: 1 });
     if (pS2 > 0.01) {
       state.par.pulses.push({ t0: state.simTime + r.bcgTime, dur: 0.012, fz: pS2, tp: tauP2, ty: gauss() * pS2 * yawDisp, tr: gauss() * pS2 * 0.003 * rollMult, stage: 2 });
@@ -751,9 +811,10 @@
     state.van.vy += gauss() * vanKick * 10;
     state.van.vz += 0.32;
 
-    state.par.shots.push({ p: (state.par.tp + state.par.p) * 57.2958, y: (state.par.ty + state.par.y) * 57.2958 });
-    state.van.shots.push({ p: (state.van.tp + state.van.p) * 57.2958, y: (state.van.ty + state.van.y) * 57.2958 });
-    if (state.par.shots.length > 40) state.par.shots.shift();
+    state.par.shots.push({ p: (state.par.aimP + state.par.tp + state.par.p) * 57.2958, y: (state.par.aimY + state.par.ty + state.par.y) * 57.2958 });
+    state.par.rawShots.push({ p: (state.par.rawTp + state.par.p) * 57.2958, y: (state.par.rawTy + state.par.y) * 57.2958 });
+    state.van.shots.push({ p: (state.van.aimP + state.van.tp + state.van.p) * 57.2958, y: (state.van.aimY + state.van.ty + state.van.y) * 57.2958 });
+    if (state.par.shots.length > 40) { state.par.shots.shift(); state.par.rawShots.shift(); }
     if (state.van.shots.length > 40) state.van.shots.shift();
   }
 
@@ -831,15 +892,104 @@
       state.par.vz += az * h; state.par.z += state.par.vz * h;
 
       const ap = (tp - kP * state.par.p - cP * (state.par.vp - torsoVelP)) / iP;
-      state.par.vp += ap * h; state.par.tp += torsoVelP * h; state.par.p += (state.par.vp - torsoVelP) * h;
+      state.par.vp += ap * h;
+      const dTp = torsoVelP * h;
+      state.par.tp += dTp;
+      state.par.uncompP += dTp;
+      state.par.rawTp += dTp;
+      state.par.p += (state.par.vp - torsoVelP) * h;
 
       const ay = (ty - kY * state.par.y - cY * (state.par.vy - torsoVelY)) / iY;
-      state.par.vy += ay * h; state.par.ty += torsoVelY * h; state.par.y += (state.par.vy - torsoVelY) * h;
+      state.par.vy += ay * h;
+      const dTy = torsoVelY * h;
+      state.par.ty += dTy;
+      state.par.uncompY += dTy;
+      state.par.rawTy += dTy;
+      state.par.y += (state.par.vy - torsoVelY) * h;
 
       const ar = (tr - kR * state.par.r - cR * state.par.vr) / iR;
       state.par.vr += ar * h; state.par.r += state.par.vr * h;
 
-      // Vanilla EFT auto-recovery spring
+      // Reaction delay timer + PAR Uncoupled Game Assists (mirrors Core RecoilSimulator Part B!)
+      state.par.idleTime += h;
+      state.van.idleTime += h;
+      const inBurst = state.triggerHeld || (state.par.burstShots >= 2 && state.par.idleTime < 0.14);
+      if (inBurst) state.par.firingTime = Math.min(0.30, state.par.firingTime + h);
+      else state.par.firingTime = Math.max(0, state.par.firingTime - h * 2.5);
+      const reactGain = clamp((state.par.firingTime - 0.14) / 0.11, 0, 1);
+
+      const autoRec = Number(els.autoRec.value) / 100;
+      const autoComp = Number(els.autoComp.value) / 100;
+      const compAware = els.compAware.checked;
+      const pullStrength = Number(els.pullDown.value);
+      const aimResetMode = els.aimReset.value;
+
+      // Simulated Player Mouse Pull-Down (identical human input applied side-by-side to PAR and Vanilla!)
+      if (pullStrength > 0.01 && inBurst && reactGain > 0.01) {
+        const parErrP = state.par.aimP + state.par.tp + state.par.p;
+        const parErrY = state.par.aimY + state.par.ty + state.par.y;
+        const dMouseP = parErrP > 0.002 ? -Math.min(parErrP, parErrP * 6.5 * pullStrength * reactGain * h) : 0;
+        const dMouseY = Math.abs(parErrY) > 0.002 ? -parErrY * 3.8 * pullStrength * reactGain * h : 0;
+
+        if (dMouseP < 0) {
+          state.par.pulledDeg += -dMouseP * 57.2958;
+          if (compAware && state.par.tp > 0) {
+            const c = Math.min(state.par.tp, -dMouseP);
+            state.par.tp -= c;
+            state.par.uncompP = Math.max(0, state.par.uncompP - c);
+            const remP = dMouseP + c;
+            state.par.aimP = clamp(state.par.aimP + remP, -0.5, 0.7);
+          } else {
+            state.par.aimP = clamp(state.par.aimP + dMouseP, -0.5, 0.7);
+          }
+          // Apply the EXACT same downward mouse stroke to Vanilla EFT (non-comp-aware!)
+          state.van.aimP = clamp(state.van.aimP + dMouseP, -0.5, 0.7);
+          state.van.pulledDeg += -dMouseP * 57.2958;
+        }
+        if (Math.abs(dMouseY) > 1e-6) {
+          if (compAware && Math.abs(state.par.ty) > 1e-6 && dMouseY * state.par.ty < 0) {
+            const c = Math.min(Math.abs(state.par.ty), Math.abs(dMouseY)) * Math.sign(state.par.ty);
+            state.par.ty -= c;
+            state.par.uncompY = Math.abs(state.par.uncompY) <= Math.abs(c) ? 0 : state.par.uncompY - c;
+            state.par.aimY += dMouseY + c;
+          } else {
+            state.par.aimY += dMouseY;
+          }
+          state.van.aimY += dMouseY;
+        }
+      }
+
+      // PAR In-Burst Auto-Compensation (strictly post-reaction-delay, never touches Shot 1)
+      if (inBurst && reactGain > 0 && autoComp > 0.001) {
+        const decP = 1 - Math.exp(-4.2 * autoComp * reactGain * h);
+        const decY = 1 - Math.exp(-1.9 * autoComp * reactGain * h);
+        if (state.par.uncompP > 0) {
+          const sp = state.par.uncompP * decP;
+          state.par.tp -= sp; state.par.uncompP -= sp;
+        }
+        if (Math.abs(state.par.uncompY) > 1e-6) {
+          const sy = state.par.uncompY * decY;
+          state.par.ty -= sy; state.par.uncompY -= sy;
+        }
+      }
+
+      // PAR Post-Burst Auto-Recovery (only when Auto-Recovery > 0% and not frozen)
+      if (!state.triggerHeld && state.par.idleTime > 0.14 && aimResetMode !== 'hold') {
+        if (autoRec > 0.001) {
+          const decP = 1 - Math.exp(-7.2 * autoRec * h);
+          const decY = 1 - Math.exp(-6.1 * autoRec * h);
+          if (Math.abs(state.par.uncompP) > 1e-6) {
+            const sp = state.par.uncompP * decP;
+            state.par.tp -= sp; state.par.uncompP -= sp;
+          }
+          if (Math.abs(state.par.uncompY) > 1e-6) {
+            const sy = state.par.uncompY * decY;
+            state.par.ty -= sy; state.par.uncompY -= sy;
+          }
+        }
+      }
+
+      // Vanilla EFT auto-recovery spring (always snaps tp back to 0 when not frozen -> causes dive if pulled!)
       const vKp = 110, vCp = 16;
       state.van.vp += (-vKp * state.van.p - vCp * state.van.vp) * h;
       state.van.p += state.van.vp * h;
@@ -847,9 +997,20 @@
       state.van.y += state.van.vy * h;
       state.van.vz += (-260 * state.van.z - 22 * state.van.vz) * h;
       state.van.z += state.van.vz * h;
-      if (!state.triggerHeld) {
+      if (!state.triggerHeld && state.van.idleTime > 0.10 && aimResetMode !== 'hold') {
         state.van.tp *= Math.exp(-5.2 * h);
         state.van.ty *= Math.exp(-5.2 * h);
+      }
+
+      // Optional Auto Re-Center Between Bursts (simulates player re-aiming at target after burst settles)
+      if (aimResetMode === 'recenter' && !state.triggerHeld && state.par.idleTime > 0.45) {
+        const recK = Math.exp(-4.8 * h);
+        state.par.aimP *= recK; state.par.aimY *= recK;
+        state.par.tp *= recK; state.par.ty *= recK;
+        state.par.uncompP *= recK; state.par.uncompY *= recK;
+        state.par.rawTp *= recK; state.par.rawTy *= recK;
+        state.van.aimP *= recK; state.van.aimY *= recK;
+        state.van.tp *= recK; state.van.ty *= recK;
       }
 
       // Thrust & Stamina holding drain
@@ -947,8 +1108,8 @@
     const s = isPar ? state.par : state.van;
     const proj = makeProjector(rect.x + rect.w * 0.5, rect.y + rect.h * 0.54, Math.min(rect.w, rect.h) * 0.78);
 
-    const pitch = isPar ? (s.tp + s.p) : (s.tp + s.p);
-    const yaw = isPar ? (s.ty + s.y) : (s.ty + s.y);
+    const pitch = s.aimP + s.tp + s.p;
+    const yaw = s.aimY + s.ty + s.y;
     const roll = isPar ? s.r : 0;
     const zKick = -s.z * 1.4;
     const pivY = -r.boreOffsetM;
@@ -964,17 +1125,22 @@
     ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
 
     // Header badge
-    ctx.fillStyle = isPar ? 'rgba(245, 158, 11, 0.16)' : 'rgba(127, 142, 166, 0.16)';
-    ctx.strokeStyle = isPar ? '#f59e0b' : '#7f8ea6';
+    const pDeg = pitch * 57.2958;
+    const pSign = pDeg >= 0 ? '+' : '';
+    const pullNote = s.pulledDeg > 0.2 ? ` | Pull -${s.pulledDeg.toFixed(1)}°` : '';
+    const diveWarn = !isPar && pDeg < -1.0 ? ' (DIVE!)' : '';
+    const badgeW = Math.min(rect.w - 20, 295);
+    ctx.fillStyle = isPar ? 'rgba(245, 158, 11, 0.16)' : (pDeg < -1.0 ? 'rgba(248, 113, 113, 0.20)' : 'rgba(127, 142, 166, 0.16)');
+    ctx.strokeStyle = isPar ? '#f59e0b' : (pDeg < -1.0 ? '#f87171' : '#7f8ea6');
     ctx.lineWidth = 1;
-    ctx.fillRect(rect.x + 10, rect.y + 32, 230, 22);
-    ctx.strokeRect(rect.x + 10, rect.y + 32, 230, 22);
-    ctx.fillStyle = isPar ? '#ffd166' : '#cbd5e1';
+    ctx.fillRect(rect.x + 10, rect.y + 32, badgeW, 22);
+    ctx.strokeRect(rect.x + 10, rect.y + 32, badgeW, 22);
+    ctx.fillStyle = isPar ? '#ffd166' : (pDeg < -1.0 ? '#fca5a5' : '#cbd5e1');
     ctx.font = '700 11px sans-serif';
     ctx.fillText(
       isPar
-        ? `PAR 3D PHYSICS | Climb +${(pitch * 57.3).toFixed(1)}° Roll ${(roll * 57.3).toFixed(1)}°`
-        : `VANILLA EFT | Climb +${(pitch * 57.3).toFixed(1)}° (Auto-Comp)`,
+        ? `PAR 3D | Net ${pSign}${pDeg.toFixed(1)}° Roll ${(roll * 57.3).toFixed(1)}°${pullNote}`
+        : `VANILLA EFT | Net ${pSign}${pDeg.toFixed(1)}°${diveWarn}${pullNote}`,
       rect.x + 17, rect.y + 47
     );
 
@@ -1167,15 +1333,20 @@
   }
 
   function drawSprayAndWave() {
-    // 2D Spray comparison
+    // 2D Spray comparison (0 deg target line at 68% height so negative floor-dive overshoot is clearly visible!)
     const sc = els.spray, sctx = sc.getContext('2d');
     sctx.clearRect(0, 0, sc.width, sc.height);
-    const ox = sc.width * 0.5, oy = sc.height * 0.84, pxPerDeg = 5.5;
-    sctx.strokeStyle = 'rgba(148,163,184,0.18)';
+    const ox = sc.width * 0.5, oy = sc.height * 0.68, pxPerDeg = 5.2;
+    sctx.strokeStyle = 'rgba(148,163,184,0.22)';
     sctx.beginPath(); sctx.moveTo(0, oy); sctx.lineTo(sc.width, oy); sctx.moveTo(ox, 0); sctx.lineTo(ox, sc.height); sctx.stroke();
+    sctx.fillStyle = 'rgba(148,163,184,0.6)';
+    sctx.font = '10px sans-serif';
+    sctx.fillText('0° Target', 6, oy - 4);
+    sctx.fillText('Dive zone', 6, sc.height - 5);
 
-    const drawDots = (arr, col) => {
-      sctx.strokeStyle = col + '77'; sctx.lineWidth = 1.4;
+    const drawDots = (arr, col, dashed = false) => {
+      sctx.strokeStyle = col + (dashed ? '44' : '88'); sctx.lineWidth = dashed ? 1.1 : 1.5;
+      if (dashed) sctx.setLineDash([3, 3]);
       if (arr.length > 1) {
         sctx.beginPath();
         arr.forEach((s, i) => {
@@ -1184,13 +1355,28 @@
         });
         sctx.stroke();
       }
-      sctx.fillStyle = col;
-      for (const s of arr) {
-        sctx.beginPath(); sctx.arc(ox + s.y * pxPerDeg, oy - s.p * pxPerDeg, 2.5, 0, Math.PI * 2); sctx.fill();
+      sctx.setLineDash([]);
+      if (!dashed) {
+        sctx.fillStyle = col;
+        for (const s of arr) {
+          sctx.beginPath(); sctx.arc(ox + s.y * pxPerDeg, oy - s.p * pxPerDeg, 2.5, 0, Math.PI * 2); sctx.fill();
+        }
       }
     };
-    drawDots(state.van.shots, '#7f8ea6');
-    drawDots(state.par.shots, '#f59e0b');
+    const showRaw = Number(els.pullDown.value) > 0 || Number(els.autoComp.value) > 0 || Number(els.autoRec.value) > 0;
+    if (showRaw) drawDots(state.par.rawShots, '#ffdf3d', true);
+    drawDots(state.van.shots, '#7f8ea6', false);
+    drawDots(state.par.shots, '#f59e0b', false);
+
+    // Live crosshair dots for current settled aim (shows Vanilla floor-dive after burst!)
+    const curParP = (state.par.aimP + state.par.tp + state.par.p) * 57.2958;
+    const curParY = (state.par.aimY + state.par.ty + state.par.y) * 57.2958;
+    const curVanP = (state.van.aimP + state.van.tp + state.van.p) * 57.2958;
+    const curVanY = (state.van.aimY + state.van.ty + state.van.y) * 57.2958;
+    sctx.strokeStyle = '#cbd5e1'; sctx.lineWidth = 1.6;
+    sctx.beginPath(); sctx.arc(ox + curVanY * pxPerDeg, oy - curVanP * pxPerDeg, 4.5, 0, Math.PI * 2); sctx.stroke();
+    sctx.strokeStyle = '#fbbf24'; sctx.lineWidth = 1.8;
+    sctx.beginPath(); sctx.arc(ox + curParY * pxPerDeg, oy - curParP * pxPerDeg, 5.2, 0, Math.PI * 2); sctx.stroke();
 
     // 3-Stage Force Wave
     const wc = els.wave, wctx = wc.getContext('2d');
@@ -1239,15 +1425,41 @@
   }
 
   function resetSim() {
-    state.par = { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0, tp: 0, ty: 0, bcg: 0, pulses: [], shots: [] };
-    state.van = { z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, tp: 0, ty: 0, shotN: 0, shots: [] };
+    state.par = {
+      z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0,
+      tp: 0, ty: 0, uncompP: 0, uncompY: 0, aimP: 0, aimY: 0, rawTp: 0, rawTy: 0,
+      bcg: 0, firingTime: 0, idleTime: 99, burstShots: 0, pulledDeg: 0,
+      pulses: [], shots: [], rawShots: []
+    };
+    state.van = {
+      z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0,
+      tp: 0, ty: 0, aimP: 0, aimY: 0, idleTime: 99, shotN: 0, pulledDeg: 0,
+      shots: []
+    };
     state.parStam = 80; state.vanStam = 80; state.thrustN = 0; state.particles = []; state.waveHistory = [];
+  }
+
+  function applyAssistPreset(preset) {
+    if (preset === 'cs') { els.autoRec.value = '0'; els.autoComp.value = '0'; }
+    else if (preset === 'hybrid') { els.autoRec.value = '50'; els.autoComp.value = '30'; }
+    else if (preset === 'tarkov') { els.autoRec.value = '85'; els.autoComp.value = '75'; }
+    els.valAutoRec.textContent = els.autoRec.value + '%';
+    els.valAutoComp.textContent = els.autoComp.value + '%';
   }
 
   // Events
   els.preset.addEventListener('change', () => loadPreset(els.preset.value));
-  for (const el of [els.muzzle, els.stock, els.grip, els.optic, els.lights, els.keel, els.gas, els.stance, els.aim, els.move]) {
+  for (const el of [els.muzzle, els.stock, els.grip, els.optic, els.lights, els.keel, els.gas, els.stance, els.aim, els.move, els.pullDown, els.aimReset, els.compAware]) {
     el.addEventListener('change', updateUI);
+  }
+  els.assistPreset.addEventListener('change', () => { applyAssistPreset(els.assistPreset.value); updateUI(); });
+  for (const sl of [els.autoRec, els.autoComp]) {
+    sl.addEventListener('input', () => {
+      els.valAutoRec.textContent = els.autoRec.value + '%';
+      els.valAutoComp.textContent = els.autoComp.value + '%';
+      els.assistPreset.value = 'custom';
+      updateUI();
+    });
   }
   els.reach.addEventListener('input', () => { els.valReach.textContent = els.reach.value + ' cm'; updateUI(); });
   els.fireStam.addEventListener('input', () => { els.valFireStam.textContent = Number(els.fireStam.value).toFixed(1) + 'x'; updateUI(); });
