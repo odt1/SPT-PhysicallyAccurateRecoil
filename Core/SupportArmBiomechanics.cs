@@ -243,15 +243,18 @@ public static class SupportArmBiomechanics
     public const double PmcForearmGripM = PmcForearmToPalmM + PmcPalmToGripCenterM; // 0.3210 m
     public const double PmcMaxGripSpanM = PmcUpperArmM + PmcForearmGripM;           // 0.6175 m
     public const double PmcMaxFingerSpanM = PmcMaxGripSpanM + 0.0675;               // 0.6850 m
-    public const double PmcShoulderLatM = 0.2650;                                   // cross-chest bladed shoulder -> weapon
+    public const double PmcShoulderLatM = 0.2400;                                   // bladed ~33 deg tactical stance cross-chest
     public const double PmcSameSideLatM = 0.0350;                                   // RUpperarm -> Weapon_root (-3.28 cm)
-    public const double PmcShoulderFwdM = 0.1100;                                   // LCollarbone protraction + bladed chest
+    public const double PmcShoulderFwdM = 0.1650;                                   // bladed chest + clavicle protraction + pad pocket
+    public const double PmcGripScrewToPalmM = 0.0450;                               // mod_pistol_grip screw sits ~4.5 cm ahead of palm web
+    public const double DefaultConventionalLopM = 0.3200;                           // real EFT buttpad-to-mod_pistol_grip LOP (~12.6")
+    public const double DefaultBullpupLopM = 0.3500;                                // real EFT bullpup trigger-plane LOP (~13.8")
 
-    // Maximum practical horizontal distance from buttstock pocket to support grip center at 180 deg straight arm (~66.8 cm)
+    // Maximum practical horizontal distance from buttpad rear to support grip center at 180 deg straight arm (~73.4 cm)
     public static readonly double MaxPracticalButtstockToGripZM =
         PmcShoulderFwdM + Math.Sqrt(PmcMaxGripSpanM * PmcMaxGripSpanM - PmcShoulderLatM * PmcShoulderLatM);
 
-    // Absolute fingertip stretch ceiling from buttstock pocket (~73.9 cm)
+    // Absolute fingertip stretch ceiling from buttpad rear (~80.7 cm)
     public static readonly double MaxFingertipButtstockToGripZM =
         PmcShoulderFwdM + Math.Sqrt(PmcMaxFingerSpanM * PmcMaxFingerSpanM - PmcShoulderLatM * PmcShoulderLatM);
 
@@ -271,7 +274,7 @@ public static class SupportArmBiomechanics
         if (!hasStock || isPistol || scale <= 1e-4)
             return SupportArmEvaluation.Neutral;
 
-        double defaultLop = isBullpup ? 0.33 : 0.28;
+        double defaultLop = isBullpup ? DefaultBullpupLopM : DefaultConventionalLopM;
         double effLop = SafeMath.Clamp(defaultLop + SafeMath.FiniteClamp(stockAxialDeltaM, -0.16, 0.20, 0.0), 0.16, 0.46);
         double reach = SafeMath.FiniteClamp(handguardReachM, 0.12, 0.60, 0.28);
         return EvaluateLeftArmInternal(effLop, reach, handDropBelowBoreM, leftStance: false, ads: true, scale);
@@ -303,7 +306,7 @@ public static class SupportArmBiomechanics
         }
 
         double scale = SafeMath.FiniteClamp(rig.BiomechScale, 0.0, 2.0, 1.0);
-        double effLop = SafeMath.FiniteClamp(rig.EffectiveLopM, 0.16, 0.46, rig.IsBullpup ? 0.33 : 0.28);
+        double effLop = SafeMath.FiniteClamp(rig.EffectiveLopM, 0.16, 0.46, rig.IsBullpup ? DefaultBullpupLopM : DefaultConventionalLopM);
         double reach = SafeMath.FiniteClamp(rig.EffectiveReachM, 0.12, 0.60, 0.28);
         double pgFit = SafeMath.FiniteClamp(rig.PistolGripFit, 0.0, 1.0, 0.5);
 
@@ -377,21 +380,21 @@ public static class SupportArmBiomechanics
         double dy = SafeMath.FiniteClamp(handDropBelowBoreM, -0.05, 0.18, 0.045);
 
         // Shoulder-to-support-hand vector depends on shoulder pocket & ADS vs point-fire:
-        // - Right ADS: Left shoulder across chest (dX = 26.5 cm), protracted +11.0 cm forward via bladed stance.
-        // - Left Swap ADS: Left shoulder is directly behind the left pocket (dX = 4.5 cm), losing bladed +11 cm
-        //   protraction, partially offset by EFT's -6 cm LeftStance pull-in -> net shoulder fwd ~ +2.0 cm.
+        // - Right ADS: Left shoulder across chest (dX = 24.0 cm), protracted +16.5 cm forward via bladed ~33 deg stance + pocket compression.
+        // - Left Swap ADS: Left shoulder is directly behind the left pocket (dX = 4.5 cm), losing bladed protraction,
+        //   partially offset by EFT's -6 cm LeftStance pull-in -> net shoulder fwd ~ +8.0 cm.
         // - Hip-Fire (!ads): Gun sits ~4 cm farther forward against upper pectoral, torso slightly squared.
         double latM;
         double fwdOffsetM;
         if (!leftStance)
         {
-            latM = ads ? PmcShoulderLatM : (PmcShoulderLatM - 0.025);
+            latM = ads ? PmcShoulderLatM : (PmcShoulderLatM - 0.020);
             fwdOffsetM = ads ? PmcShoulderFwdM : (PmcShoulderFwdM - 0.040);
         }
         else
         {
             latM = PmcSameSideLatM + 0.010;
-            fwdOffsetM = ads ? 0.020 : -0.015;
+            fwdOffsetM = ads ? 0.080 : 0.040;
         }
 
         double dz = Math.Max(0.05, zHand - fwdOffsetM);
@@ -475,21 +478,22 @@ public static class SupportArmBiomechanics
         double dy = SafeMath.FiniteClamp(firingHandDropM, 0.02, 0.16, 0.075) + 0.025;
 
         // Right Shoulder -> Firing Hand triangle:
-        // - Right ADS: RUpperarm sits ~4.5 cm behind the right buttstock pocket and ~3.5 cm lateral.
-        // - Left Swap ADS: Right hand stays on pistol grip, reaching across chest (~25.5 cm lateral)
-        //   with ~6.5 cm forward shoulder offset.
+        // effLopM is measured to the mod_pistol_grip screw (trigger-guard plane), ~4.5 cm ahead of the palm web.
+        // - Right ADS: RUpperarm sits behind right buttstock pocket (dX = 3.5 cm), reaching palm center.
+        // - Left Swap ADS: Right hand stays on pistol grip, reaching across chest (~23.5 cm lateral).
         // - Hip-Fire (!ads): Stock sits ~4.5 cm farther forward on upper pectoral -> loosens cramped wrist!
+        double lopPalmM = Math.Max(0.14, effLopM - PmcGripScrewToPalmM);
         double latM;
         double dz;
         if (!leftStance)
         {
             latM = PmcSameSideLatM;
-            dz = Math.Max(0.08, effLopM + (ads ? 0.045 : 0.090));
+            dz = Math.Max(0.08, lopPalmM + (ads ? 0.045 : 0.090));
         }
         else
         {
-            latM = PmcShoulderLatM - 0.010;
-            dz = Math.Max(0.06, effLopM - (ads ? 0.065 : 0.025));
+            latM = PmcShoulderLatM - 0.005;
+            dz = Math.Max(0.06, lopPalmM - (ads ? 0.045 : 0.005));
         }
 
         double d = Math.Sqrt(latM * latM + dz * dz + dy * dy);
@@ -499,8 +503,8 @@ public static class SupportArmBiomechanics
             -1.0, 1.0);
         double elbowDeg = Math.Acos(cosE) * SafeMath.RadToDeg;
 
-        // Bullpups naturally run ~33 cm LOP (right elbow ~78 deg); allow a slightly wider Optimal ceiling for bullpups.
-        double longThresh = isBullpup ? 84.0 : 76.0;
+        // Conventional rifles sit ~60-76 deg (29-36.5 cm trigger-plane LOP); bullpups allow up to 82 deg.
+        double longThresh = isBullpup ? 82.0 : 76.5;
         FiringArmZone zone;
         if (elbowDeg < 54.0)
             zone = FiringArmZone.Cramped;
@@ -529,9 +533,9 @@ public static class SupportArmBiomechanics
         double rawDampEff = SafeMath.Clamp(1.0 - Math.Min(0.07, crampDeg * 0.0050) * crampedWristRelief, 0.90, 1.02);
 
         // 3. CQB ADS hoist speed from Stock Length of Pull:
-        //    - Short/Compact LOP (<28 cm): clears armor/plates faster (+2..5% ADS snap).
-        //    - Long/Precision LOP (>32 cm): slower standing hoist (-3..9% ADS speed).
-        double refLop = isBullpup ? 0.33 : 0.28;
+        //    - Short/Compact LOP (<32 cm): clears armor/plates faster (+2..5% ADS snap).
+        //    - Long/Precision LOP (>36 cm): slower standing hoist (-3..9% ADS speed).
+        double refLop = isBullpup ? DefaultBullpupLopM : DefaultConventionalLopM;
         double lopDelta = effLopM - refLop;
         double rawAdsMult = lopDelta <= 0.0
             ? SafeMath.Clamp(1.0 + (-lopDelta) * 0.55, 1.0, 1.06)

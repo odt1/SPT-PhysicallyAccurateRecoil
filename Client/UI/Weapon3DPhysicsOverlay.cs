@@ -325,9 +325,8 @@ internal static class Weapon3DPhysicsOverlay
             return true;
         }
 
-        // Scale physical meter vectors cleanly in weapon local space
-        float worldPerLocal = root.TransformVector(d.FwdLocal).magnitude;
-        float lpm = worldPerLocal > 1e-4f ? Mathf.Clamp(1f / worldPerLocal, 0.1f, 20f) : 1f;
+        // Inside weaponTf's own local space, 1.0 local unit IS 1.0 real meter (TransformPoint applies WeaponPreview scale)
+        const float lpm = 1f;
 
         // 1. Bore Axis Line (breech/pivot through fireport)
         if (Project(d.PivotBoreLocal, out Vector2 pPivotBore) && Project(d.FireportLocal, out Vector2 pMuzzle))
@@ -341,7 +340,7 @@ internal static class Weapon3DPhysicsOverlay
             Color leverCol = s.FiringArm.Zone == FiringArmZone.Cramped ? ColTopHeavy : ColLever;
             DrawCross(pShoulder, 6f * uiScale, 2f * uiScale, ColPivot);
             DrawLine(pShoulder, pBoreAboveShoulder, 2.5f * uiScale, leverCol);
-            Vector2 midLever = (pShoulder + pBoreAboveShoulder) * 0.5f + new Vector2(-58f * uiScale, -9f * uiScale);
+            Vector2 midLever = (pShoulder + pBoreAboveShoulder) * 0.5f + new Vector2(10f * uiScale, -9f * uiScale);
             DrawTag(midLever, _leverLabel, leverCol, uiScale);
         }
 
@@ -352,7 +351,7 @@ internal static class Weapon3DPhysicsOverlay
             DrawLine(pRightH, pLeftH, 2.2f * uiScale, handCol);
             DrawDot(pRightH, 4.5f * uiScale, handCol);
             DrawDot(pLeftH, 5.5f * uiScale, handCol);
-            Vector2 midH = (pRightH + pLeftH) * 0.5f + new Vector2(0f, 14f * uiScale);
+            Vector2 midH = (pRightH + pLeftH) * 0.5f + new Vector2(-12f * uiScale, 20f * uiScale);
             DrawTag(midH, _handLabel, handCol, uiScale);
         }
 
@@ -369,7 +368,7 @@ internal static class Weapon3DPhysicsOverlay
             DrawLine(pBcgF, pCarrier, 3.2f * uiScale, ColBcg);
             DrawDot(pCarrier, 6.0f * uiScale, ColBcg);
             DrawDot(pBcgR, 4.0f * uiScale, ColBcg);
-            DrawTag(pBcgR + new Vector2(-12f * uiScale, -22f * uiScale), _bcgLabel, ColBcg, uiScale);
+            DrawTag(pBcgR + new Vector2(-10f * uiScale, -32f * uiScale), _bcgLabel, ColBcg, uiScale);
         }
 
         // 5. Color-Coded Part Mass Bubbles at Measured 3D Centroids

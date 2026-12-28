@@ -596,7 +596,7 @@
     els.optic.value = pr.optic;
     els.lights.value = pr.lights;
     els.keel.value = pr.keel;
-    const defLopCm = pr.bullpup ? 33 : (key === 'm700_tower' ? 32 : (key === 'vector45' ? 24 : 28));
+    const defLopCm = pr.bullpup ? 35 : (key === 'pkm_raw' || key === 'pkm_kitted' ? 36 : (key === 'm700_tower' ? 35 : (key === 'vector45' ? 26 : 32)));
     els.lop.value = String(defLopCm);
     els.valLop.textContent = defLopCm + ' cm';
     els.reach.value = String(pr.reachCm);
@@ -624,15 +624,15 @@
     const move = els.move.value;
 
     const hasStock = stk !== 'folded';
-    const defaultLopM = pr.bullpup ? 0.33 : 0.28;
+    const defaultLopM = pr.bullpup ? 0.35 : 0.32;
     const lopShift = hasStock ? (lopM - defaultLopM) : 0.0;
     const barrelM = pr.barrelLenIn * 0.0254;
-    const L_muz = hasStock ? ((pr.bullpup ? 0.30 : 0.36) + lopShift + barrelM) : (0.16 + barrelM * 0.88);
+    const L_muz = hasStock ? ((pr.bullpup ? 0.34 : 0.40) + lopShift + barrelM) : (0.16 + barrelM * 0.88);
 
     // Part list: { name, x, y, z, wt, cat, color }
-    // Frame: X=right of bore, Y=above bore, Z=forward of shoulder/wrist pivot (buttpad rear = 0)
+    // Frame: X=right of bore, Y=above bore, Z=forward of buttpad rear (0)
     const parts = [];
-    const rCore = hasStock ? Math.max(0.14, (pr.bullpup ? 0.24 : 0.30) + lopShift) : 0.15;
+    const rCore = hasStock ? Math.max(0.16, (pr.bullpup ? 0.28 : 0.34) + lopShift) : 0.15;
     const rBarrel = rCore + barrelM * 0.48;
     const stockWt = hasStock ? 0.55 : 0.0;
     const muzWt = muz === 'supp' ? 0.68 : (muz === 'flow' ? 0.46 : (muz === 'brake' || muz === 'comp' ? 0.13 : 0.06));
@@ -685,7 +685,7 @@
     const iRoll = clamp(sMxx + yTerm + M * 0.0020, 0.005, 1.5);
 
     const balNm = 9.81 * M * comZ;
-    const standingOverload = clamp(Math.max(0, balNm - 27) / 110 + Math.max(0, M - 6.8) / 28, 0, 0.55);
+    const standingOverload = clamp(Math.max(0, balNm - 35) / 120 + Math.max(0, M - 6.8) / 28, 0, 0.55);
     const railClutter = clamp(Math.max(0, frontAccWt - 0.30) * 0.38 + Math.max(0, frontAccCnt - 1) * 0.036, 0, 0.42);
     const yAboveSupport = comY + boreOffsetM;
     let topHeavy = 0, keelBonus = 0;
@@ -730,21 +730,21 @@
 
     // Exact EFT PMC skeleton.bundle Two-Arm Biomechanics (Left Support Arm + Right Firing Arm + Stock LOP + Shoulder Swap + Hip-Fire)
     const PMC_L1 = 0.2965, PMC_L2 = 0.3210, PMC_MAX = PMC_L1 + PMC_L2;
-    const PMC_SH_LAT = 0.2650, PMC_SAME_LAT = 0.0350, PMC_SH_FWD = 0.1100;
+    const PMC_SH_LAT = 0.2400, PMC_SAME_LAT = 0.0350, PMC_SH_FWD = 0.1650, PMC_GRIP_TRIM = 0.0450;
     const handDropM = grp === 'vertical' ? 0.065 : (grp === 'angled' ? 0.032 : 0.045);
     const firingDropM = 0.075;
     const maxZ = PMC_SH_FWD + Math.sqrt(PMC_MAX * PMC_MAX - PMC_SH_LAT * PMC_SH_LAT);
     let arm = {
-      active: false, zone: 'Unstocked', elbowDeg: 118, zHand: 0.56, d: 0.52, ext: 0.85, overM: 0,
-      rZone: 'Unstocked', rElbowDeg: 67, lopM: defaultLopM,
+      active: false, zone: 'Unstocked', elbowDeg: 118, zHand: 0.60, d: 0.50, ext: 0.81, overM: 0,
+      rZone: 'Unstocked', rElbowDeg: 66, lopM: defaultLopM,
       levEff: 1.0, dampEff: 1.0, stamMult: 1.0, adsMult: 1.0, panSway: 1.0, cheekMult: ads ? 1.0 : 0.35, yawScatMult: 1.0, supBonus: 0.0,
       L1: PMC_L1, L2: PMC_L2, handDropM, firingDropM, maxZ, leftStance, ads
     };
     if (hasStock) {
       // 1. Left Support Arm (switches across-chest vs same-side on LeftStance, extends slightly in Hip-Fire)
       const zHand = clamp(lopM + reachM, 0.32, 0.98);
-      const latL = !leftStance ? (ads ? PMC_SH_LAT : PMC_SH_LAT - 0.025) : (PMC_SAME_LAT + 0.010);
-      const fwdL = !leftStance ? (ads ? PMC_SH_FWD : PMC_SH_FWD - 0.040) : (ads ? 0.020 : -0.015);
+      const latL = !leftStance ? (ads ? PMC_SH_LAT : PMC_SH_LAT - 0.020) : (PMC_SAME_LAT + 0.010);
+      const fwdL = !leftStance ? (ads ? PMC_SH_FWD : PMC_SH_FWD - 0.040) : (ads ? 0.080 : 0.040);
       const dzL = Math.max(0.05, zHand - fwdL);
       const dL = Math.sqrt(latL * latL + dzL * dzL + handDropM * handDropM);
       const ext = dL / PMC_MAX;
@@ -764,13 +764,14 @@
 
       // 2. Right Firing Arm (Stock LOP + Pistol Grip Ergonomic Fit + Cross-Chest LeftStance + Hip-Fire clearance)
       const pgFit = clamp(0.25 + 0.55 * clamp((pr.rawErgo - 20) / 55, 0, 1), 0.2, 0.9);
+      const lopPalm = Math.max(0.14, lopM - PMC_GRIP_TRIM);
       const dyR = firingDropM + 0.025;
-      const latR = !leftStance ? PMC_SAME_LAT : (PMC_SH_LAT - 0.010);
-      const dzR = !leftStance ? Math.max(0.08, lopM + (ads ? 0.045 : 0.090)) : Math.max(0.06, lopM - (ads ? 0.065 : 0.025));
+      const latR = !leftStance ? PMC_SAME_LAT : (PMC_SH_LAT - 0.005);
+      const dzR = !leftStance ? Math.max(0.08, lopPalm + (ads ? 0.045 : 0.090)) : Math.max(0.06, lopPalm - (ads ? 0.045 : 0.005));
       const dR = Math.sqrt(latR * latR + dzR * dzR + dyR * dyR);
       const cosER = clamp((PMC_L1 * PMC_L1 + PMC_L2 * PMC_L2 - dR * dR) / (2 * PMC_L1 * PMC_L2), -1, 1);
       const rElbowDeg = Math.acos(cosER) * 57.2958;
-      const longThresh = pr.bullpup ? 84 : 76;
+      const longThresh = pr.bullpup ? 82 : 76.5;
       const rZone = rElbowDeg < 54 ? 'Cramped' : (rElbowDeg < 61 ? 'Compact' : (rElbowDeg <= longThresh ? 'Optimal' : 'Long'));
       const crampRelief = clamp(1.0 - 0.45 * pgFit, 0.55, 1.0);
       const crampDeg = Math.max(0, 56 - rElbowDeg);
@@ -811,18 +812,22 @@
     const handLevP = reachFac * grpPitch * arm.levEff * supMult;
     const handLevY = reachFac * grpYaw * arm.levEff * supMult;
 
-    // Handling & Stamina (exact WeaponHandlingModel formulas + SupportArmBiomechanics)
+    // Handling & Stamina (exact WeaponHandlingModel real-3D buttpad-anchored formulas)
     const gravSup = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.65 : (stance === 'bipod' ? 0.25 : 0.35));
-    const effortRaw = (iPitch / 0.55) * 0.46 + (balNm / 13) * 0.36 + (M / 3.8) * 0.18 + topHeavy * (0.35 + 0.65 * gravSup) * 0.62 + railClutter * (0.30 + 0.70 * gravSup) * 0.38;
+    const ipRatio = iPitch / 0.90;
+    const ipTerm = ipRatio <= 1 ? ipRatio : (1 + Math.pow(ipRatio - 1, 0.72));
+    const balRatio = balNm / 16.5;
+    const balTerm = balRatio <= 1 ? balRatio : (1 + Math.pow(balRatio - 1, 0.78));
+    const effortRaw = ipTerm * 0.44 + balTerm * 0.38 + (M / 3.8) * 0.18 + topHeavy * (0.35 + 0.65 * gravSup) * 0.62 + railClutter * (0.30 + 0.70 * gravSup) * 0.34;
     const handlingEffort = effortRaw > 1 ? 1 + (effortRaw - 1) * (0.45 + 0.55 * gravSup) : effortRaw;
     const armAdsBlend = 1.0 + (arm.adsMult - 1.0) * (0.45 + 0.55 * gravSup);
-    const adsMult = clamp(((1 + Math.max(0, 1 - handlingEffort) * 0.14) / (1 + 0.28 * Math.max(0, handlingEffort - 1))) * armAdsBlend, 0.36, 1.25);
+    const adsMult = clamp(((1 + Math.max(0, 1 - handlingEffort) * 0.14) / (1 + 0.26 * Math.max(0, handlingEffort - 1))) * armAdsBlend, 0.38, 1.25);
     const swingPost = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.80 : (stance === 'bipod' ? 0.28 : 0.45));
-    const rollSway = clamp(1 + (topHeavy * 0.95 + Math.max(0, iRoll / 0.024 - 1) * 0.24 + railClutter * 0.30 - keelBonus) * swingPost, 0.72, 2.60);
+    const rollSway = clamp(1 + (topHeavy * 0.95 + Math.max(0, iRoll / 0.028 - 1) * 0.22 + railClutter * 0.28 - keelBonus) * swingPost, 0.72, 2.60);
 
-    const effTorqueNm = Math.max(2.5, balNm) + topHeavy * 14 + railClutter * 8;
+    const effTorqueNm = Math.max(2.5, balNm) + topHeavy * 18 + railClutter * 10;
     const ergoComf = 1.08 - 0.16 * (pr.rawErgo / 100);
-    const holdDrainStand = (0.38 + 2.287 * Math.pow(effTorqueNm / 45.4, 1.35)) * ergoComf * arm.stamMult;
+    const holdDrainStand = (0.38 + 2.48 * Math.pow(effTorqueNm / 61.0, 1.32)) * ergoComf * arm.stamMult;
     const stanceHoldMult = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.75 : (stance === 'bipod' ? 0.20 : 0.15));
     const holdSec = 80 / Math.max(0.12, holdDrainStand * stanceHoldMult);
 
@@ -1404,11 +1409,11 @@
         const a = r.arm;
         const hipUpY = a.ads ? 0.0 : 0.065;
         const shL = !a.leftStance
-          ? [-(a.ads ? 0.265 : 0.240), hipUpY, a.ads ? 0.110 : 0.070]
-          : [-0.045, hipUpY, a.ads ? 0.020 : -0.015];
+          ? [-(a.ads ? 0.240 : 0.220), hipUpY, a.ads ? 0.165 : 0.125]
+          : [-0.045, hipUpY, a.ads ? 0.080 : 0.040];
         const shR = !a.leftStance
           ? [0.035, 0.025 + hipUpY, a.ads ? -0.045 : -0.090]
-          : [0.255, 0.025 + hipUpY, a.ads ? 0.065 : 0.025];
+          : [0.235, 0.025 + hipUpY, a.ads ? 0.045 : 0.005];
 
         const leftHandW = xform([r.grp === 'canted' ? -0.032 : 0.0, -a.handDropM, r.rCore + r.reachM]);
         const rightHandW = xform([0.0, -a.firingDropM, Math.max(0.06, r.rCore - 0.05)]);

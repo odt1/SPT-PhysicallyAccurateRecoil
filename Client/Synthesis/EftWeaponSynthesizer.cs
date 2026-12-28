@@ -1098,7 +1098,9 @@ internal static class EftWeaponSynthesizer
                         double shoulderBehindGrip = unstockedPistol
                             ? (0.08 - palmTrimMuz)
                             : (hasEffectiveStock
-                                ? (hasMeasuredLop3D ? measuredBaseLopM : ((arch.IsBullpup ? 0.33 : 0.28) - palmTrimMuz))
+                                ? (hasMeasuredLop3D
+                                    ? measuredBaseLopM
+                                    : ((arch.IsBullpup ? SupportArmBiomechanics.DefaultBullpupLopM : SupportArmBiomechanics.DefaultConventionalLopM) - palmTrimMuz))
                                 : (0.10 - palmTrimMuz));
                         measuredMuzzleDist = pgToMuzzle + shoulderBehindGrip;
                         string pgSrcTag = pistolGripFromRightPose ? "rPoseToFp" : "pgToFp";
@@ -1306,50 +1308,60 @@ internal static class EftWeaponSynthesizer
                                     continue;
 
                                 if (!TryFindModBone(ccv, m, weapon, isCompareClone, out Transform? modBone, out _)
-                                    || modBone == null
-                                    || !TryGetRigidTransformRelativeTo(modBone, weaponTf, out Vector3 modPos, out _))
+                                    || modBone == null)
                                 {
                                     continue;
                                 }
+
+                                bool usedMeshCenter = TryGetModOwnMeshCenterRigid(modBone, weaponTf, out Vector3 modPos);
+                                if (!usedMeshCenter && !TryGetRigidTransformRelativeTo(modBone, weaponTf, out modPos, out _))
+                                    continue;
 
                                 double mx = SafeMath.Clamp(Vector3.Dot(modPos - fireportRigidPos, rightLocal), -0.30, 0.30);
                                 double my = SafeMath.Clamp(Vector3.Dot(modPos - fireportRigidPos, upLocal), -0.30, 0.45);
                                 double mz = SafeMath.Clamp(Vector3.Dot(modPos, fwdLocal) - pivotFwd, 0.02, measuredMuzzleDist + 0.15);
 
-                                // Adjust socket-root bones to approximate each component's physical mass centroid
-                                if (m is Barrel || ReferenceEquals(m, pseudoBarrelMod))
+                                // Fallback socket-offset heuristics ONLY when a mod has no direct LOD0 mesh bounds
+                                if (!usedMeshCenter)
                                 {
-                                    mx = 0.0;
-                                    my = 0.0;
-                                    mz = SafeMath.Clamp(mz + 0.45 * barrelLenEstM, 0.08, measuredMuzzleDist);
+                                    if (m is Barrel || ReferenceEquals(m, pseudoBarrelMod))
+                                    {
+                                        mx = 0.0;
+                                        my = 0.0;
+                                        mz = SafeMath.Clamp(mz + 0.45 * barrelLenEstM, 0.08, measuredMuzzleDist);
+                                    }
+                                    else if (m is Stock && !isFolded)
+                                    {
+                                        mz = Math.Max(0.05, mz - 0.11);
+                                    }
+                                    else if (m is Handguard)
+                                    {
+                                        mz = SafeMath.Clamp(mz + 0.09, 0.10, measuredMuzzleDist);
+                                    }
+                                    else if (m is Silencer)
+                                    {
+                                        mz = SafeMath.Clamp(mz + 0.07, 0.12, measuredMuzzleDist + 0.12);
+                                    }
+                                    else if (m is Magazine)
+                                    {
+                                        my = SafeMath.Clamp(my - 0.055, -0.30, 0.15);
+                                    }
+                                    else if (m is SightMod)
+                                    {
+                                        my = SafeMath.Clamp(my + 0.020, -0.10, 0.45);
+                                    }
+                                    else if (m is Bipod)
+                                    {
+                                        my = SafeMath.Clamp(my - 0.025, -0.25, 0.15);
+                                    }
                                 }
-                                else if (m is Stock && !isFolded)
+
+                                if (m is Magazine)
                                 {
-                                    mz = Math.Max(0.05, mz - 0.11);
-                                }
-                                else if (m is Handguard)
-                                {
-                                    mz = SafeMath.Clamp(mz + 0.09, 0.10, measuredMuzzleDist);
-                                }
-                                else if (m is Silencer)
-                                {
-                                    mz = SafeMath.Clamp(mz + 0.07, 0.12, measuredMuzzleDist + 0.12);
-                                }
-                                else if (m is Magazine)
-                                {
-                                    my = SafeMath.Clamp(my - 0.055, -0.30, 0.15);
                                     magX = mx;
                                     magY = my;
                                     magZ = mz;
                                     hasMagBone = true;
-                                }
-                                else if (m is SightMod)
-                                {
-                                    my = SafeMath.Clamp(my + 0.025, -0.10, 0.45);
-                                }
-                                else if (m is Bipod)
-                                {
-                                    my = SafeMath.Clamp(my - 0.025, -0.25, 0.15);
                                 }
 
                                 measuredCount++;
@@ -1513,19 +1525,14 @@ internal static class EftWeaponSynthesizer
             if (rightLocal.sqrMagnitude < 1e-4f) rightLocal = weaponTf.InverseTransformDirection(fireport.right);
             rightLocal.Normalize();
 
-            // Convert physical meters -> weaponTf local units (handles any non-unit preview scaling cleanly)
-            float worldPerLocal = weaponTf.TransformVector(fwdLocal).magnitude;
-            float localPerMeter = worldPerLocal > 1e-4f ? (1f / worldPerLocal) : 1f;
-            float lpm = Mathf.Clamp(localPerMeter, 0.1f, 20f);
-
-            // Detect real meter scale from WeaponPreview uniform root scale if present
-            // (On WeaponPreview, itemGameObject's world units ARE meters when lossyScale == 1)
-            Vector3 pivotBoreLocal = fpLocal - fwdLocal * ((float)snapshot.MuzzleDistM * lpm);
-            Vector3 shoulderPivotLocal = pivotBoreLocal - upLocal * ((float)snapshot.BoreOffsetM * lpm);
+            // Inside weaponTf's own local space, 1.0 local unit IS 1.0 physical meter (WeaponPreview applies
+            // its camera-fit preview scale on the parent Rotator, so TransformPoint scales gun and overlay 1:1).
+            Vector3 pivotBoreLocal = fpLocal - fwdLocal * (float)snapshot.MuzzleDistM;
+            Vector3 shoulderPivotLocal = pivotBoreLocal - upLocal * (float)snapshot.BoreOffsetM;
             Vector3 comLocal = pivotBoreLocal
-                + rightLocal * ((float)snapshot.ComXMeters * lpm)
-                + upLocal * ((float)snapshot.ComYMeters * lpm)
-                + fwdLocal * ((float)snapshot.ComZMeters * lpm);
+                + rightLocal * (float)snapshot.ComXMeters
+                + upLocal * (float)snapshot.ComYMeters
+                + fwdLocal * (float)snapshot.ComZMeters;
 
             // Gather mods for color-coded 3D mass nodes + live hand span anchors
             List<Mod> allMods = new(24);
@@ -1598,20 +1605,20 @@ internal static class EftWeaponSynthesizer
                 }
             }
 
-            // Reciprocating BCG travel vector inside receiver
+            // Reciprocating BCG travel vector inside receiver (in weaponTf local meters)
             bool hasBcg = arch.Action != ActionType.BoltAction && snapshot.BcgImpulseNs > 0.02;
             bool isRedirected = arch.Action == ActionType.RedirectedBolt;
             float recZ = hasFiringHand
-                ? Mathf.Clamp(Vector3.Dot(firingHandLocal - pivotBoreLocal, fwdLocal) / lpm + (arch.IsBullpup ? -0.02f : 0.06f), 0.08f, (float)snapshot.MuzzleDistM * 0.78f)
+                ? Mathf.Clamp(Vector3.Dot(firingHandLocal - pivotBoreLocal, fwdLocal) + (arch.IsBullpup ? -0.02f : 0.06f), 0.08f, (float)snapshot.MuzzleDistM * 0.78f)
                 : (float)SafeMath.Clamp(snapshot.ComZMeters * 0.75, 0.12, snapshot.MuzzleDistM * 0.70);
             float travelM = (float)SafeMath.FiniteClamp(arch.BcgTravelM, 0.04, 0.16, 0.095);
             float bcgH = (float)SafeMath.FiniteClamp(arch.BcgHeightOffsetM, -0.03, 0.04, 0.005);
-            Vector3 bcgFrontLocal = pivotBoreLocal + fwdLocal * ((recZ + travelM * 0.45f) * lpm) + upLocal * (bcgH * lpm);
+            Vector3 bcgFrontLocal = pivotBoreLocal + fwdLocal * (recZ + travelM * 0.45f) + upLocal * bcgH;
             Vector3 bcgRearLocal = isRedirected
-                ? (bcgFrontLocal - fwdLocal * (travelM * 0.35f * lpm) - upLocal * (travelM * 0.90f * lpm))
-                : (bcgFrontLocal - fwdLocal * (travelM * lpm));
+                ? (bcgFrontLocal - fwdLocal * (travelM * 0.35f) - upLocal * (travelM * 0.90f))
+                : (bcgFrontLocal - fwdLocal * travelM);
 
-            // Collect color-coded 3D part mass nodes
+            // Collect color-coded 3D part mass nodes at each mod's real LOD0 mesh center
             List<RigPartMassNode> nodes = new(24);
             double barrelLenM = SafeMath.Clamp(mods.BarrelLengthIn * 0.0254, 0.06, 0.95);
             for (int i = 0; i < allMods.Count; i++)
@@ -1619,50 +1626,54 @@ internal static class EftWeaponSynthesizer
                 Mod m = allMods[i];
                 if (m?.Template == null) continue;
                 float wt = (float)SafeMath.FiniteClamp(m.Template.Weight, 0.0, 12.0, 0.0);
-                if (wt <= 0.02f) continue;
+                // Include magazines even when empty (ammo adds weight); skip sub-50g tiny sights/covers from cluttering visual rings
+                if (m is not Magazine && wt < 0.05f) continue;
 
                 if (!TryFindModBone(ccv, m, weapon, false, out Transform? bone, out _) || bone == null)
                     continue;
 
-                Vector3 loc = weaponTf.InverseTransformPoint(bone.position);
-                float relX = Vector3.Dot(loc - fpLocal, rightLocal) / lpm;
-                float relY = Vector3.Dot(loc - fpLocal, upLocal) / lpm;
+                bool usedMesh = TryGetModOwnMeshCenterRigid(bone, weaponTf, out Vector3 loc);
+                if (!usedMesh)
+                    loc = weaponTf.InverseTransformPoint(bone.position);
+
+                float relX = Vector3.Dot(loc - fpLocal, rightLocal);
+                float relY = Vector3.Dot(loc - fpLocal, upLocal);
                 RigPartCategory cat;
 
                 if (m is Barrel)
                 {
-                    loc += fwdLocal * ((float)(0.45 * barrelLenM) * lpm);
+                    if (!usedMesh) loc += fwdLocal * (float)(0.45 * barrelLenM);
                     cat = RigPartCategory.BarrelMuzzle;
                 }
                 else if (m is Silencer || m is MuzzleMod)
                 {
-                    if (m is Silencer) loc += fwdLocal * (0.07f * lpm);
+                    if (!usedMesh && m is Silencer) loc += fwdLocal * 0.07f;
                     cat = RigPartCategory.BarrelMuzzle;
                 }
                 else if (m is Magazine)
                 {
-                    loc -= upLocal * (0.055f * lpm);
+                    if (!usedMesh) loc -= upLocal * 0.055f;
                     wt += (float)SafeMath.Clamp(mods.AmmoMassKg, 0.0, 5.0);
                     cat = RigPartCategory.MagazineAmmo;
                 }
                 else if (m is Stock)
                 {
-                    if (!isFolded) loc -= fwdLocal * (0.11f * lpm);
+                    if (!usedMesh && !isFolded) loc -= fwdLocal * 0.11f;
                     cat = RigPartCategory.CoreStock;
                 }
                 else if (m is Handguard)
                 {
-                    loc += fwdLocal * (0.09f * lpm);
+                    if (!usedMesh) loc += fwdLocal * 0.09f;
                     cat = RigPartCategory.CoreStock;
                 }
                 else if (m is SightMod)
                 {
-                    loc += upLocal * (0.025f * lpm);
+                    if (!usedMesh) loc += upLocal * 0.020f;
                     cat = RigPartCategory.AboveBore;
                 }
                 else if (m is Bipod)
                 {
-                    loc -= upLocal * (0.025f * lpm);
+                    if (!usedMesh) loc -= upLocal * 0.025f;
                     cat = RigPartCategory.BelowBoreKeel;
                 }
                 else if (m is TacticalCombo || m is Flashlight || (m is Mount && IsMountedOnFrontRail(m, weapon)))
@@ -1861,6 +1872,84 @@ internal static class EftWeaponSynthesizer
         buttpadRearFwd = bestMinFwd;
         buttpadDropBelowBore = -0.5 * (rearModMinY + rearModMaxY);
         return true;
+    }
+
+    /// <summary>
+    /// Computes the volume-weighted 3D center of a mod's OWN active LOD0 meshes (stopping at nested
+    /// <c>mod_*</c> child sockets so sub-attachments don't pull the parent's centroid) in rigid
+    /// <paramref name="weaponTf"/> local meter coordinates.
+    /// </summary>
+    private static bool TryGetModOwnMeshCenterRigid(Transform modBone, Transform weaponTf, out Vector3 rigidCenter)
+    {
+        rigidCenter = Vector3.zero;
+        if (modBone == null || weaponTf == null)
+            return false;
+
+        Vector3 lod0Sum = Vector3.zero;
+        float lod0Weight = 0f;
+        Vector3 anySum = Vector3.zero;
+        float anyWeight = 0f;
+
+        void WalkOwn(Transform t, int depth)
+        {
+            if (t == null || !t.gameObject.activeInHierarchy || depth > 8)
+                return;
+
+            MeshFilter? mf = t.GetComponent<MeshFilter>();
+            if (mf != null && mf.sharedMesh != null)
+            {
+                string nm = t.name;
+                bool isLowLod = nm.IndexOf("LOD1", StringComparison.OrdinalIgnoreCase) >= 0
+                    || nm.IndexOf("LOD2", StringComparison.OrdinalIgnoreCase) >= 0
+                    || nm.IndexOf("LOD3", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!isLowLod)
+                {
+                    Bounds bb = mf.sharedMesh.bounds;
+                    Vector3 sz = bb.size;
+                    if (sz.sqrMagnitude >= 0.0002f
+                        && TryGetRigidTransformRelativeTo(t, weaponTf, out Vector3 mPos, out Quaternion mRot))
+                    {
+                        Vector3 ls = t.localScale;
+                        Vector3 scaledCenter = new(bb.center.x * ls.x, bb.center.y * ls.y, bb.center.z * ls.z);
+                        Vector3 pt = mPos + mRot * scaledCenter;
+                        float vol = Mathf.Max(1e-5f, Math.Abs(sz.x * sz.y * sz.z));
+                        if (nm.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            lod0Sum += pt * vol;
+                            lod0Weight += vol;
+                        }
+                        else
+                        {
+                            anySum += pt * vol;
+                            anyWeight += vol;
+                        }
+                    }
+                }
+            }
+
+            int count = t.childCount;
+            for (int i = 0; i < count; i++)
+            {
+                Transform ch = t.GetChild(i);
+                // Do not cross into child attachment sockets (mod_*)
+                if (ch.name.StartsWith("mod_", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                WalkOwn(ch, depth + 1);
+            }
+        }
+
+        WalkOwn(modBone, 0);
+        if (lod0Weight > 0f)
+        {
+            rigidCenter = lod0Sum / lod0Weight;
+            return true;
+        }
+        if (anyWeight > 0f)
+        {
+            rigidCenter = anySum / anyWeight;
+            return true;
+        }
+        return false;
     }
 
     private static bool TryGetAnyAncestorWcDelta(Transform startBone, Transform stopAncestor, out Vector3 totalDelta)

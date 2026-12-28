@@ -178,21 +178,26 @@ public static class PhysicsSynthesizer
             ? SafeMath.FiniteClamp(mods.StockVerticalDeltaM, -wcMaxVertM * 1.2, wcMaxVertM, 0.0) * wcInfluence
             : 0.0;
 
-        double defaultLopM = spec.IsBullpup ? 0.33 : 0.28;
+        double defaultLopM = strictSandboxParity
+            ? (spec.IsBullpup ? 0.33 : 0.28)
+            : (spec.IsBullpup ? SupportArmBiomechanics.DefaultBullpupLopM : SupportArmBiomechanics.DefaultConventionalLopM);
         bool usedMeasured3DLop = !strictSandboxParity && hasStock
             && SafeMath.IsFinite(mods.MeasuredLopM) && mods.MeasuredLopM >= 0.16 && mods.MeasuredLopM <= 0.46;
         double baseLopM = usedMeasured3DLop ? mods.MeasuredLopM : defaultLopM;
         double effectiveLopM = hasStock
             ? SafeMath.Clamp(baseLopM + stockAxialDeltaM, 0.16, 0.46)
             : 0.0;
-        // Shift shoulder pivot when real 3D stock LOP differs from standard 28/33cm OR when WC slides the stock
+        // Shift shoulder pivot when real 3D stock LOP differs from standard 32/35cm OR when WC slides the stock
         double lopPivotDeltaM = (!strictSandboxParity && hasStock)
-            ? SafeMath.Clamp(effectiveLopM - defaultLopM, -0.10, 0.14)
+            ? SafeMath.Clamp(effectiveLopM - defaultLopM, -0.14, 0.14)
             : stockAxialDeltaM;
 
+        // Align conventional slot-geometry fallback buttpad offset (+4 cm in live mode) to match real 3D buttpad-anchored
+        // geometry (bullpups already seat action & mag directly inside the buttstock against the buttpad).
+        double slotButtpadShift = (!strictSandboxParity && hasStock && !spec.IsBullpup) ? 0.04 : 0.0;
         double defaultMuzzleDistM = unstockedPistol
             ? (0.12 + barrelLenM)
-            : (hasStock ? (0.34 + barrelLenM) : (0.14 + barrelLenM * 0.85));
+            : (hasStock ? (0.34 + slotButtpadShift + barrelLenM) : (0.14 + barrelLenM * 0.85));
 
         double muzzleDistM = (mods.MeasuredMuzzleDistM >= 0.12 && mods.MeasuredMuzzleDistM <= 1.60 && SafeMath.IsFinite(mods.MeasuredMuzzleDistM))
             ? mods.MeasuredMuzzleDistM + stockAxialDeltaM
@@ -271,17 +276,18 @@ public static class PhysicsSynthesizer
             double pivotShift = (!strictSandboxParity && mods.Mass3D.HasMeasured3D && usedMeasured3DLop)
                 ? stockAxialDeltaM
                 : lopPivotDeltaM;
+            double slotPivot = pivotShift + slotButtpadShift;
             bool bullpupRig = !strictSandboxParity && spec.IsBullpup && hasStock;
-            double rStock = Math.Max(0.03, (hasStock ? 0.10 : 0.04) + pivotShift * 0.35);
-            double rCore = Math.Max(0.08, (bullpupRig ? 0.245 : (hasStock ? 0.30 : 0.15)) + pivotShift);
+            double rStock = Math.Max(0.03, (hasStock ? 0.12 : 0.04) + pivotShift * 0.35);
+            double rCore = Math.Max(0.08, (bullpupRig ? 0.245 : (hasStock ? 0.30 : 0.15)) + slotPivot);
             double coreDistTerm = bullpupRig ? 0.032 : 0.014;
             double rOptic = Math.Max(0.09, rCore + 0.02);
-            double rMag = Math.Max(0.08, (bullpupRig ? 0.17 : (hasStock ? 0.34 : 0.16)) + pivotShift);
+            double rMag = Math.Max(0.08, (bullpupRig ? 0.17 : (hasStock ? 0.34 : 0.16)) + slotPivot);
             double maxPhysReachPre = Math.Max(0.24, Math.Min(0.52, muzzleDistM - 0.05));
             double hgReachEst = SafeMath.FiniteClamp(mods.HandguardReachM, 0.14, maxPhysReachPre, 0.28);
-            double rHandguard = Math.Max(0.14, (bullpupRig ? (0.28 + 0.45 * hgReachEst) : (hasStock ? (0.35 + 0.55 * hgReachEst) : (0.16 + 0.50 * hgReachEst))) + pivotShift);
+            double rHandguard = Math.Max(0.14, (bullpupRig ? (0.28 + 0.45 * hgReachEst) : (hasStock ? (0.35 + 0.55 * hgReachEst) : (0.16 + 0.50 * hgReachEst))) + slotPivot);
             double rFrontAcc = SafeMath.Clamp(rHandguard + 0.10, rCore + 0.14, muzzleDistM);
-            double rBarrel = Math.Max(0.12, (bullpupRig ? (0.28 + barrelLenM * 0.48) : (hasStock ? (0.36 + barrelLenM * 0.5) : (0.18 + barrelLenM * 0.5))) + pivotShift);
+            double rBarrel = Math.Max(0.12, (bullpupRig ? (0.28 + barrelLenM * 0.48) : (hasStock ? (0.36 + barrelLenM * 0.5) : (0.18 + barrelLenM * 0.5))) + slotPivot);
             double rBipod = SafeMath.Clamp(rBarrel + 0.08, rHandguard + 0.08, muzzleDistM);
 
             if (!strictSandboxParity && mods.Mass3D.HasMeasured3D)
@@ -390,12 +396,12 @@ public static class PhysicsSynthesizer
             {
                 standingCantileverNm = 9.81 * weaponMassKg * comZMeters;
 
-                // Standard carbines, battle rifles, and heavy-barrel DMRs up to ~6.5 kg (~12-26 N*m) sit inside
-                // a trained operator's comfortable standing isometric torque budget (0% heavy-MG overload).
-                // Above ~27 N*m / 6.8 kg (RPD ~39 N*m, M249 ~42 N*m, PKM ~45 N*m), standing offhand support-arm
+                // Standard carbines, battle rifles, and heavy-barrel DMRs up to ~6.6 kg (~15-34 N*m from buttpad)
+                // sit inside a trained operator's comfortable standing isometric torque budget (0% heavy-MG overload).
+                // Above ~35 N*m / 6.8 kg (RPD ~45 N*m, M249 ~52 N*m, PKM ~61 N*m, PKP ~72 N*m), standing offhand
                 // fatigue/instability ramps smoothly - halved when crouched and zero when prone/mounted/bipod!
-                double excessTorqueNm = Math.Max(0.0, standingCantileverNm - 27.0);
-                double torqueOverload = excessTorqueNm / 110.0;
+                double excessTorqueNm = Math.Max(0.0, standingCantileverNm - 35.0);
+                double torqueOverload = excessTorqueNm / 120.0;
                 double massOverload = Math.Max(0.0, weaponMassKg - 6.8) / 28.0;
                 standingOverload = SafeMath.Clamp((torqueOverload + massOverload) * balanceScale, 0.0, 0.55);
 
