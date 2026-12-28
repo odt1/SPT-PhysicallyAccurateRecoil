@@ -744,7 +744,7 @@
       // 1. Left Support Arm (switches across-chest vs same-side on LeftStance, extends slightly in Hip-Fire)
       const zHand = clamp(lopM + reachM, 0.32, 0.98);
       const latL = !leftStance ? (ads ? PMC_SH_LAT : PMC_SH_LAT - 0.020) : (PMC_SAME_LAT + 0.010);
-      const fwdL = !leftStance ? (ads ? PMC_SH_FWD : PMC_SH_FWD - 0.040) : (ads ? 0.080 : 0.040);
+      const fwdL = !leftStance ? (ads ? PMC_SH_FWD : PMC_SH_FWD - 0.012) : (ads ? 0.080 : 0.068);
       const dzL = Math.max(0.05, zHand - fwdL);
       const dL = Math.sqrt(latL * latL + dzL * dzL + handDropM * handDropM);
       const ext = dL / PMC_MAX;
@@ -1409,8 +1409,8 @@
         const a = r.arm;
         const hipUpY = a.ads ? 0.0 : 0.065;
         const shL = !a.leftStance
-          ? [-(a.ads ? 0.240 : 0.220), hipUpY, a.ads ? 0.165 : 0.125]
-          : [-0.045, hipUpY, a.ads ? 0.080 : 0.040];
+          ? [-(a.ads ? 0.240 : 0.220), hipUpY, a.ads ? 0.165 : 0.153]
+          : [-0.045, hipUpY, a.ads ? 0.080 : 0.068];
         const shR = !a.leftStance
           ? [0.035, 0.025 + hipUpY, a.ads ? -0.045 : -0.090]
           : [0.235, 0.025 + hipUpY, a.ads ? 0.045 : 0.005];

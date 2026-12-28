@@ -146,7 +146,7 @@ internal static class PhysicsDebugHud
 
     public static void Draw()
     {
-        if (!RecoilSettings.ShowDebugHud.Value)
+        if (!RecoilSettings.ShowDebugHud.Value || !RecoilController.IsActive)
             return;
 
         // Read-only overlay: skip Layout/Mouse/Key IMGUI passes
@@ -159,21 +159,15 @@ internal static class PhysicsDebugHud
         float virtW = Screen.width / uiScale;
         float virtH = Screen.height / uiScale;
 
-        bool active = RecoilController.IsActive;
-        bool showVis = active && RecoilSettings.ShowRecoilVisualizer.Value;
-        bool showDev = active && RecoilSettings.VerboseLogging.Value;
+        bool showVis = RecoilSettings.ShowRecoilVisualizer.Value;
+        bool showDev = RecoilSettings.VerboseLogging.Value;
 
-        if (active)
-        {
-            RefreshStaticCacheIfNeeded();
-            RefreshBurstCacheIfNeeded();
-            RefreshDynamicCacheIfNeeded(showVis, showDev);
-        }
+        RefreshStaticCacheIfNeeded();
+        RefreshBurstCacheIfNeeded();
+        RefreshDynamicCacheIfNeeded(showVis, showDev);
 
         const float boxW = 540f;
-        float boxH = active
-            ? ComputeActiveHeight(_cachedHasWc, _cachedHasCurBurst, _cachedHasPrevBurst, showVis, showDev)
-            : 78f;
+        float boxH = ComputeActiveHeight(_cachedHasWc, _cachedHasCurBurst, _cachedHasPrevBurst, showVis, showDev);
 
         float x = Mathf.Clamp(RecoilSettings.DebugHudX.Value / uiScale, 6f, Math.Max(6f, virtW - boxW - 6f));
         float y = Mathf.Clamp(RecoilSettings.DebugHudY.Value / uiScale, 6f, Math.Max(6f, virtH - boxH - 6f));
@@ -182,7 +176,7 @@ internal static class PhysicsDebugHud
         GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
         try
         {
-            DrawCard(x, y, boxW, boxH, active, showVis, showDev);
+            DrawCard(x, y, boxW, boxH, active: true, showVis, showDev);
         }
         finally
         {

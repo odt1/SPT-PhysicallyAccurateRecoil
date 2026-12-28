@@ -177,22 +177,77 @@ internal static class GripPoseAnalyzer
 
     /// <summary>
     /// Finds EFT's default bare-weapon left-hand IK marker (<c>weapon_L_hand_marker</c> / <c>weapon_L_IK_marker</c>)
-    /// under <paramref name="weaponTf"/> for weapons whose bare receiver/barrel has no <see cref="GripPose"/> component
-    /// (e.g. unmodded PKM at 18.4 cm beside the box mag, M249, bare receivers).
+    /// under <paramref name="weaponTf"/>, validating that the marker lies near the bore centerline
+    /// (<c>|X| &lt;= 10 cm</c> and behind the muzzle) so off-side dummy markers (e.g. PKM's <c>-16.9 cm</c> side
+    /// marker or TRG M10's <c>-69.2 cm</c> T-pose dummy) are cleanly rejected.
     /// </summary>
-    public static bool TryFindWeaponLeftHandMarker(Transform weaponTf, out Transform? marker)
+    public static bool TryFindWeaponLeftHandMarker(
+        Transform weaponTf,
+        Vector3 fireportRigidPos,
+        Vector3 rightLocal,
+        Vector3 fwdLocal,
+        out Transform? marker,
+        out Vector3 rigidPos)
+    {
+        return TryFindValidatedWeaponHandMarker(
+            weaponTf, fireportRigidPos, rightLocal, fwdLocal,
+            primaryName: "weapon_L_hand_marker",
+            secondaryName: "weapon_L_IK_marker",
+            maxLateralAbsM: 0.10f,
+            minBehindMuzzleM: 0.02f,
+            out marker,
+            out rigidPos);
+    }
+
+    /// <summary>
+    /// Finds EFT's default right-hand firing-grip marker (<c>weapon_R_IK_marker</c> / <c>weapon_R_hand_marker</c>)
+    /// under <paramref name="weaponTf"/> for integral-grip weapons (ASh-12, M249, TRG M10, Glock 18C),
+    /// rejecting T-pose dummy markers far off the bore centerline (<c>|X| &gt; 12 cm</c>, e.g. TRG M10's +74 cm dummy).
+    /// </summary>
+    public static bool TryFindWeaponRightHandMarker(
+        Transform weaponTf,
+        Vector3 fireportRigidPos,
+        Vector3 rightLocal,
+        Vector3 fwdLocal,
+        out Transform? marker,
+        out Vector3 rigidPos)
+    {
+        return TryFindValidatedWeaponHandMarker(
+            weaponTf, fireportRigidPos, rightLocal, fwdLocal,
+            primaryName: "weapon_R_IK_marker",
+            secondaryName: "weapon_R_hand_marker",
+            maxLateralAbsM: 0.12f,
+            minBehindMuzzleM: 0.05f,
+            out marker,
+            out rigidPos);
+    }
+
+    private static bool TryFindValidatedWeaponHandMarker(
+        Transform weaponTf,
+        Vector3 fireportRigidPos,
+        Vector3 rightLocal,
+        Vector3 fwdLocal,
+        string primaryName,
+        string secondaryName,
+        float maxLateralAbsM,
+        float minBehindMuzzleM,
+        out Transform? marker,
+        out Vector3 rigidPos)
     {
         marker = null;
+        rigidPos = Vector3.zero;
         if (weaponTf == null)
             return false;
 
         try
         {
             Transform[] children = weaponTf.GetComponentsInChildren<Transform>(includeInactive: true);
-            Transform? handMarker = null;
-            int handDepth = int.MaxValue;
-            Transform? ikMarker = null;
-            int ikDepth = int.MaxValue;
+            Transform? bestPrimary = null;
+            Vector3 bestPrimaryPos = Vector3.zero;
+            float bestPrimaryLat = float.MaxValue;
+            Transform? bestSecondary = null;
+            Vector3 bestSecondaryPos = Vector3.zero;
+            float bestSecondaryLat = float.MaxValue;
 
             for (int i = 0; i < children.Length; i++)
             {
@@ -200,32 +255,52 @@ internal static class GripPoseAnalyzer
                 if (t == null || t == weaponTf)
                     continue;
                 string name = t.name;
-                if (string.Equals(name, "weapon_L_hand_marker", StringComparison.OrdinalIgnoreCase))
+                bool isPrimary = string.Equals(name, primaryName, StringComparison.OrdinalIgnoreCase);
+                bool isSecondary = !isPrimary && string.Equals(name, secondaryName, StringComparison.OrdinalIgnoreCase);
+                if (!isPrimary && !isSecondary)
+                    continue;
+
+                if (!EftWeaponSynthesizer.TryGetRigidTransformRelativeTo(t, weaponTf, out Vector3 pos, out _))
+                    continue;
+
+                float absLat = Mathf.Abs(Vector3.Dot(pos - fireportRigidPos, rightLocal));
+                float behindMuzzle = Vector3.Dot(fireportRigidPos - pos, fwdLocal);
+                if (absLat > maxLateralAbsM || behindMuzzle < minBehindMuzzleM || behindMuzzle > 1.35f)
+                    continue;
+
+                if (isPrimary)
                 {
-                    int d = ComputeDepthRelativeTo(t, weaponTf);
-                    if (d >= 0 && d < handDepth)
+                    if (absLat < bestPrimaryLat)
                     {
-                        handDepth = d;
-                        handMarker = t;
+                        bestPrimaryLat = absLat;
+                        bestPrimary = t;
+                        bestPrimaryPos = pos;
                     }
                 }
-                else if (string.Equals(name, "weapon_L_IK_marker", StringComparison.OrdinalIgnoreCase))
+                else if (absLat < bestSecondaryLat)
                 {
-                    int d = ComputeDepthRelativeTo(t, weaponTf);
-                    if (d >= 0 && d < ikDepth)
-                    {
-                        ikDepth = d;
-                        ikMarker = t;
-                    }
+                    bestSecondaryLat = absLat;
+                    bestSecondary = t;
+                    bestSecondaryPos = pos;
                 }
             }
 
-            marker = handMarker ?? ikMarker;
-            return marker != null;
+            if (bestPrimary != null)
+            {
+                marker = bestPrimary;
+                rigidPos = bestPrimaryPos;
+                return true;
+            }
+            if (bestSecondary != null)
+            {
+                marker = bestSecondary;
+                rigidPos = bestSecondaryPos;
+                return true;
+            }
+            return false;
         }
         catch
         {
-            marker = null;
             return false;
         }
     }

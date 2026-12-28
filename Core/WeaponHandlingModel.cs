@@ -66,12 +66,17 @@ public static class WeaponHandlingModel
         Stance stance,
         double handlingInertiaScale,
         double massSwingScale,
-        bool leftStance = false)
+        bool leftStance = false,
+        bool hasLiveSupportOverride = false,
+        double liveSupportReachM = 0.0,
+        double liveSupportDropBelowBoreM = 0.0)
     {
         double inertiaScale = SafeMath.FiniteClamp(handlingInertiaScale, 0.0, 2.5, 1.0);
         double swingScale = SafeMath.FiniteClamp(massSwingScale, 0.0, 2.5, 1.0);
         TwoArmEvaluation liveArm = s.ArmRig.Active
-            ? SupportArmBiomechanics.EvaluatePosture(in s.ArmRig, leftStance, ads: true)
+            ? SupportArmBiomechanics.EvaluatePosture(
+                in s.ArmRig, leftStance, ads: true,
+                hasLiveSupportOverride, liveSupportReachM, liveSupportDropBelowBoreM)
             : TwoArmEvaluation.Neutral;
 
         bool unstockedPistol = isPistol && s.ActiveStockType == StockType.FoldedOrNone;
@@ -177,7 +182,10 @@ public static class WeaponHandlingModel
         double rawErgonomics,
         bool isPistol,
         double holdScale,
-        bool leftStance = false)
+        bool leftStance = false,
+        bool hasLiveSupportOverride = false,
+        double liveSupportReachM = 0.0,
+        double liveSupportDropBelowBoreM = 0.0)
     {
         double scale = SafeMath.FiniteClamp(holdScale, 0.05, 4.0, 1.0);
         bool unstockedPistol = isPistol && s.ActiveStockType == StockType.FoldedOrNone;
@@ -202,7 +210,9 @@ public static class WeaponHandlingModel
         double ergoNorm = SafeMath.FiniteClamp(rawErgonomics, 0.0, 100.0, 50.0) / 100.0;
         double ergoComfortMult = 1.08 - 0.16 * ergoNorm;
         double armStamMult = s.ArmRig.Active
-            ? SupportArmBiomechanics.EvaluatePosture(in s.ArmRig, leftStance, ads: true).CombinedStaminaHoldMult
+            ? SupportArmBiomechanics.EvaluatePosture(
+                in s.ArmRig, leftStance, ads: true,
+                hasLiveSupportOverride, liveSupportReachM, liveSupportDropBelowBoreM).CombinedStaminaHoldMult
             : s.SupportArm.StaminaHoldMult;
 
         return SafeMath.Clamp(rawDrain * ergoComfortMult * armStamMult * scale, 0.15, 12.0);
@@ -219,9 +229,14 @@ public static class WeaponHandlingModel
         bool isPistol,
         double holdScale,
         double eftAimDrainRate = DefaultAimDrainRate,
-        bool leftStance = false)
+        bool leftStance = false,
+        bool hasLiveSupportOverride = false,
+        double liveSupportReachM = 0.0,
+        double liveSupportDropBelowBoreM = 0.0)
     {
-        double drainPerSec = ComputeAdsHoldingDrainPerSec(in s, rawErgonomics, isPistol, holdScale, leftStance);
+        double drainPerSec = ComputeAdsHoldingDrainPerSec(
+            in s, rawErgonomics, isPistol, holdScale, leftStance,
+            hasLiveSupportOverride, liveSupportReachM, liveSupportDropBelowBoreM);
         double rate = SafeMath.FiniteClamp(eftAimDrainRate, 0.1, 10.0, DefaultAimDrainRate);
         double ratio = drainPerSec / rate;
         return (float)SafeMath.Clamp(ratio * ratio, 0.02, 120.0);
@@ -237,9 +252,14 @@ public static class WeaponHandlingModel
         bool isPistol,
         double holdScale,
         double handsCapacity = DefaultHandsCapacity,
-        bool leftStance = false)
+        bool leftStance = false,
+        bool hasLiveSupportOverride = false,
+        double liveSupportReachM = 0.0,
+        double liveSupportDropBelowBoreM = 0.0)
     {
-        double drain = ComputeAdsHoldingDrainPerSec(in s, rawErgonomics, isPistol, holdScale, leftStance);
+        double drain = ComputeAdsHoldingDrainPerSec(
+            in s, rawErgonomics, isPistol, holdScale, leftStance,
+            hasLiveSupportOverride, liveSupportReachM, liveSupportDropBelowBoreM);
         double cap = SafeMath.FiniteClamp(handsCapacity, 20.0, 300.0, DefaultHandsCapacity);
         return cap / Math.Max(0.15, drain);
     }

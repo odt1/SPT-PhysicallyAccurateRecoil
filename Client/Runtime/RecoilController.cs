@@ -310,6 +310,34 @@ internal static class RecoilController
     private static bool _applyingHandling;
     private static HandlingEvaluation _lastHandlingEval = HandlingEvaluation.Identity;
 
+    // Live first-person LimbIK palm latch per (Ads, LeftStance) posture (4 slots, zero allocations).
+    // Automatically tracks posture-changing hand animations (e.g. unmodded PKM Hip-Fire top carry handle
+    // vs ADS rear-stock cradle, integral-grip weapons, and any modded weapon) without per-weapon hardcoding.
+    internal readonly struct LatchedPostureHands
+    {
+        public readonly bool Valid;
+        public readonly Vector3 FiringHandLocal;
+        public readonly Vector3 SupportHandLocal;
+        public readonly double ReachM;
+        public readonly double SupportDropBelowBoreM;
+
+        public LatchedPostureHands(Vector3 firingHandLocal, Vector3 supportHandLocal, double reachM, double supportDropBelowBoreM)
+        {
+            Valid = true;
+            FiringHandLocal = firingHandLocal;
+            SupportHandLocal = supportHandLocal;
+            ReachM = reachM;
+            SupportDropBelowBoreM = supportDropBelowBoreM;
+        }
+    }
+
+    private static readonly LatchedPostureHands[] _postureHands = new LatchedPostureHands[4];
+    private static int _lastPostureSlot = -1;
+    private static float _postureStableTime;
+    private static bool _hasPrevPalmSample;
+    private static Vector3 _prevLeftPalmLocal;
+    private static Vector3 _prevRightPalmLocal;
+
     // Zero-allocation Recoil & Compensation Visualizer ring buffers (fixed capacity, zero per-frame GC)
     private const int MaxTraceSamples = 240;
     private const int MaxShotSamples = 100;
@@ -376,6 +404,23 @@ internal static class RecoilController
     internal static Weapon? ActiveWeapon => _activeWeapon;
     internal static Player.FirearmController? LocalFirearmController => _localFirearmController;
     internal static ProceduralWeaponAnimation? LocalPwa => _localPwa;
+
+    internal static bool TryGetLivePostureHands(bool ads, bool leftStance, out LatchedPostureHands hands)
+    {
+        int slot = (ads ? 2 : 0) | (leftStance ? 1 : 0);
+        hands = _postureHands[slot];
+        return hands.Valid;
+    }
+
+    private static void ClearLatchedPostureHands()
+    {
+        for (int i = 0; i < _postureHands.Length; i++)
+            _postureHands[i] = default;
+        _lastPostureSlot = -1;
+        _postureStableTime = 0f;
+        _hasPrevPalmSample = false;
+        Simulator.Operator.HasLiveSupportHand = false;
+    }
 
     public static BurstSummary CurrentOrLastBurst => _burstShots > 0
         ? new BurstSummary(
@@ -507,14 +552,18 @@ internal static class RecoilController
         {
             if (IsActive && RecoilSettings.EnablePhysicsHandling.Value)
             {
+                PhysicsOperatorState op = Simulator.Operator;
                 HandlingEvaluation eval = WeaponHandlingModel.EvaluateHandling(
                     Simulator.Snapshot,
                     Simulator.Mods.TotalErgonomics,
                     Simulator.Archetype.IsPistol,
-                    Simulator.Operator.Stance,
+                    op.Stance,
                     RecoilSettings.HandlingInertiaScale.Value,
                     RecoilSettings.MassSwingSwayScale.Value,
-                    Simulator.Operator.LeftStance);
+                    op.LeftStance,
+                    op.HasLiveSupportHand,
+                    op.LiveSupportReachM,
+                    op.LiveSupportDropBelowBoreM);
                 _lastHandlingEval = eval;
                 float adjAimSpeed = Mathf.Clamp(_vanillaAimSpeed * (float)eval.AdsSpeedMult, 0.45f, 8.0f);
                 float adjAimSway = Mathf.Clamp(_vanillaAimSway + (float)eval.AimInSwayAdd, 0f, 1.0f);
@@ -566,6 +615,7 @@ internal static class RecoilController
         _lastHandlingStance = Stance.Standing;
         _lastHandlingLeftStance = false;
         _lastHandlingEval = HandlingEvaluation.Identity;
+        ClearLatchedPostureHands();
         ResetBurstStats();
         ClearVisualizerTrace(clearMouseRates: true);
         Simulator.ClearTransientState();
@@ -600,6 +650,7 @@ internal static class RecoilController
         _recoilThrustN = 0.0;
         _hasVanillaHandling = false;
         _lastHandlingEval = HandlingEvaluation.Identity;
+        ClearLatchedPostureHands();
         ClearVisualizerTrace(clearMouseRates: true);
         Simulator.ClearTransientState();
         SnapshotVersion++;
@@ -900,6 +951,7 @@ internal static class RecoilController
             return;
 
         RecoilSettings.SyncTo(Simulator);
+        ClearLatchedPostureHands();
         var (arch, ammo, mods, diag) = EftWeaponSynthesizer.SynthesizeWeapon(_activeWeapon, _localFirearmController, _localPwa);
         _lastDiag = diag;
         _lastAmmoTemplate = _activeWeapon.CurrentAmmoTemplate;
@@ -1333,14 +1385,18 @@ internal static class RecoilController
 
         try
         {
+            PhysicsOperatorState op = Simulator.Operator;
             HandlingEvaluation eval = WeaponHandlingModel.EvaluateHandling(
                 Simulator.Snapshot,
                 Simulator.Mods.TotalErgonomics,
                 Simulator.Archetype.IsPistol,
-                Simulator.Operator.Stance,
+                op.Stance,
                 RecoilSettings.HandlingInertiaScale.Value,
                 RecoilSettings.MassSwingSwayScale.Value,
-                Simulator.Operator.LeftStance);
+                op.LeftStance,
+                op.HasLiveSupportHand,
+                op.LiveSupportReachM,
+                op.LiveSupportDropBelowBoreM);
             _lastHandlingEval = eval;
             Vector3 sf = pwa.MotionReact.SwayFactors;
             pwa.MotionReact.SwayFactors = new Vector3(
@@ -1364,14 +1420,18 @@ internal static class RecoilController
 
         try
         {
+            PhysicsOperatorState op = Simulator.Operator;
             HandlingEvaluation eval = WeaponHandlingModel.EvaluateHandling(
                 Simulator.Snapshot,
                 Simulator.Mods.TotalErgonomics,
                 Simulator.Archetype.IsPistol,
-                Simulator.Operator.Stance,
+                op.Stance,
                 RecoilSettings.HandlingInertiaScale.Value,
                 RecoilSettings.MassSwingSwayScale.Value,
-                Simulator.Operator.LeftStance);
+                op.LeftStance,
+                op.HasLiveSupportHand,
+                op.LiveSupportReachM,
+                op.LiveSupportDropBelowBoreM);
             _lastHandlingEval = eval;
             pwa.HandsContainer.SwaySpring._dampingRatio = Mathf.Clamp(
                 pwa.HandsContainer.SwaySpring._dampingRatio * (float)eval.SpringDampingMult, 0.25f, 1.5f);
@@ -1398,13 +1458,17 @@ internal static class RecoilController
             double aimDrainRate = physical.StaminaParameters != null
                 ? physical.StaminaParameters.AimDrainRate
                 : WeaponHandlingModel.DefaultAimDrainRate;
+            PhysicsOperatorState op = Simulator.Operator;
             mass = WeaponHandlingModel.ComputePhysicalAimMass(
                 Simulator.Snapshot,
                 Simulator.Mods.TotalErgonomics,
                 Simulator.Archetype.IsPistol,
                 RecoilSettings.AdsStaminaHoldScale.Value,
                 aimDrainRate,
-                Simulator.Operator.LeftStance);
+                op.LeftStance,
+                op.HasLiveSupportHand,
+                op.LiveSupportReachM,
+                op.LiveSupportDropBelowBoreM);
         }
         catch { /* non-fatal */ }
     }
@@ -1609,10 +1673,13 @@ internal static class RecoilController
         op.Ads = pwa.IsAiming;
         op.LeftStance = pwa.LeftStance;
 
-        // Refresh posture-gated handling, sway, and ADS stamina whenever Stance or Shoulder Swap transitions
+        // Sample & latch real LimbIK LeftPalm/RightPalm per (Ads, LeftStance) posture when idle & settled
+        bool liveHandsChanged = UpdateLivePostureHands(player, pwa, _localFirearmController, op, deltaTime);
+
+        // Refresh posture-gated handling, sway, and ADS stamina whenever Stance, Shoulder Swap, or Live Hold transitions
         bool stanceChanged = op.Stance != _lastHandlingStance;
         bool shoulderChanged = op.LeftStance != _lastHandlingLeftStance;
-        if (stanceChanged || shoulderChanged)
+        if (stanceChanged || shoulderChanged || liveHandsChanged)
         {
             _lastHandlingStance = op.Stance;
             _lastHandlingLeftStance = op.LeftStance;
@@ -1622,7 +1689,7 @@ internal static class RecoilController
                 pwa.UpdateSwayFactors();
                 pwa.UpdateSwaySettings();
             }
-            if (shoulderChanged && RecoilSettings.EnablePhysicsArmStamina.Value
+            if ((shoulderChanged || liveHandsChanged) && RecoilSettings.EnablePhysicsArmStamina.Value
                 && pwa.IsAiming && player.Physical != null && _localFirearmController != null)
             {
                 player.Physical.Aim(_localFirearmController.ErgonomicWeight);
@@ -1765,6 +1832,205 @@ internal static class RecoilController
         {
             op.WeaponSkillLevel = ResolveWeaponSkillLevel(player.Skills, _activeWeapon);
         }
+    }
+
+    /// <summary>
+    /// Samples EFT's live IK-solved <c>PlayerBones.LeftPalm</c> and <c>RightPalm</c> into <c>weaponTf</c> local meters
+    /// (canceling <c>RibcageScaleCurrent</c> FOV scaling identically) and latches them per <c>(Ads, LeftStance)</c>
+    /// posture once the weapon animator is idle and both palms are stationary for 220 ms.
+    /// Zero heap allocations; automatically handles posture-changing hand holds (e.g. unmodded PKM Hip-Fire
+    /// top carry handle vs ADS rear-stock cradle) and integral-grip weapons without per-weapon hardcoding.
+    /// </summary>
+    private static bool UpdateLivePostureHands(
+        Player player,
+        ProceduralWeaponAnimation pwa,
+        Player.FirearmController? fc,
+        PhysicsOperatorState op,
+        float deltaTime)
+    {
+        int slot = (op.Ads ? 2 : 0) | (op.LeftStance ? 1 : 0);
+        WeaponPhysicsSnapshot s = Simulator.Snapshot;
+        bool unstockedPistol = Simulator.Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
+
+        bool prevHas = op.HasLiveSupportHand;
+        double prevReach = op.LiveSupportReachM;
+        double prevDrop = op.LiveSupportDropBelowBoreM;
+
+        if (slot != _lastPostureSlot)
+        {
+            _lastPostureSlot = slot;
+            _postureStableTime = 0f;
+            _hasPrevPalmSample = false;
+        }
+
+        if (_postureHands[slot].Valid)
+        {
+            LatchedPostureHands h = _postureHands[slot];
+            if (!unstockedPistol)
+            {
+                op.HasLiveSupportHand = true;
+                op.LiveSupportReachM = h.ReachM;
+                op.LiveSupportDropBelowBoreM = h.SupportDropBelowBoreM;
+            }
+            else
+            {
+                op.HasLiveSupportHand = false;
+            }
+            return prevHas != op.HasLiveSupportHand
+                || Math.Abs(prevReach - op.LiveSupportReachM) > 0.015
+                || Math.Abs(prevDrop - op.LiveSupportDropBelowBoreM) > 0.015;
+        }
+
+        // Not latched yet for this posture: keep static rig active while waiting for idle settle
+        op.HasLiveSupportHand = false;
+        bool changedFromPrev = prevHas;
+
+        if (fc == null || _burstShots > 0 || player.IsSprintEnabled || player.LeftHandInteractionTarget != null)
+        {
+            _postureStableTime = 0f;
+            _hasPrevPalmSample = false;
+            return changedFromPrev;
+        }
+        if (Mathf.Abs(pwa.BlindfireBlender.Value) > 0.25f)
+        {
+            _postureStableTime = 0f;
+            _hasPrevPalmSample = false;
+            return changedFromPrev;
+        }
+        MovementContext? mc = player.MovementContext;
+        if (mc != null && !mc.IsGrounded)
+        {
+            _postureStableTime = 0f;
+            _hasPrevPalmSample = false;
+            return changedFromPrev;
+        }
+        if (fc.IsInReloadOperation() || fc.IsInventoryOpen())
+        {
+            _postureStableTime = 0f;
+            _hasPrevPalmSample = false;
+            return changedFromPrev;
+        }
+        FirearmsAnimator? anim = fc.FirearmsAnimator;
+        if (anim == null || !anim.IsIdling())
+        {
+            _postureStableTime = 0f;
+            _hasPrevPalmSample = false;
+            return changedFromPrev;
+        }
+
+        PlayerSpring? hc = pwa.HandsContainer;
+        Transform? weaponTf = hc != null ? hc.Weapon : null;
+        PlayerBones? bones = player.PlayerBones;
+        Transform? leftPalm = bones != null ? bones.LeftPalm : null;
+        Transform? rightPalm = bones != null ? bones.RightPalm : null;
+        Transform? fp = (fc.CurrentFireport != null && fc.CurrentFireport.Original != null)
+            ? fc.CurrentFireport.Original
+            : (hc != null ? hc.Fireport : null);
+        if (weaponTf == null || leftPalm == null || rightPalm == null || fp == null)
+        {
+            _postureStableTime = 0f;
+            _hasPrevPalmSample = false;
+            return changedFromPrev;
+        }
+
+        if (!EftWeaponSynthesizer.TryGetRigidTransformRelativeTo(fp, weaponTf, out Vector3 fpLocal, out Quaternion fpRot))
+            return changedFromPrev;
+
+        Vector3 fwdLocal = fpRot * Vector3.down;
+        if (fwdLocal.sqrMagnitude < 1e-4f) fwdLocal = new Vector3(0f, -1f, 0f);
+        else fwdLocal.Normalize();
+
+        Vector3 upLocal = fpRot * Vector3.forward;
+        if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
+        else upLocal.Normalize();
+
+        Vector3 rightLocal = Vector3.Cross(upLocal, fwdLocal);
+        if (rightLocal.sqrMagnitude < 1e-4f) rightLocal = fpRot * Vector3.right;
+        else rightLocal.Normalize();
+
+        Vector3 leftLocal = weaponTf.InverseTransformPoint(leftPalm.position);
+        Vector3 rightLocalPos = weaponTf.InverseTransformPoint(rightPalm.position);
+
+        // Sanity-check bounds relative to fireport (rejects mid-equip / holster / off-weapon poses / NaN)
+        float rX = Vector3.Dot(rightLocalPos - fpLocal, rightLocal);
+        float rY = Vector3.Dot(rightLocalPos - fpLocal, upLocal);
+        float rBehind = Vector3.Dot(fpLocal - rightLocalPos, fwdLocal);
+        float lX = Vector3.Dot(leftLocal - fpLocal, rightLocal);
+        float lY = Vector3.Dot(leftLocal - fpLocal, upLocal);
+        float lBehind = Vector3.Dot(fpLocal - leftLocal, fwdLocal);
+        float span = Vector3.Distance(leftLocal, rightLocalPos);
+
+        if (float.IsNaN(rX) || float.IsNaN(lX)
+            || Mathf.Abs(rX) > 0.14f || rY < -0.24f || rY > 0.10f || rBehind < 0.05f || rBehind > 1.35f
+            || Mathf.Abs(lX) > 0.20f || lY < -0.24f || lY > 0.24f || lBehind < -0.02f || lBehind > 1.45f
+            || span > 0.72f)
+        {
+            _postureStableTime = 0f;
+            _hasPrevPalmSample = false;
+            return changedFromPrev;
+        }
+
+        if (!_hasPrevPalmSample)
+        {
+            _prevLeftPalmLocal = leftLocal;
+            _prevRightPalmLocal = rightLocalPos;
+            _hasPrevPalmSample = true;
+            _postureStableTime = 0f;
+            return changedFromPrev;
+        }
+
+        float dt = Mathf.Clamp(deltaTime, 0.001f, 0.1f);
+        float maxMove = Mathf.Max(0.004f, 0.045f * dt);
+        if (Vector3.Distance(leftLocal, _prevLeftPalmLocal) > maxMove
+            || Vector3.Distance(rightLocalPos, _prevRightPalmLocal) > maxMove)
+        {
+            _prevLeftPalmLocal = leftLocal;
+            _prevRightPalmLocal = rightLocalPos;
+            _postureStableTime = 0f;
+            return changedFromPrev;
+        }
+
+        _prevLeftPalmLocal = leftLocal;
+        _prevRightPalmLocal = rightLocalPos;
+        _postureStableTime += dt;
+        if (_postureStableTime < 0.22f)
+            return changedFromPrev;
+
+        // Reference LeftPalm directly to buttpad plane (pivotBoreLocal) so effLopM + reachM == exact buttpad-to-palm Z
+        // with zero double-counting of RightPalm vs mod_pistol_grip screw offset!
+        Vector3 pivotBoreLocal = fpLocal - fwdLocal * (float)s.MuzzleDistM;
+        double reachM;
+        if (s.ArmRig.Active)
+        {
+            double zLeftFromButtpad = Vector3.Dot(leftLocal - pivotBoreLocal, fwdLocal);
+            reachM = SafeMath.Clamp(zLeftFromButtpad - s.EffectiveLopM, -0.22, 0.60);
+        }
+        else
+        {
+            reachM = SafeMath.Clamp(Vector3.Dot(leftLocal - rightLocalPos, fwdLocal) - 0.04, -0.22, 0.60);
+        }
+        double dropBelowBoreM = SafeMath.Clamp(-Vector3.Dot(leftLocal - fpLocal, upLocal), -0.20, 0.22);
+
+        _postureHands[slot] = new LatchedPostureHands(rightLocalPos, leftLocal, reachM, dropBelowBoreM);
+        if (!unstockedPistol)
+        {
+            op.HasLiveSupportHand = true;
+            op.LiveSupportReachM = reachM;
+            op.LiveSupportDropBelowBoreM = dropBelowBoreM;
+        }
+
+        if (RecoilSettings.VerboseLogging.Value)
+        {
+            string modeTag = $"{(op.LeftStance ? "L-Swap" : "R-Sh")} {(op.Ads ? "ADS" : "Hip")}";
+            string holdKind = dropBelowBoreM < -0.025
+                ? $"OVER-BORE +{-dropBelowBoreM * 100:F1}cm"
+                : (reachM < 0.08 ? "REAR-STOCK" : "UNDER-BORE");
+            Plugin.Log.LogInfo(
+                $"[Hands] Latched {Simulator.Archetype.Name} ({modeTag}): reach={reachM * 100:+0.0;-0.0;0.0}cm " +
+                $"drop={dropBelowBoreM * 100:+0.0;-0.0;0.0}cm ({holdKind}) | L=({lX * 100:+0.0;-0.0;0.0},{lY * 100:+0.0;-0.0;0.0}cm)");
+        }
+
+        return true;
     }
 
     private static int ResolveWeaponSkillLevel(SkillManager skills, Weapon weapon)

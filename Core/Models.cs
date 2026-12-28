@@ -371,6 +371,13 @@ public sealed class PhysicsOperatorState
     public bool ArmInjured { get; set; } = false;
     public double TorsoCompliance { get; set; } = 1.0;
     public bool LeftStance { get; set; } = false;
+
+    // Optional live first-person animated support-hand hold sampled from EFT LimbIK palms
+    // and latched per (Ads, LeftStance) posture (e.g. PKM Hip-Fire top carry handle vs ADS under-stock cradle).
+    // False by default for static previews, weapon inspector, and headless unit tests.
+    public bool HasLiveSupportHand { get; set; } = false;
+    public double LiveSupportReachM { get; set; } = 0.28;
+    public double LiveSupportDropBelowBoreM { get; set; } = 0.045;
 }
 
 public sealed class GameAssistConfig

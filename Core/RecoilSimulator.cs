@@ -738,7 +738,9 @@ public sealed class RecoilSimulator
         double effYawDisc = yawDisc * unanchoredYawMult * rapidGripShift * s.GripYawJitterMult;
         if (!StrictSandboxParity)
         {
-            TwoArmEvaluation liveArm = SupportArmBiomechanics.EvaluatePosture(in s.ArmRig, Operator.LeftStance, Operator.Ads);
+            TwoArmEvaluation liveArm = SupportArmBiomechanics.EvaluatePosture(
+                in s.ArmRig, Operator.LeftStance, Operator.Ads,
+                Operator.HasLiveSupportHand, Operator.LiveSupportReachM, Operator.LiveSupportDropBelowBoreM);
             effYawDisc *= liveArm.YawScatterMult;
             double hipScale = SafeMath.FiniteClamp(Multipliers.HipfirePenaltyScale, 0.0, 2.0, 1.0);
             double moveScale = SafeMath.FiniteClamp(Multipliers.MovementPenaltyScale, 0.0, 2.0, 1.0);
@@ -1063,12 +1065,26 @@ public sealed class RecoilSimulator
 
         // Live two-arm biomechanics for current Shoulder (Right / Left Swapped) & Aim (ADS / Hip-Fire):
         // Snapshot.HandLeverage already includes baseline Right-ADS CombinedLeverageMult, so compute exact
-        // live ratio when the player switches to LeftStance or Hip-Fire (and add Long-LOP supported bonus).
+        // live ratio when the player switches to LeftStance, Hip-Fire, or a posture-repositioned animated hold
+        // (e.g. PKM Hip-Fire top carry handle vs ADS rear-stock cradle).
         TwoArmEvaluation liveArm = StrictSandboxParity
             ? TwoArmEvaluation.Neutral
-            : SupportArmBiomechanics.EvaluatePosture(in s.ArmRig, Operator.LeftStance, Operator.Ads);
+            : SupportArmBiomechanics.EvaluatePosture(
+                in s.ArmRig, Operator.LeftStance, Operator.Ads,
+                Operator.HasLiveSupportHand, Operator.LiveSupportReachM, Operator.LiveSupportDropBelowBoreM);
         double baseCombLev = Math.Max(0.25, s.SupportArm.LeverageEfficiency * s.FiringArm.LeverageEfficiency);
         double liveArmLevRatio = StrictSandboxParity ? 1.0 : (liveArm.CombinedLeverageMult / baseCombLev);
+        double liveReachRatio = 1.0;
+        if (!StrictSandboxParity && Operator.HasLiveSupportHand && !unstockedPistol)
+        {
+            double bullpupShift = (Archetype.IsBullpup && s.ActiveStockType != StockType.FoldedOrNone) ? 0.05 : 0.0;
+            double reachHalf = SafeMath.FiniteClamp(Multipliers.ReachInfluenceHalfSpan, 0.0, 0.40, 0.15);
+            double baseReachFactor = SafeMath.Clamp((s.EffectiveHandguardReachM + bullpupShift) / 0.28, 1.0 - reachHalf, 1.0 + reachHalf);
+            double clampedLiveReach = SafeMath.Clamp(Operator.LiveSupportReachM, 0.04, 0.56);
+            double rearFloor = Math.Max(0.55, 1.0 - reachHalf * 2.2);
+            double liveReachFactor = SafeMath.Clamp((clampedLiveReach + bullpupShift) / 0.28, rearFloor, 1.0 + reachHalf);
+            liveReachRatio = SafeMath.Clamp(liveReachFactor / Math.Max(0.40, baseReachFactor), 0.62, 1.38);
+        }
         bool isSupportedStance = Operator.Stance == Stance.Prone
             || Operator.Stance == Stance.Mounted
             || Operator.Stance == Stance.BipodLoaded
@@ -1081,8 +1097,8 @@ public sealed class RecoilSimulator
         // (Angled / Canted45 grips) and keeps global Ergonomics focused on sight settling & lateral steadiness
         // rather than overpowering heavy recoil furniture on vertical climb.
         double ergoPitchFactor = StrictSandboxParity ? effErgoFactor : (1.0 + (effErgoFactor - 1.0) * 0.35);
-        double ctrlPitch = s.HandLeverage * liveArmLevRatio * supportedLopBoost * ergoPitchFactor * kM * gripLock;
-        double ctrlYaw = s.HandLeverageYaw * liveArmLevRatio * supportedLopBoost * effErgoFactor * kM * gripLock;
+        double ctrlPitch = s.HandLeverage * liveArmLevRatio * liveReachRatio * supportedLopBoost * ergoPitchFactor * kM * gripLock;
+        double ctrlYaw = s.HandLeverageYaw * liveArmLevRatio * liveReachRatio * supportedLopBoost * effErgoFactor * kM * gripLock;
 
         if (StrictSandboxParity)
         {

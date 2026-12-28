@@ -286,6 +286,20 @@ public static class SupportArmBiomechanics
     /// Zero allocations (~25 ns).
     /// </summary>
     public static TwoArmEvaluation EvaluatePosture(in TwoArmRigParams rig, bool leftStance, bool ads)
+        => EvaluatePosture(in rig, leftStance, ads, hasLiveSupportOverride: false, liveSupportReachM: 0.0, liveSupportDropBelowBoreM: 0.0);
+
+    /// <summary>
+    /// Overload accepting a live posture-latched support hand position (in meters relative to firing hand and bore)
+    /// so weapons whose animation repositions the left hand between Hip-Fire and ADS (e.g. PKM top carry handle
+    /// vs rear buttstock cradle) update arm biomechanics and over-bore leverage automatically.
+    /// </summary>
+    public static TwoArmEvaluation EvaluatePosture(
+        in TwoArmRigParams rig,
+        bool leftStance,
+        bool ads,
+        bool hasLiveSupportOverride,
+        double liveSupportReachM,
+        double liveSupportDropBelowBoreM)
     {
         if (!rig.Active || rig.BiomechScale <= 1e-4)
         {
@@ -307,10 +321,15 @@ public static class SupportArmBiomechanics
 
         double scale = SafeMath.FiniteClamp(rig.BiomechScale, 0.0, 2.0, 1.0);
         double effLop = SafeMath.FiniteClamp(rig.EffectiveLopM, 0.16, 0.46, rig.IsBullpup ? DefaultBullpupLopM : DefaultConventionalLopM);
-        double reach = SafeMath.FiniteClamp(rig.EffectiveReachM, 0.12, 0.60, 0.28);
+        double reach = hasLiveSupportOverride
+            ? SafeMath.FiniteClamp(liveSupportReachM, -0.22, 0.60, rig.EffectiveReachM)
+            : SafeMath.FiniteClamp(rig.EffectiveReachM, 0.12, 0.60, 0.28);
+        double supportDropM = hasLiveSupportOverride
+            ? SafeMath.FiniteClamp(liveSupportDropBelowBoreM, -0.20, 0.22, rig.SupportHandDropM)
+            : rig.SupportHandDropM;
         double pgFit = SafeMath.FiniteClamp(rig.PistolGripFit, 0.0, 1.0, 0.5);
 
-        SupportArmEvaluation left = EvaluateLeftArmInternal(effLop, reach, rig.SupportHandDropM, leftStance, ads, scale);
+        SupportArmEvaluation left = EvaluateLeftArmInternal(effLop, reach, supportDropM, leftStance, ads, scale);
         FiringArmEvaluation right = EvaluateRightArmInternal(effLop, rig.FiringHandDropM, rig.IsBullpup, pgFit, leftStance, ads, scale);
 
         static double Blend(double v, double sc) => 1.0 + (v - 1.0) * sc;
@@ -376,25 +395,26 @@ public static class SupportArmBiomechanics
         bool ads,
         double scale)
     {
-        double zHand = SafeMath.Clamp(effLopM + reachM, 0.32, 0.98);
-        double dy = SafeMath.FiniteClamp(handDropBelowBoreM, -0.05, 0.18, 0.045);
+        double zHand = SafeMath.Clamp(effLopM + reachM, 0.14, 0.98);
+        double dy = SafeMath.FiniteClamp(handDropBelowBoreM, -0.18, 0.20, 0.045);
 
         // Shoulder-to-support-hand vector depends on shoulder pocket & ADS vs point-fire:
         // - Right ADS: Left shoulder across chest (dX = 24.0 cm), protracted +16.5 cm forward via bladed ~33 deg stance + pocket compression.
         // - Left Swap ADS: Left shoulder is directly behind the left pocket (dX = 4.5 cm), losing bladed protraction,
         //   partially offset by EFT's -6 cm LeftStance pull-in -> net shoulder fwd ~ +8.0 cm.
-        // - Hip-Fire (!ads): Gun sits ~4 cm farther forward against upper pectoral, torso slightly squared.
+        // - Hip-Fire (!ads): Gun drops lower against upper pectoral (~1.2 cm farther forward, torso slightly squared)
+        //   without falsely locking long LMGs like kitted PKP to 180 deg straight-arm.
         double latM;
         double fwdOffsetM;
         if (!leftStance)
         {
             latM = ads ? PmcShoulderLatM : (PmcShoulderLatM - 0.020);
-            fwdOffsetM = ads ? PmcShoulderFwdM : (PmcShoulderFwdM - 0.040);
+            fwdOffsetM = ads ? PmcShoulderFwdM : (PmcShoulderFwdM - 0.012);
         }
         else
         {
             latM = PmcSameSideLatM + 0.010;
-            fwdOffsetM = ads ? 0.080 : 0.040;
+            fwdOffsetM = ads ? 0.080 : 0.068;
         }
 
         double dz = Math.Max(0.05, zHand - fwdOffsetM);
@@ -420,11 +440,15 @@ public static class SupportArmBiomechanics
         else
             zone = SupportArmZone.Tucked;
 
-        // 1. Recoil Leverage Efficiency (inverted-U): gentle +1% sweet peak around 138 deg, rolls off past 155 deg
+        // 1. Recoil Leverage Efficiency (inverted-U): gentle +1% sweet peak around 138 deg, rolls off past 155 deg.
+        //    When holding an over-barrel handle (e.g. PKM top carry handle >2.5 cm ABOVE bore), upward muzzle flip
+        //    cannot be braced from underneath, so leverage rolls off smoothly with above-bore height.
         double sweetPeak = 1.0 + 0.010 * Math.Exp(-Math.Pow((elbowDeg - 138.0) / 18.0, 2.0));
         double hyperExcess = Math.Max(0.0, ext - 0.975);
         double hyperDrop = Math.Min(0.26, hyperExcess * 1.65 + Math.Max(0.0, overExtM) * 1.40);
-        double rawLevEff = SafeMath.Clamp(sweetPeak - hyperDrop, 0.74, 1.02);
+        double aboveBoreM = Math.Max(0.0, -dy - 0.025);
+        double overBorePen = Math.Min(0.18, aboveBoreM * 1.85);
+        double rawLevEff = SafeMath.Clamp(sweetPeak - hyperDrop - overBorePen, 0.68, 1.02);
 
         // 2. Shoulder Shock-Absorption Damping Efficiency
         double rawDampEff = SafeMath.Clamp(1.0 - Math.Max(0.0, elbowDeg - 152.0) * 0.0055 - Math.Max(0.0, overExtM) * 0.85, 0.80, 1.0);

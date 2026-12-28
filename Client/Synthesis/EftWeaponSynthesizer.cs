@@ -966,6 +966,7 @@ internal static class EftWeaponSynthesizer
                 Vector3 pistolGripRigidPos = Vector3.zero;
                 bool hasPistolGripBone = false;
                 bool pistolGripFromRightPose = false;
+                bool pistolGripFromRightMarker = false;
 
                 if (ccv != null)
                 {
@@ -1025,6 +1026,18 @@ internal static class EftWeaponSynthesizer
                     if (rightLocal.sqrMagnitude < 1e-4f) rightLocal = fireportRigidRot * Vector3.right;
                     else rightLocal.Normalize();
 
+                    // Priority 4: Centerline-validated weapon_R_IK_marker / weapon_R_hand_marker on integral-grip
+                    // weapons (ASh-12, M249, TRG M10, Glock 18C), rejecting off-side T-pose dummies (|X| > 12 cm).
+                    if (!hasPistolGripBone
+                        && GripPoseAnalyzer.TryFindWeaponRightHandMarker(
+                            weaponTf, fireportRigidPos, rightLocal, fwdLocal,
+                            out _, out Vector3 rMarkerPos))
+                    {
+                        pistolGripRigidPos = rMarkerPos;
+                        hasPistolGripBone = true;
+                        pistolGripFromRightMarker = true;
+                    }
+
                     bool unstockedPistol = arch.IsPistol && !hasEffectiveStock;
                     double fpDot = Vector3.Dot(fireportRigidPos, fwdLocal);
                     double measuredMuzzleDist;
@@ -1063,9 +1076,11 @@ internal static class EftWeaponSynthesizer
                     double measuredButtpadDropM = 0.0;
                     if (hasPistolGripBone)
                     {
-                        // Real 3D firing-hand palm drop below bore line (mod_pistol_grip screw sits ~3.2 cm above palm)
+                        // Real 3D firing-hand palm drop below bore line (mod_pistol_grip screw sits ~3.2 cm above palm;
+                        // GripPose and weapon_R_*_marker already sit at the palm center).
+                        bool isPalmAnchor = pistolGripFromRightPose || pistolGripFromRightMarker;
                         double firingDrop = -Vector3.Dot(pistolGripRigidPos - fireportRigidPos, upLocal)
-                            + (pistolGripFromRightPose ? 0.0 : 0.032);
+                            + (isPalmAnchor ? 0.0 : 0.032);
                         if (firingDrop >= 0.025 && firingDrop <= 0.15)
                             mods.MeasuredFiringHandDropM = firingDrop;
 
@@ -1091,8 +1106,8 @@ internal static class EftWeaponSynthesizer
                             }
                         }
 
-                        // Exact physical distance from firing hand (PistolGrip socket or Right GripPose palm) to Fireport
-                        // + true 3D buttpad-to-grip LOP (or default 28/33cm shoulder offset when stock is integral).
+                        // Exact physical distance from firing hand (PistolGrip socket, Right GripPose, or Right IK marker)
+                        // to Fireport + true 3D buttpad-to-grip LOP (or default 32/35cm shoulder offset when stock is integral).
                         double pgToMuzzle = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
                         double palmTrimMuz = pistolGripFromRightPose ? 0.02 : 0.0;
                         double shoulderBehindGrip = unstockedPistol
@@ -1103,7 +1118,7 @@ internal static class EftWeaponSynthesizer
                                     : ((arch.IsBullpup ? SupportArmBiomechanics.DefaultBullpupLopM : SupportArmBiomechanics.DefaultConventionalLopM) - palmTrimMuz))
                                 : (0.10 - palmTrimMuz));
                         measuredMuzzleDist = pgToMuzzle + shoulderBehindGrip;
-                        string pgSrcTag = pistolGripFromRightPose ? "rPoseToFp" : "pgToFp";
+                        string pgSrcTag = pistolGripFromRightPose ? "rPoseToFp" : (pistolGripFromRightMarker ? "rMkrToFp" : "pgToFp");
                         string shTag = hasMeasuredLop3D ? $"lop3D={measuredBaseLopM * 100:F1}cm" : $"sh={shoulderBehindGrip * 100:F0}cm";
                         originTag = $"{pgSrcTag}={pgToMuzzle * 100:F1}cm+{shTag}";
                     }
@@ -1235,24 +1250,31 @@ internal static class EftWeaponSynthesizer
                                     TryFindEmptySlotBone(ccv, "mod_foregrip", out excludeFgBone);
 
                                 Transform? bareSupportTf = null;
+                                Vector3 bareLeftPos = Vector3.zero;
+                                bool hasBareLeftPos = false;
                                 string bareTag = "bare-3D";
                                 if (GripPoseAnalyzer.TryFindDeepestHandPose(weaponTf, GripPose.EHand.Left, excludeFgBone, out Transform? bareLeftPose)
-                                    && bareLeftPose != null)
+                                    && bareLeftPose != null
+                                    && TryGetRigidTransformRelativeTo(bareLeftPose, weaponTf, out bareLeftPos, out _))
                                 {
                                     bareSupportTf = bareLeftPose;
+                                    hasBareLeftPos = true;
                                     bareTag = "bare-3D";
                                 }
-                                else if (GripPoseAnalyzer.TryFindWeaponLeftHandMarker(weaponTf, out Transform? bareIkMarker)
+                                else if (GripPoseAnalyzer.TryFindWeaponLeftHandMarker(
+                                    weaponTf, fireportRigidPos, rightLocal, fwdLocal,
+                                    out Transform? bareIkMarker, out bareLeftPos)
                                     && bareIkMarker != null)
                                 {
-                                    // Bare receivers/barrels with no GripPose (e.g. unmodded PKM at 18.4 cm, M249)
-                                    // anchor EFT's left hand at weapon_L_hand_marker / weapon_L_IK_marker!
+                                    // Bare receivers/barrels with no GripPose use centerline-validated weapon_L_*_marker
+                                    // (off-side dummy markers like PKM's -16.9 cm side marker are rejected here and
+                                    // resolved dynamically from live PlayerBones.LeftPalm in first-person).
                                     bareSupportTf = bareIkMarker;
+                                    hasBareLeftPos = true;
                                     bareTag = "bare-IK";
                                 }
 
-                                if (bareSupportTf != null
-                                    && TryGetRigidTransformRelativeTo(bareSupportTf, weaponTf, out Vector3 bareLeftPos, out _))
+                                if (bareSupportTf != null && hasBareLeftPos)
                                 {
                                     double bareAheadM = hasPistolGripBone
                                         ? Vector3.Dot(bareLeftPos - pistolGripRigidPos, fwdLocal)
@@ -1631,6 +1653,11 @@ internal static class EftWeaponSynthesizer
             {
                 hasFiringHand = GetRigidPos(rPose, out firingHandLocal);
             }
+            else if (GripPoseAnalyzer.TryFindWeaponRightHandMarker(weaponTf, fpLocal, rightLocal, fwdLocal, out _, out Vector3 rMarkerPos))
+            {
+                firingHandLocal = rMarkerPos;
+                hasFiringHand = true;
+            }
 
             bool hasSupportHand = false;
             Vector3 supportHandLocal = Vector3.zero;
@@ -1647,10 +1674,20 @@ internal static class EftWeaponSynthesizer
                     hasSupportHand = GetRigidPos(lPose, out supportHandLocal);
                     supportTag = "bare-3D";
                 }
-                else if (GripPoseAnalyzer.TryFindWeaponLeftHandMarker(weaponTf, out Transform? lMarker) && lMarker != null)
+                else if (GripPoseAnalyzer.TryFindWeaponLeftHandMarker(weaponTf, fpLocal, rightLocal, fwdLocal, out _, out Vector3 lMarkerPos))
                 {
-                    hasSupportHand = GetRigidPos(lMarker, out supportHandLocal);
+                    supportHandLocal = lMarkerPos;
+                    hasSupportHand = true;
                     supportTag = "bare-IK";
+                }
+                else if (hasFiringHand)
+                {
+                    // Static preview fallback when weapon_L_*_marker is off-center (e.g. bare PKM at -16.9 cm):
+                    // anchor along the bore centerline at EffectiveHandguardReachM rather than floating off-weapon.
+                    float estReach = (float)SafeMath.Clamp(snapshot.EffectiveHandguardReachM, 0.14, Math.Max(0.20, snapshot.MuzzleDistM - 0.12));
+                    supportHandLocal = firingHandLocal + fwdLocal * estReach;
+                    hasSupportHand = true;
+                    supportTag = "est-hold";
                 }
             }
 

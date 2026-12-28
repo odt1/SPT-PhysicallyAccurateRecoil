@@ -2656,6 +2656,65 @@ internal static class Program
         Assert(peakShockHip < peakShockAds * 0.65,
             $"Hip-Fire must sharply reduce cheek-weld shock vs ADS: {peakShockHip:F3}d vs {peakShockAds:F3}d");
 
-        Console.WriteLine($"[PASS] Two-Arm PMC Biomechanics (L+R+LOP+Swap+Hip): PKM_L={pkmBare.ElbowAngleDeg:F0}d SPEAR_L={spearOpt.ElbowAngleDeg:F0}d PKP_L={pkpExt.ElbowAngleDeg:F0}d | Cramp22_R={sCrampBadPg.FiringArm.ElbowAngleDeg:F0}d Long40_R={sLongLop.FiringArm.ElbowAngleDeg:F0}d | SwapPKP_L={rightAds.Left.ElbowAngleDeg:F0}->{leftAds.Left.ElbowAngleDeg:F0}d(hold {holdRight:F0}->{holdLeft:F0}s) | HipCheek={peakShockAds:F2}->{peakShockHip:F2}d!");
+        // G. Generalized Live Posture Hand Override & Hip-Fire Calibration (PKM carry handle vs rear stock, Kitted PKP Hip-Fire)
+        // 1) Kitted PKP (36cm LOP + 35.4cm reach) stays Extended in Right Hip-Fire (not falsely 180d OverExtended!)
+        var pkpRig = new TwoArmRigParams(
+            active: true, effectiveLopM: 0.36, effectiveReachM: 0.354,
+            supportHandDropM: 0.065, firingHandDropM: 0.075,
+            isBullpup: false, isLeftCantedGrip: false, pistolGripFit: 0.6, biomechScale: 1.0);
+        var pkpHip = SupportArmBiomechanics.EvaluatePosture(in pkpRig, leftStance: false, ads: false);
+        var pkpSwap = SupportArmBiomechanics.EvaluatePosture(in pkpRig, leftStance: true, ads: true);
+        Assert(pkpHip.Left.Zone == SupportArmZone.Extended && pkpHip.Left.OverExtensionM <= 0.0001,
+            $"Kitted PKP Right Hip-Fire must stay Extended (not falsely OverExtended): {pkpHip.Left.ElbowAngleDeg:F1}d ({pkpHip.Left.Zone}, +{pkpHip.Left.OverExtensionM * 100:F1}cm)");
+        Assert(pkpSwap.Left.Zone == SupportArmZone.OverExtended,
+            $"Kitted PKP Left-Shoulder swap must still lock OverExtended: {pkpSwap.Left.ElbowAngleDeg:F1}d ({pkpSwap.Left.Zone})");
+
+        // 2) Generalized Over-Bore Support Handle (e.g. PKM Hip-Fire top carry handle at +10cm above bore) vs Under-Bore Hold
+        var pkmRig = new TwoArmRigParams(
+            active: true, effectiveLopM: 0.33, effectiveReachM: 0.22,
+            supportHandDropM: 0.045, firingHandDropM: 0.075,
+            isBullpup: false, isLeftCantedGrip: false, pistolGripFit: 0.5, biomechScale: 1.0);
+        var pkmUnderBore = SupportArmBiomechanics.EvaluatePosture(
+            in pkmRig, leftStance: false, ads: false,
+            hasLiveSupportOverride: true, liveSupportReachM: 0.24, liveSupportDropBelowBoreM: +0.045);
+        var pkmCarryHandle = SupportArmBiomechanics.EvaluatePosture(
+            in pkmRig, leftStance: false, ads: false,
+            hasLiveSupportOverride: true, liveSupportReachM: 0.24, liveSupportDropBelowBoreM: -0.100);
+        var pkmAdsRearStock = SupportArmBiomechanics.EvaluatePosture(
+            in pkmRig, leftStance: false, ads: true,
+            hasLiveSupportOverride: true, liveSupportReachM: -0.08, liveSupportDropBelowBoreM: +0.080);
+
+        Assert(pkmCarryHandle.Left.LeverageEfficiency < pkmUnderBore.Left.LeverageEfficiency * 0.90,
+            $"Over-bore carry handle (+10cm above bore) must attenuate vertical leverage vs under-bore hold: {pkmCarryHandle.Left.LeverageEfficiency:F3} vs {pkmUnderBore.Left.LeverageEfficiency:F3}");
+        Assert(pkmAdsRearStock.Left.Zone == SupportArmZone.Tucked && pkmAdsRearStock.Left.ElbowAngleDeg < 85.0,
+            $"PKM ADS rear-stock cradle (-8cm reach) must classify as Tucked (<85d): {pkmAdsRearStock.Left.ElbowAngleDeg:F1}d ({pkmAdsRearStock.Left.Zone})");
+        Assert(pkmAdsRearStock.CombinedStaminaHoldMult < pkmCarryHandle.CombinedStaminaHoldMult,
+            $"Tucked rear-stock hold must have lower isometric stamina mult than outstretched carry handle: {pkmAdsRearStock.CombinedStaminaHoldMult:F3} vs {pkmCarryHandle.CombinedStaminaHoldMult:F3}");
+
+        // 3) RecoilSimulator live support-hand override: shorter rear-stock ADS reach climbs more than forward handguard hold!
+        double RunLiveHandBurst(bool adsPosture, double liveReachM, double liveDropM)
+        {
+            var sim = new RecoilSimulator(arSpec, arAmmo, arOptMods, seed: 77, strictSandboxParity: false);
+            sim.Operator.Ads = adsPosture;
+            sim.Operator.HasLiveSupportHand = true;
+            sim.Operator.LiveSupportReachM = liveReachM;
+            sim.Operator.LiveSupportDropBelowBoreM = liveDropM;
+            for (int i = 0; i < 6; i++)
+            {
+                sim.FireShot();
+                for (int t = 0; t < 4; t++) sim.Step(0.01875, isTriggerHeld: true);
+            }
+            for (int t = 0; t < 40; t++) sim.Step(0.02, isTriggerHeld: false);
+            return sim.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+        }
+        double climbForwardUnder = RunLiveHandBurst(adsPosture: true, liveReachM: 0.30, liveDropM: +0.045);
+        double climbCarryOver = RunLiveHandBurst(adsPosture: true, liveReachM: 0.30, liveDropM: -0.100);
+        double climbRearStock = RunLiveHandBurst(adsPosture: true, liveReachM: -0.06, liveDropM: +0.080);
+        Assert(climbCarryOver > climbForwardUnder * 1.06,
+            $"Over-bore carry handle must climb noticeably more than same-reach under-bore grip: {climbCarryOver:F2}d vs {climbForwardUnder:F2}d");
+        Assert(climbRearStock > climbForwardUnder * 1.15,
+            $"Rear-stock cradle (-6cm reach) must climb noticeably more than 30cm forward handguard hold: {climbRearStock:F2}d vs {climbForwardUnder:F2}d");
+
+        Console.WriteLine($"[PASS] Two-Arm PMC Biomechanics (L+R+LOP+Swap+Hip+LiveHold): PKM_L={pkmBare.ElbowAngleDeg:F0}d SPEAR_L={spearOpt.ElbowAngleDeg:F0}d PKP_Hip={pkpHip.Left.ElbowAngleDeg:F0}d({pkpHip.Left.Zone}) | CarryLev={pkmCarryHandle.Left.LeverageEfficiency:F2}x RearAds={pkmAdsRearStock.Left.ElbowAngleDeg:F0}d({pkmAdsRearStock.Left.Zone}) Climb={climbForwardUnder:F2}->{climbCarryOver:F2}/{climbRearStock:F2}d!");
     }
 }
