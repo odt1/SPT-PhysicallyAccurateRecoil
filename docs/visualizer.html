@@ -549,18 +549,18 @@
     thrustN: 0,
     particles: [],
     waveHistory: [],
-    // PAR dynamic state (mirrors Core RecoilSimulator: elastic + torso yield + uncomp assist buffer + mouse aim)
+    // PAR dynamic state (mirrors Core RecoilSimulator: exact raised-cosine CDF 3-stage integration + Burgers yield)
     par: {
       z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0,
       tp: 0, ty: 0, uncompP: 0, uncompY: 0, aimP: 0, aimY: 0, rawTp: 0, rawTy: 0,
       bcg: 0, firingTime: 0, idleTime: 99, burstShots: 0, pulledDeg: 0,
-      pulses: [], shots: [], rawShots: []
+      pulses: [], shots: [], rawShots: [], trace: []
     },
     // Vanilla EFT state (auto-comp after shot 3, non-comp-aware auto-recovery, 6x laser hipfire magic, no roll)
     van: {
       z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0,
       tp: 0, ty: 0, aimP: 0, aimY: 0, idleTime: 99, shotN: 0, pulledDeg: 0,
-      shots: []
+      shots: [], trace: []
     }
   };
 
@@ -769,16 +769,18 @@
     const tauY1 = r.pTot * (shLat * 0.34 + r.asymYawLeverM) + gauss() * r.pTot * yawDisp;
     const rollPost = r.stance === 'standing' ? 1.0 : (r.stance === 'crouched' ? 0.5 : 0.2);
     const rollMult = clamp(1 + (r.railClutter * 0.90 + r.topHeavy * 0.95) * rollPost - r.keelBonus * 0.70, 0.65, 2.5);
-    const tauR1 = (gauss() * r.pTot * 0.005 + (r.topHeavy * 0.014 * gauss())) * rollMult;
+    // Top-heavy towers and off-axis rail clutter generate visible roll snap on every shot!
+    const topHeavyRollKick = r.topHeavy * r.pTot * 0.0040 * (gauss() * 0.7 + (Math.random() < 0.5 ? 0.65 : -0.65));
+    const tauR1 = (gauss() * r.pTot * 0.0032 + topHeavyRollKick) * rollMult;
 
     state.par.burstShots = state.par.idleTime > 0.25 ? 1 : state.par.burstShots + 1;
     state.par.idleTime = 0;
     state.van.idleTime = 0;
 
-    state.par.pulses.push({ t0: state.simTime, dur: 0.004, fz: pS1, tp: tauP1, ty: tauY1, tr: tauR1, stage: 1 });
+    state.par.pulses.push({ t0: state.simTime, dur: 0.0025, fz: pS1, tp: tauP1, ty: tauY1, tr: tauR1, stage: 1 });
     if (pS2 > 0.01) {
-      state.par.pulses.push({ t0: state.simTime + r.bcgTime, dur: 0.012, fz: pS2, tp: tauP2, ty: gauss() * pS2 * yawDisp, tr: gauss() * pS2 * 0.003 * rollMult, stage: 2 });
-      state.par.pulses.push({ t0: state.simTime + r.bcgTime * 2.4, dur: 0.014, fz: pS3, tp: tauP3, ty: 0, tr: 0, stage: 3 });
+      state.par.pulses.push({ t0: state.simTime + r.bcgTime, dur: 0.010, fz: pS2, tp: tauP2, ty: gauss() * pS2 * yawDisp, tr: gauss() * pS2 * 0.003 * rollMult, stage: 2 });
+      state.par.pulses.push({ t0: state.simTime + r.bcgTime * 2.4, dur: 0.012, fz: pS3, tp: tauP3, ty: 0, tr: 0, stage: 3 });
     }
 
     // Dynamic firing stamina drain (10% soft floor!)
@@ -800,22 +802,29 @@
       });
     }
 
-    // 2. Vanilla EFT Approximation (big initial kick, strong auto-comp after shot 3, 6x laser hipfire magic, ignores top-heavy/clutter!)
+    // 2. Vanilla EFT Approximation (realistic EFT recoil: initial 3-shot jump, then heavy auto-comp plateau,
+    //    6x laser hipfire magic, ignores 3D CoM/top-heavy roll/clutter, fixed spring return to 0)
     state.van.shotN++;
-    const vanLaserBuff = (!ads && laserOn) ? 0.35 : (!ads ? 1.55 : 1.0);
-    const vanStance = r.stance === 'bipod' ? 0.30 : (r.stance === 'prone' ? 0.55 : (r.stance === 'crouched' ? 0.78 : 1.0));
-    const vanAutoRamp = state.van.shotN <= 3 ? 1.25 : (state.van.shotN <= 6 ? 0.55 : 0.20);
-    const vanKick = (0.018 + r.pTot * 0.0022) * (r.hasStock ? 1.0 : 1.8) * vanStance * vanLaserBuff;
-    state.van.vp += vanKick * 18 * vanAutoRamp;
-    state.van.tp += vanKick * 0.65 * vanAutoRamp;
-    state.van.vy += gauss() * vanKick * 10;
-    state.van.vz += 0.32;
+    const vanLaserBuff = (!ads && laserOn) ? 0.35 : (!ads ? 1.45 : 1.0);
+    const vanStance = r.stance === 'bipod' ? 0.28 : (r.stance === 'prone' ? 0.55 : (r.stance === 'crouched' ? 0.78 : 1.0));
+    const vanAutoRamp = state.van.shotN <= 2 ? 1.15 : (state.van.shotN <= 5 ? 0.45 : 0.14);
+    const vanBase = (0.008 + r.pTot * 0.0014) * (r.hasStock ? 1.0 : 2.2) * vanStance * vanLaserBuff;
+    state.van.vp += vanBase * 14 * vanAutoRamp;
+    state.van.tp += vanBase * 0.48 * vanAutoRamp;
+    state.van.vy += gauss() * vanBase * 7;
+    state.van.vz += clamp(0.18 + r.pTot * 0.014, 0.16, 0.55);
 
     state.par.shots.push({ p: (state.par.aimP + state.par.tp + state.par.p) * 57.2958, y: (state.par.aimY + state.par.ty + state.par.y) * 57.2958 });
     state.par.rawShots.push({ p: (state.par.rawTp + state.par.p) * 57.2958, y: (state.par.rawTy + state.par.y) * 57.2958 });
     state.van.shots.push({ p: (state.van.aimP + state.van.tp + state.van.p) * 57.2958, y: (state.van.aimY + state.van.ty + state.van.y) * 57.2958 });
     if (state.par.shots.length > 40) { state.par.shots.shift(); state.par.rawShots.shift(); }
     if (state.van.shots.length > 40) state.van.shots.shift();
+  }
+
+  function raisedCosineCdf(u) {
+    if (u <= 0) return 0;
+    if (u >= 1) return 1;
+    return u - Math.sin(2 * Math.PI * u) / (2 * Math.PI);
   }
 
   function stepPhysics(dt) {
@@ -825,20 +834,26 @@
     while (rem > 1e-6) {
       const h = Math.min(sub, rem);
       rem -= h;
-      state.simTime += h;
+      const t0 = state.simTime;
+      const t1 = t0 + h;
+      state.simTime = t1;
 
-      // Evaluate 3-stage pulses
+      // Exact analytical raised-cosine CDF averaging over [t0, t1] (matches Core/RecoilSimulator.cs - zero pulse aliasing!)
       let fz = 0, tp = 0, ty = 0, tr = 0, s1 = 0, s2 = 0, s3 = 0;
       for (let i = state.par.pulses.length - 1; i >= 0; i--) {
         const p = state.par.pulses[i];
-        if (state.simTime >= p.t0 && state.simTime <= p.t0 + p.dur) {
-          const u = (state.simTime - p.t0) / p.dur;
-          const shape = (1 - Math.cos(2 * Math.PI * u)) / p.dur;
-          fz += p.fz * shape; tp += p.tp * shape; ty += p.ty * shape; tr += p.tr * shape;
-          if (p.stage === 1) s1 += p.fz * shape;
-          else if (p.stage === 2) s2 += p.fz * shape;
-          else s3 += p.fz * shape;
-        } else if (state.simTime > p.t0 + p.dur) {
+        const tEnd = p.t0 + p.dur;
+        if (t1 > p.t0 && t0 < tEnd) {
+          const u0 = (t0 - p.t0) / p.dur;
+          const u1 = (t1 - p.t0) / p.dur;
+          const invDt = (raisedCosineCdf(u1) - raisedCosineCdf(u0)) / h;
+          const pfz = p.fz * invDt;
+          fz += pfz; tp += p.tp * invDt; ty += p.ty * invDt; tr += p.tr * invDt;
+          if (p.stage === 1) s1 += pfz;
+          else if (p.stage === 2) s2 += pfz;
+          else s3 += pfz;
+        }
+        if (tEnd <= t1 - 1e-6) {
           state.par.pulses.splice(i, 1);
         }
       }
@@ -884,14 +899,15 @@
 
       const rawInP = clamp(Math.pow(0.66 / Math.max(0.12, iP), 0.42), 0.45, 1.45);
       const offBlend = clamp((r.standingOverload * 0.70 + r.railClutter * 1.25 + r.topHeavy * 0.55) * gravSup, 0, 0.62);
-      const inP = rawInP < 1 ? rawInP + (1 - rawInP) * offBlend : rawInP;
-      const torsoVelP = (state.par.p >= 0 ? 3.6 : 1.26) * yM * inP * state.par.p;
-      const torsoVelY = 2.3 * yM * inP * state.par.y;
+      const inP = !r.hasStock ? 1.0 : (rawInP < 1 ? rawInP + (1 - rawInP) * offBlend : rawInP);
+      const stockYieldScale = r.hasStock ? 1.15 : 0.68;
+      const torsoVelP = (state.par.p >= 0 ? 3.6 : 1.26) * yM * inP * stockYieldScale * state.par.p;
+      const torsoVelY = 2.3 * yM * inP * stockYieldScale * state.par.y;
 
-      const az = (fz - kZ * state.par.z - cZ * state.par.vz) / mEff;
+      const az = (fz - kZ * (1 + Math.min(12, 3200 * state.par.z * state.par.z)) * state.par.z - cZ * state.par.vz) / mEff;
       state.par.vz += az * h; state.par.z += state.par.vz * h;
 
-      const ap = (tp - kP * state.par.p - cP * (state.par.vp - torsoVelP)) / iP;
+      const ap = (tp - kP * (1 + Math.min(15, 18 * state.par.p * state.par.p)) * state.par.p - cP * (state.par.vp - torsoVelP)) / iP;
       state.par.vp += ap * h;
       const dTp = torsoVelP * h;
       state.par.tp += dTp;
@@ -1020,9 +1036,18 @@
         state.vanStam = Math.min(80, state.vanStam + 2.6 * h);
       }
 
-      if (state.waveHistory.length === 0 || state.simTime - state.waveHistory[state.waveHistory.length - 1].t > 0.003) {
+      if (state.waveHistory.length === 0 || state.simTime - state.waveHistory[state.waveHistory.length - 1].t > 0.0025) {
         state.waveHistory.push({ t: state.simTime, s1, s2, s3 });
-        if (state.waveHistory.length > 160) state.waveHistory.shift();
+        if (state.waveHistory.length > 180) state.waveHistory.shift();
+        // Record continuous live muzzle trace so single shots (M700, Obrez) show their full jump & settle arc!
+        if (state.par.idleTime < 1.2) {
+          state.par.trace.push({ p: (state.par.aimP + state.par.tp + state.par.p) * 57.2958, y: (state.par.aimY + state.par.ty + state.par.y) * 57.2958 });
+          if (state.par.trace.length > 260) state.par.trace.shift();
+        }
+        if (state.van.idleTime < 1.2) {
+          state.van.trace.push({ p: (state.van.aimP + state.van.tp + state.van.p) * 57.2958, y: (state.van.aimY + state.van.ty + state.van.y) * 57.2958 });
+          if (state.van.trace.length > 260) state.van.trace.shift();
+        }
       }
     }
 
@@ -1107,7 +1132,8 @@
     const pitch = s.aimP + s.tp + s.p;
     const yaw = s.aimY + s.ty + s.y;
     const roll = isPar ? s.r : 0;
-    const zKick = -s.z * 1.4;
+    // Visual 1.8x Z kickback gain matching PAR's FOV-compensated VisualKickBackGain so shoulder punch reads cleanly in 3D
+    const zKick = -s.z * 1.8;
     const pivY = -r.boreOffsetM;
 
     const xform = (pt) => {
@@ -1361,6 +1387,8 @@
     };
     const showRaw = Number(els.pullDown.value) > 0 || Number(els.autoComp.value) > 0 || Number(els.autoRec.value) > 0;
     if (showRaw) drawDots(state.par.rawShots, '#ffdf3d', true);
+    drawDots(state.van.trace, '#7f8ea6', true);
+    drawDots(state.par.trace, '#f59e0b', true);
     drawDots(state.van.shots, '#7f8ea6', false);
     drawDots(state.par.shots, '#f59e0b', false);
 
@@ -1374,7 +1402,7 @@
     sctx.strokeStyle = '#fbbf24'; sctx.lineWidth = 1.8;
     sctx.beginPath(); sctx.arc(ox + curParY * pxPerDeg, oy - curParP * pxPerDeg, 5.2, 0, Math.PI * 2); sctx.stroke();
 
-    // 3-Stage Force Wave
+    // 3-Stage Force Wave (signed sqrt scale so 4000N S1 spike AND 350N S2 BCG slam both read clearly!)
     const wc = els.wave, wctx = wc.getContext('2d');
     wctx.clearRect(0, 0, wc.width, wc.height);
     const baseY = wc.height * 0.74;
@@ -1386,7 +1414,9 @@
         wctx.strokeStyle = col; wctx.lineWidth = 1.6; wctx.beginPath();
         hist.forEach((pt, i) => {
           const x = (i / (hist.length - 1)) * wc.width;
-          const y = baseY - clamp(pt[key] / 38, -22, 66);
+          const v = pt[key];
+          const scaled = Math.sign(v) * Math.sqrt(Math.abs(v)) * 0.95;
+          const y = baseY - clamp(scaled, -22, 66);
           if (i === 0) wctx.moveTo(x, y); else wctx.lineTo(x, y);
         });
         wctx.stroke();
@@ -1425,12 +1455,12 @@
       z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0,
       tp: 0, ty: 0, uncompP: 0, uncompY: 0, aimP: 0, aimY: 0, rawTp: 0, rawTy: 0,
       bcg: 0, firingTime: 0, idleTime: 99, burstShots: 0, pulledDeg: 0,
-      pulses: [], shots: [], rawShots: []
+      pulses: [], shots: [], rawShots: [], trace: []
     };
     state.van = {
       z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0,
       tp: 0, ty: 0, aimP: 0, aimY: 0, idleTime: 99, shotN: 0, pulledDeg: 0,
-      shots: []
+      shots: [], trace: []
     };
     state.parStam = 80; state.vanStam = 80; state.thrustN = 0; state.particles = []; state.waveHistory = [];
   }
