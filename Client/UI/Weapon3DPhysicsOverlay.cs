@@ -64,6 +64,7 @@ internal static class Weapon3DPhysicsOverlay
     // Cached summary strings (rebuilt only when weapon/posture/settings change - zero per-frame allocations)
     private static string _summaryRibbon = string.Empty;
     private static string _muzzleLabel = string.Empty;
+    private static string _gasCutMicroLabel = string.Empty;
     private static string _bcgLabel = string.Empty;
     private static string _comLabel = string.Empty;
     private static string _leverLabel = string.Empty;
@@ -114,7 +115,7 @@ internal static class Weapon3DPhysicsOverlay
     private static readonly Color BgChipOff = new(0.04f, 0.05f, 0.07f, 0.45f);
     private static readonly Color BorderSubtle = new(0.42f, 0.56f, 0.76f, 0.42f);
 
-    private static readonly FooterChipSpec[] FilterChips = new FooterChipSpec[7];
+    private static readonly FooterChipSpec[] FilterChips = new FooterChipSpec[9];
     private static bool _chipsInitialized;
 
     private static void EnsureFilterChips()
@@ -122,13 +123,32 @@ internal static class Weapon3DPhysicsOverlay
         if (_chipsInitialized)
             return;
         _chipsInitialized = true;
-        FilterChips[0] = new FooterChipSpec { Label = "Forces", Swatch = ColBullet, Entry = RecoilSettings.XRayShowForces };
-        FilterChips[1] = new FooterChipSpec { Label = "BCG", Swatch = ColBcg, Entry = RecoilSettings.XRayShowBcg };
-        FilterChips[2] = new FooterChipSpec { Label = "CoM", Swatch = ColCom, Entry = RecoilSettings.XRayShowCom };
-        FilterChips[3] = new FooterChipSpec { Label = "Parts", Swatch = ColPartAbove, Entry = RecoilSettings.XRayShowParts };
-        FilterChips[4] = new FooterChipSpec { Label = "Hands", Swatch = ColHands, Entry = RecoilSettings.XRayShowHands };
-        FilterChips[5] = new FooterChipSpec { Label = "Guides", Swatch = ColGuideOpt, Entry = RecoilSettings.XRayShowHandGuides };
-        FilterChips[6] = new FooterChipSpec { Label = "Full", Swatch = ColBoreAxis, Entry = RecoilSettings.XRayCompactMode, InvertVisual = true };
+        FilterChips[0] = new FooterChipSpec { Label = "Bore", Swatch = ColBoreAxis, Entry = RecoilSettings.XRayShowBoreAxis };
+        FilterChips[1] = new FooterChipSpec { Label = "Forces", Swatch = ColBullet, Entry = RecoilSettings.XRayShowForces };
+        FilterChips[2] = new FooterChipSpec { Label = "BCG", Swatch = ColBcg, Entry = RecoilSettings.XRayShowBcg };
+        FilterChips[3] = new FooterChipSpec { Label = "CoM", Swatch = ColCom, Entry = RecoilSettings.XRayShowCom };
+        FilterChips[4] = new FooterChipSpec { Label = "Parts", Swatch = ColPartAbove, Entry = RecoilSettings.XRayShowParts };
+        FilterChips[5] = new FooterChipSpec { Label = "Hands", Swatch = ColHands, Entry = RecoilSettings.XRayShowHands };
+        FilterChips[6] = new FooterChipSpec { Label = "Guides", Swatch = ColGuideOpt, Entry = RecoilSettings.XRayShowHandGuides };
+        FilterChips[7] = new FooterChipSpec { Label = "Anim", Swatch = ColGas, Entry = RecoilSettings.XRayAnimate };
+        FilterChips[8] = new FooterChipSpec { Label = "Full", Swatch = ColPivot, Entry = RecoilSettings.XRayCompactMode, InvertVisual = true };
+    }
+
+    private static string FormatHotkeyLabel(KeyboardShortcut ks)
+    {
+        if (ks.MainKey == KeyCode.None)
+            return "F9";
+        bool ctrl = false, alt = false, shift = false;
+        foreach (KeyCode mod in ks.Modifiers)
+        {
+            if (mod == KeyCode.LeftControl || mod == KeyCode.RightControl) ctrl = true;
+            else if (mod == KeyCode.LeftAlt || mod == KeyCode.RightAlt) alt = true;
+            else if (mod == KeyCode.LeftShift || mod == KeyCode.RightShift) shift = true;
+        }
+        if (!ctrl && !alt && !shift)
+            return ks.MainKey.ToString();
+        string prefix = (ctrl ? "C+" : "") + (alt ? "A+" : "") + (shift ? "S+" : "");
+        return prefix + ks.MainKey;
     }
 
     public static bool HasActivePreview =>
@@ -344,9 +364,7 @@ internal static class Weapon3DPhysicsOverlay
             ? $"TopH {s.TopHeavyLoad * 100:0}%"
             : (s.KeelStabilityBonus > 0.03 ? $"Keel -{s.KeelStabilityBonus * 100:0}%" : "Balanced");
 
-        string hk = RecoilSettings.Toggle3DXRayHotkey.Value.MainKey != KeyCode.None
-            ? RecoilSettings.Toggle3DXRayHotkey.Value.MainKey.ToString()
-            : "F9";
+        string hk = FormatHotkeyLabel(RecoilSettings.Toggle3DXRayHotkey.Value);
         string cantNote = isCanted ? " Cant" : string.Empty;
         string livePrefix = isLiveMainCam
             ? $"LIVE [{hk}] {(leftStance ? "L-Swap" : "R-Sh")} {(ads ? "ADS" : "Hip")}{cantNote} {stance} | "
@@ -357,6 +375,7 @@ internal static class Weapon3DPhysicsOverlay
             : $"{livePrefix}M {s.WeaponMassKg:F2}kg | I_p {s.PitchInertia:F2} I_r {s.RollInertia:F3} | {balanceTag} | ADS {he.AdsSpeedMult * 100:0}% Roll {he.SwayRollMult:F2}x | Hold ~{holdS:0}s | Bal {s.StandingCantileverNm:F1}Nm";
 
         string cutStr = s.BrakeReductionPct > 0.5 ? $" (-{s.BrakeReductionPct:0}%)" : "";
+        _gasCutMicroLabel = s.BrakeReductionPct > 1.5 ? $"-{s.BrakeReductionPct:0}% cut" : string.Empty;
         _muzzleLabel = compact
             ? $"{s.TotalImpulseNs:F1} N*s{cutStr}"
             : $"Bullet {s.BulletImpulseNs:F1} + Gas {s.EffectiveGasImpulseNs:F1} = {s.TotalImpulseNs:F1} N*s{cutStr}";
@@ -383,11 +402,16 @@ internal static class Weapon3DPhysicsOverlay
         if (applyLiveOverride && s.ArmRig.Active)
         {
             double baseComb = Math.Max(0.25, s.SupportArm.LeverageEfficiency * s.FiringArm.LeverageEfficiency);
-            double bullpupShift = d.Archetype.IsBullpup ? 0.05 : 0.0;
+            double muzzleAhead = Math.Max(0.14, s.MuzzleDistM - s.EffectiveLopM);
+            double refReach = SafeMath.Clamp(muzzleAhead * 0.58, 0.10, 0.28);
+            double bullpupShift = (d.Archetype.IsBullpup && refReach > 0.20) ? 0.05 : 0.0;
             double reachHalf = SafeMath.FiniteClamp(RecoilController.Sim.Multipliers.ReachInfluenceHalfSpan, 0.0, 0.40, 0.15);
-            double baseRF = SafeMath.Clamp((s.EffectiveHandguardReachM + bullpupShift) / 0.28, 1.0 - reachHalf, 1.0 + reachHalf);
-            double rearFloor = Math.Max(0.55, 1.0 - reachHalf * 2.2);
-            double liveRF = SafeMath.Clamp((SafeMath.Clamp(liveReachM, 0.04, 0.56) + bullpupShift) / 0.28, rearFloor, 1.0 + reachHalf);
+            double baseRF = SafeMath.Clamp((s.EffectiveHandguardReachM + bullpupShift) / refReach, 1.0 - reachHalf, 1.0 + reachHalf);
+            double clampedLiveReach = SafeMath.Clamp(liveReachM, 0.04, 0.56);
+            double rearFloor = clampedLiveReach < 0.06
+                ? Math.Max(0.55, 1.0 - reachHalf * 2.2)
+                : (1.0 - reachHalf);
+            double liveRF = SafeMath.Clamp((clampedLiveReach + bullpupShift) / refReach, rearFloor, 1.0 + reachHalf);
             double reachRatio = SafeMath.Clamp(liveRF / Math.Max(0.40, baseRF), 0.62, 1.38);
             dispLev = SafeMath.Clamp(s.HandLeverage * (liveArm.CombinedLeverageMult / baseComb) * reachRatio, 0.35, 2.40);
         }
@@ -476,21 +500,36 @@ internal static class Weapon3DPhysicsOverlay
         EnsureFilterChips();
 
         bool xrayOn = RecoilSettings.Show3DPhysicsXRay.Value;
+        // Hide the floating toggle pill in Item Inspector by default so it never covers EFT's top-right Weight badge;
+        // when explicitly enabled in Inspector, place it on the top-left away from Weight.
+        bool showPill = !isRenderTexture || RecoilSettings.XRayShowInspectButton.Value;
         float topPad = (isRenderTexture ? 8f : 42f) * baseScale;
-        float rightPad = (isRenderTexture ? 8f : 16f) * baseScale;
+        float sidePad = (isRenderTexture ? 8f : 16f) * baseScale;
         float pillH = 22f * uiScale;
         float scaleBtnW = 20f * uiScale;
-        float pillW = (xrayOn ? 156f : 148f) * uiScale;
+        string hk = FormatHotkeyLabel(RecoilSettings.Toggle3DXRayHotkey.Value);
+        string pillText = xrayOn ? $"3D X-Ray: ON [{hk}]" : $"3D X-Ray [{hk}]";
+        float pillW = Mathf.Max(148f * uiScale, (pillText.Length * 7.2f + 18f) * uiScale);
 
-        Rect plusRect = new(viewRect.xMax - scaleBtnW - rightPad, viewRect.y + topPad, scaleBtnW, pillH);
-        Rect minusRect = new(plusRect.x - scaleBtnW - 2f * uiScale, viewRect.y + topPad, scaleBtnW, pillH);
-        Rect pillRect = xrayOn
-            ? new Rect(minusRect.x - pillW - 4f * uiScale, viewRect.y + topPad, pillW, pillH)
-            : new Rect(viewRect.xMax - pillW - rightPad, viewRect.y + topPad, pillW, pillH);
+        Rect pillRect, minusRect, plusRect;
+        if (isRenderTexture)
+        {
+            pillRect = new Rect(viewRect.x + sidePad, viewRect.y + topPad, pillW, pillH);
+            minusRect = new Rect(pillRect.xMax + 4f * uiScale, viewRect.y + topPad, scaleBtnW, pillH);
+            plusRect = new Rect(minusRect.xMax + 2f * uiScale, viewRect.y + topPad, scaleBtnW, pillH);
+        }
+        else
+        {
+            plusRect = new Rect(viewRect.xMax - scaleBtnW - sidePad, viewRect.y + topPad, scaleBtnW, pillH);
+            minusRect = new Rect(plusRect.x - scaleBtnW - 2f * uiScale, viewRect.y + topPad, scaleBtnW, pillH);
+            pillRect = xrayOn
+                ? new Rect(minusRect.x - pillW - 4f * uiScale, viewRect.y + topPad, pillW, pillH)
+                : new Rect(viewRect.xMax - pillW - sidePad, viewRect.y + topPad, pillW, pillH);
+        }
 
         if (ev.type == EventType.MouseDown && ev.button == 0)
         {
-            if (pillRect.Contains(ev.mousePosition))
+            if (showPill && pillRect.Contains(ev.mousePosition))
             {
                 RecoilSettings.Show3DPhysicsXRay.Value = !xrayOn;
                 ev.Use();
@@ -498,13 +537,13 @@ internal static class Weapon3DPhysicsOverlay
             }
             if (xrayOn)
             {
-                if (minusRect.Contains(ev.mousePosition))
+                if (showPill && minusRect.Contains(ev.mousePosition))
                 {
                     RecoilSettings.XRayUiScale.Value = Mathf.Clamp(Mathf.Round((RecoilSettings.XRayUiScale.Value - 0.1f) * 10f) / 10f, 0.6f, 1.8f);
                     ev.Use();
                     return;
                 }
-                if (plusRect.Contains(ev.mousePosition))
+                if (showPill && plusRect.Contains(ev.mousePosition))
                 {
                     RecoilSettings.XRayUiScale.Value = Mathf.Clamp(Mathf.Round((RecoilSettings.XRayUiScale.Value + 0.1f) * 10f) / 10f, 0.6f, 1.8f);
                     ev.Use();
@@ -545,27 +584,27 @@ internal static class Weapon3DPhysicsOverlay
         }
 
         // Draw clickable toggle pill (+ quick -/+ scale buttons when active) on top
-        DrawRect(pillRect, BgPill);
-        Color accent = xrayOn ? ColCom : BorderSubtle;
-        DrawBorder(pillRect, accent);
-        GUI.color = xrayOn ? ColCom : Color.white;
-        string hk = RecoilSettings.Toggle3DXRayHotkey.Value.MainKey != KeyCode.None
-            ? RecoilSettings.Toggle3DXRayHotkey.Value.MainKey.ToString()
-            : "F9";
-        GUI.Label(pillRect, xrayOn ? $"3D X-Ray: ON [{hk}]" : $"3D X-Ray [{hk}]", _pillStyle!);
-
-        if (xrayOn)
+        if (showPill)
         {
-            DrawRect(minusRect, BgPill);
-            DrawBorder(minusRect, BorderSubtle);
-            GUI.color = Color.white;
-            GUI.Label(minusRect, "-", _pillStyle!);
+            DrawRect(pillRect, BgPill);
+            Color accent = xrayOn ? ColCom : BorderSubtle;
+            DrawBorder(pillRect, accent);
+            GUI.color = xrayOn ? ColCom : Color.white;
+            GUI.Label(pillRect, pillText, _pillStyle!);
 
-            DrawRect(plusRect, BgPill);
-            DrawBorder(plusRect, BorderSubtle);
-            GUI.Label(plusRect, "+", _pillStyle!);
+            if (xrayOn)
+            {
+                DrawRect(minusRect, BgPill);
+                DrawBorder(minusRect, BorderSubtle);
+                GUI.color = Color.white;
+                GUI.Label(minusRect, "-", _pillStyle!);
+
+                DrawRect(plusRect, BgPill);
+                DrawBorder(plusRect, BorderSubtle);
+                GUI.Label(plusRect, "+", _pillStyle!);
+            }
+            GUI.color = Color.white;
         }
-        GUI.color = Color.white;
     }
 
     private static bool HandleFooterChipClick(Rect footerRect, Vector2 localMouse, float uiScale)
@@ -671,12 +710,15 @@ internal static class Weapon3DPhysicsOverlay
         float nearZ = Mathf.Max(0.03f, cam.nearClipPlane + 0.015f);
 
         bool compact = RecoilSettings.XRayCompactMode.Value;
+        bool animate = RecoilSettings.XRayAnimate.Value;
+        bool showBore = RecoilSettings.XRayShowBoreAxis.Value;
         bool showForces = RecoilSettings.XRayShowForces.Value;
         bool showBcg = RecoilSettings.XRayShowBcg.Value;
         bool showCom = RecoilSettings.XRayShowCom.Value;
         bool showParts = RecoilSettings.XRayShowParts.Value;
         bool showHands = RecoilSettings.XRayShowHands.Value;
-        bool showGuides = showHands && RecoilSettings.XRayShowHandGuides.Value;
+        // Decoupled from Hands so players can hide hand dots/labels while keeping Optimal/LOP guides on screen
+        bool showGuides = RecoilSettings.XRayShowHandGuides.Value;
 
         bool leftStance = isLiveMainCam && RecoilController.Sim.Operator.LeftStance;
         bool ads = !isLiveMainCam || RecoilController.Sim.Operator.Ads;
@@ -741,20 +783,20 @@ internal static class Weapon3DPhysicsOverlay
 
         const float lpm = 1f;
 
-        // 1. Bore Axis Line (always subtle structural reference)
-        if (ProjectLine(d.PivotBoreLocal, d.FireportLocal, out Vector2 pPivotBore, out Vector2 pMuzzle))
+        // 1. Bore Axis Line (filterable via Bore chip / F12)
+        if (showBore && ProjectLine(d.PivotBoreLocal, d.FireportLocal, out Vector2 pPivotBore, out Vector2 pMuzzle))
         {
             DrawDashedLine(pPivotBore, pMuzzle, 8f * uiScale, 5f * uiScale, 1.5f * uiScale, ColBoreAxis);
         }
 
-        // 2. Optimal 3D Hand-Positioning & Stock-LOP Biomechanical Brackets (drawn under hand dots so dots pop!)
+        // 2. Optimal 3D Hand-Positioning & Stock-LOP Biomechanical Brackets (decoupled from Hands layer, strictly clipped to gun forend!)
         bool drawHands = showHands && (d.HasHands || allowLiveHands);
         Vector3 firingPosLocal = d.HasHands ? d.FiringHandLocal : liveHands.FiringHandLocal;
         Vector3 supportPosLocal = allowLiveHands ? liveHands.SupportHandLocal : d.SupportHandLocal;
 
         if (showGuides && s.ArmRig.Active && (d.HasHands || allowLiveHands))
         {
-            // A. Support-Hand Reach Sweet-Spot Rail along forend (Tucked -> [=== OPT ===] -> Extended -> | MAX)
+            // A. Support-Hand Reach Sweet-Spot Rail along forend (strictly clipped behind muzzle so short SMGs/bullpups never float in mid-air!)
             if (SupportArmBiomechanics.TryComputeSupportReachZones(
                 in s.ArmRig, leftStance, ads,
                 out double optMinM, out double optMaxM, out double maxPractM))
@@ -762,49 +804,76 @@ internal static class Weapon3DPhysicsOverlay
                 float railDrop = Vector3.Dot(supportPosLocal - d.FireportLocal, d.UpLocal);
                 railDrop = Mathf.Clamp(railDrop, -0.14f, -0.025f);
                 Vector3 railBase = firingPosLocal + d.UpLocal * (railDrop - Vector3.Dot(firingPosLocal - d.FireportLocal, d.UpLocal));
-                float maxVisReach = Mathf.Max((float)optMaxM + 0.03f, (float)s.MuzzleDistM - (float)s.EffectiveLopM - 0.02f);
-                float startR = 0.12f;
+                float barrelFrontReach = Mathf.Max(0.06f, Vector3.Dot(d.FireportLocal - firingPosLocal, d.FwdLocal) - 0.015f);
+                float tickH = 0.013f;
                 float optMinF = (float)optMinM;
                 float optMaxF = (float)optMaxM;
                 float maxPractF = (float)maxPractM;
-                float tickH = 0.014f;
 
-                // Tucked / Compact pre-band
-                if (optMinF > startR + 0.01f && ProjectLine(railBase + d.FwdLocal * startR, railBase + d.FwdLocal * optMinF, out Vector2 pT0, out Vector2 pT1))
+                if (barrelFrontReach < optMinF + 0.01f)
                 {
-                    DrawLine(pT0, pT1, 2.0f * uiScale, ColGuideMuted);
+                    // Compact SMG / Bullpup (e.g. P90, MP7, Vector): forend ends before a full rifle's extended optimal zone;
+                    // show the actual compact forend grip envelope cleanly instead of floating OPT/MAX in empty air ahead of the muzzle.
+                    float cStart = Mathf.Min(0.06f, barrelFrontReach * 0.4f);
+                    Vector3 cA = railBase + d.FwdLocal * cStart;
+                    Vector3 cB = railBase + d.FwdLocal * barrelFrontReach;
+                    if (ProjectLine(cA, cB, out Vector2 pC0, out Vector2 pC1))
+                    {
+                        DrawLine(pC0, pC1, 5.0f * uiScale, ColGuideOptFill);
+                        DrawLine(pC0, pC1, 2.0f * uiScale, ColGuideOpt);
+                        if (ProjectLine(cA - d.UpLocal * tickH, cA + d.UpLocal * tickH, out Vector2 ctA0, out Vector2 ctA1))
+                            DrawLine(ctA0, ctA1, 1.8f * uiScale, ColGuideOpt);
+                        if (ProjectLine(cB - d.UpLocal * tickH, cB + d.UpLocal * tickH, out Vector2 ctB0, out Vector2 ctB1))
+                            DrawLine(ctB0, ctB1, 1.8f * uiScale, ColGuideOpt);
+                        Vector2 cMid = (pC0 + pC1) * 0.5f + new Vector2(-18f * uiScale, -14f * uiScale);
+                        DrawMicroLabel(cMid, "COMPACT", ColGuideOpt, uiScale);
+                    }
                 }
-                // Glowing Optimal sweet-spot bracket + end ticks
-                Vector3 optA = railBase + d.FwdLocal * optMinF;
-                Vector3 optB = railBase + d.FwdLocal * optMaxF;
-                if (ProjectLine(optA, optB, out Vector2 pO0, out Vector2 pO1))
+                else
                 {
-                    DrawLine(pO0, pO1, 6.0f * uiScale, ColGuideOptFill);
-                    DrawLine(pO0, pO1, 2.4f * uiScale, ColGuideOpt);
-                    if (ProjectLine(optA - d.UpLocal * tickH, optA + d.UpLocal * tickH, out Vector2 tA0, out Vector2 tA1))
-                        DrawLine(tA0, tA1, 2.0f * uiScale, ColGuideOpt);
-                    if (ProjectLine(optB - d.UpLocal * tickH, optB + d.UpLocal * tickH, out Vector2 tB0, out Vector2 tB1))
-                        DrawLine(tB0, tB1, 2.0f * uiScale, ColGuideOpt);
-                    Vector2 optMid = (pO0 + pO1) * 0.5f + new Vector2(-11f * uiScale, -14f * uiScale);
-                    DrawMicroLabel(optMid, "OPT", ColGuideOpt, uiScale);
-                }
-                // Extended band up to straight-arm limit
-                float extEndF = Mathf.Min(maxPractF, maxVisReach + 0.06f);
-                if (extEndF > optMaxF + 0.01f && ProjectLine(optB, railBase + d.FwdLocal * extEndF, out Vector2 pE0, out Vector2 pE1))
-                {
-                    DrawLine(pE0, pE1, 2.0f * uiScale, ColGuideExt);
-                }
-                // Straight-arm 180 deg Max Practical limit tick + red over-extension cap
-                Vector3 maxPt = railBase + d.FwdLocal * maxPractF;
-                if (ProjectLine(maxPt - d.UpLocal * (tickH * 1.25f), maxPt + d.UpLocal * (tickH * 1.25f), out Vector2 pM0, out Vector2 pM1))
-                {
-                    DrawLine(pM0, pM1, 2.4f * uiScale, ColGuideMax);
-                    DrawMicroLabel(pM1 + new Vector2(3f * uiScale, -6f * uiScale), "MAX", ColGuideMax, uiScale);
-                }
-                if (maxVisReach > maxPractF + 0.01f
-                    && ProjectLine(maxPt, railBase + d.FwdLocal * Mathf.Min(maxVisReach, maxPractF + 0.08f), out Vector2 pOv0, out Vector2 pOv1))
-                {
-                    DrawLine(pOv0, pOv1, 2.8f * uiScale, ColGuideMax);
+                    float startR = 0.12f;
+                    float optEndF = Mathf.Min(optMaxF, barrelFrontReach);
+
+                    // Tucked / Compact pre-band
+                    if (optMinF > startR + 0.01f && ProjectLine(railBase + d.FwdLocal * startR, railBase + d.FwdLocal * optMinF, out Vector2 pT0, out Vector2 pT1))
+                    {
+                        DrawLine(pT0, pT1, 2.0f * uiScale, ColGuideMuted);
+                    }
+                    // Glowing Optimal sweet-spot bracket + end ticks
+                    Vector3 optA = railBase + d.FwdLocal * optMinF;
+                    Vector3 optB = railBase + d.FwdLocal * optEndF;
+                    if (ProjectLine(optA, optB, out Vector2 pO0, out Vector2 pO1))
+                    {
+                        DrawLine(pO0, pO1, 6.0f * uiScale, ColGuideOptFill);
+                        DrawLine(pO0, pO1, 2.4f * uiScale, ColGuideOpt);
+                        if (ProjectLine(optA - d.UpLocal * tickH, optA + d.UpLocal * tickH, out Vector2 tA0, out Vector2 tA1))
+                            DrawLine(tA0, tA1, 2.0f * uiScale, ColGuideOpt);
+                        if (ProjectLine(optB - d.UpLocal * tickH, optB + d.UpLocal * tickH, out Vector2 tB0, out Vector2 tB1))
+                            DrawLine(tB0, tB1, 2.0f * uiScale, ColGuideOpt);
+                        Vector2 optMid = (pO0 + pO1) * 0.5f + new Vector2(-11f * uiScale, -14f * uiScale);
+                        DrawMicroLabel(optMid, "OPT", ColGuideOpt, uiScale);
+                    }
+                    // Extended band clipped strictly to the physical barrel/forend
+                    float extEndF = Mathf.Min(maxPractF, barrelFrontReach);
+                    if (extEndF > optEndF + 0.01f && ProjectLine(optB, railBase + d.FwdLocal * extEndF, out Vector2 pE0, out Vector2 pE1))
+                    {
+                        DrawLine(pE0, pE1, 2.0f * uiScale, ColGuideExt);
+                    }
+                    // Straight-arm 180 deg Max Practical tick + red over-extension cap ONLY when the gun is actually long enough to reach it!
+                    if (maxPractF <= barrelFrontReach + 0.03f)
+                    {
+                        Vector3 maxPt = railBase + d.FwdLocal * maxPractF;
+                        if (ProjectLine(maxPt - d.UpLocal * (tickH * 1.25f), maxPt + d.UpLocal * (tickH * 1.25f), out Vector2 pM0, out Vector2 pM1))
+                        {
+                            DrawLine(pM0, pM1, 2.4f * uiScale, ColGuideMax);
+                            DrawMicroLabel(pM1 + new Vector2(3f * uiScale, -6f * uiScale), "MAX", ColGuideMax, uiScale);
+                        }
+                        if (barrelFrontReach > maxPractF + 0.01f
+                            && ProjectLine(maxPt, railBase + d.FwdLocal * Mathf.Min(barrelFrontReach, maxPractF + 0.10f), out Vector2 pOv0, out Vector2 pOv1))
+                        {
+                            DrawLine(pOv0, pOv1, 2.8f * uiScale, ColGuideMax);
+                        }
+                    }
                 }
             }
 
@@ -861,25 +930,29 @@ internal static class Weapon3DPhysicsOverlay
             QueueTag(midH, _handLabel, handCol, uiScale, viewRect.width);
         }
 
-        // 5. Reciprocating BCG Mass Stroke
+        // 5. Reciprocating BCG Mass Stroke (static by default; animates only when Anim chip / F12 toggle is ON)
         if (showBcg && d.HasBcg && ProjectLine(d.BcgFrontLocal, d.BcgRearLocal, out Vector2 pBcgF, out Vector2 pBcgR))
         {
             DrawLine(pBcgF, pBcgR, 5.5f * uiScale, ColBcgTrack);
-            float t;
-            if (isLiveMainCam)
+            float t = 0f;
+            if (animate)
             {
-                t = _liveBcgPulse;
-            }
-            else
-            {
-                float phase = (Time.unscaledTime * 1.15f) % 1f;
-                t = phase < 0.28f
-                    ? (phase / 0.28f)
-                    : (phase < 0.42f ? 1f : Mathf.Max(0f, 1f - (phase - 0.42f) / 0.58f));
+                if (isLiveMainCam)
+                {
+                    t = _liveBcgPulse;
+                }
+                else
+                {
+                    float phase = (Time.unscaledTime * 1.15f) % 1f;
+                    t = phase < 0.28f
+                        ? (phase / 0.28f)
+                        : (phase < 0.42f ? 1f : Mathf.Max(0f, 1f - (phase - 0.42f) / 0.58f));
+                }
             }
             Vector2 pCarrier = Vector2.Lerp(pBcgF, pBcgR, t);
-            DrawLine(pBcgF, pCarrier, 3.2f * uiScale, ColBcg);
-            DrawDot(pCarrier, 6.0f * uiScale, ColBcg);
+            if (t > 0.01f)
+                DrawLine(pBcgF, pCarrier, 3.2f * uiScale, ColBcg);
+            DrawDot(pCarrier, 5.5f * uiScale, ColBcg);
             DrawDot(pBcgR, 4.0f * uiScale, ColBcg);
             QueueTag(pBcgR + new Vector2(-10f * uiScale, -32f * uiScale), _bcgLabel, ColBcg, uiScale, viewRect.width);
         }
@@ -913,55 +986,73 @@ internal static class Weapon3DPhysicsOverlay
             }
         }
 
-        // 7. Muzzle Forces: Bullet (Yellow), Propellant Gas + Brake Cut (Orange), Compensator (Magenta), Side Pull
+        // 7. Muzzle Forces: Clean segmented axial momentum bar (Yellow Bullet + Orange Active Gas + Dashed Mitigated Gas Cut),
+        //    crisp brake vents, downward compensator push, and asymmetric side pull (no noisy V-cone or bullet-dot loop).
         if (showForces && Project(d.FireportLocal, out Vector2 pFp))
         {
-            float impulseNorm = Mathf.Clamp((float)(s.TotalImpulseNs / 12.0), 0.35f, 1.5f);
-            float bulletLen = (0.14f + 0.09f * impulseNorm) * lpm;
-            float gasLen = (0.08f + 0.14f * (float)Math.Max(0.15, s.GasFraction) * impulseNorm) * lpm;
+            double rawTotal = Math.Max(0.25, s.BulletImpulseNs + s.RawGasImpulseNs);
+            float totalBarLen = Mathf.Clamp((float)(rawTotal / 12.0), 0.35f, 1.45f) * 0.24f * lpm;
+            float bulletFrac = Mathf.Clamp01((float)(s.BulletImpulseNs / rawTotal));
+            float gasEffFrac = Mathf.Clamp01((float)(s.EffectiveGasImpulseNs / rawTotal));
 
-            Vector3 bulletTipLocal = d.FireportLocal + d.FwdLocal * bulletLen;
-            if (Project(bulletTipLocal, out Vector2 pBulTip))
+            float lenBullet = totalBarLen * bulletFrac;
+            float lenActive = totalBarLen * Mathf.Clamp01(bulletFrac + gasEffFrac);
+
+            Vector3 pBulLocal = d.FireportLocal + d.FwdLocal * lenBullet;
+            Vector3 pActLocal = d.FireportLocal + d.FwdLocal * lenActive;
+            Vector3 pRawLocal = d.FireportLocal + d.FwdLocal * totalBarLen;
+
+            // A. Solid Yellow Bullet Momentum Segment
+            if (Project(pBulLocal, out Vector2 pBulEnd))
             {
-                DrawArrow(pFp, pBulTip, 2.8f * uiScale, 8f * uiScale, ColBullet);
-                float bPhase = (Time.unscaledTime * 2.2f) % 1f;
-                Vector2 bDot = Vector2.Lerp(pFp, pBulTip, bPhase);
-                DrawDot(bDot, 4.2f * uiScale, ColBullet);
+                DrawLine(pFp, pBulEnd, 3.2f * uiScale, ColBullet);
+                if (lenActive <= lenBullet + 0.004f)
+                    DrawArrow(pFp, pBulEnd, 3.2f * uiScale, 8f * uiScale, ColBullet);
             }
 
-            Vector3 gasEndLocal = d.FireportLocal + d.FwdLocal * (gasLen * (float)(1.0 - s.BrakeReductionPct / 150.0));
-            Vector3 gasUpper = gasEndLocal + d.UpLocal * (0.045f * lpm);
-            Vector3 gasLower = gasEndLocal - d.UpLocal * (0.045f * lpm);
-            if (Project(gasUpper, out Vector2 pGasU) && Project(gasLower, out Vector2 pGasL))
+            // B. Solid Orange Uncorked Gas Segment + Arrowhead at net recoil tip
+            if (lenActive > lenBullet + 0.004f && Project(pBulLocal, out Vector2 pGStart) && Project(pActLocal, out Vector2 pGEnd))
             {
-                DrawLine(pFp, pGasU, 2.0f * uiScale, ColGas);
-                DrawLine(pFp, pGasL, 2.0f * uiScale, ColGas);
-                DrawLine(pGasU, pGasL, 1.4f * uiScale, ColGasCut);
+                DrawArrow(pGStart, pGEnd, 3.2f * uiScale, 8f * uiScale, ColGas);
             }
 
+            // C. Dashed Translucent Mitigated Gas Cut Segment (visually shows exact impulse shaved off by brake/suppressor/diffuser!)
+            if (s.BrakeReductionPct > 1.5 && totalBarLen > lenActive + 0.006f
+                && Project(pActLocal, out Vector2 pCutA) && Project(pRawLocal, out Vector2 pCutB))
+            {
+                DrawDashedLine(pCutA, pCutB, 5f * uiScale, 4f * uiScale, 2.4f * uiScale, ColGasCut);
+                Vector3 cutTickA = pRawLocal - d.UpLocal * (0.011f * lpm);
+                Vector3 cutTickB = pRawLocal + d.UpLocal * (0.011f * lpm);
+                if (ProjectLine(cutTickA, cutTickB, out Vector2 ct0, out Vector2 ct1))
+                    DrawLine(ct0, ct1, 2.0f * uiScale, ColGas);
+                if (_gasCutMicroLabel.Length > 0)
+                    DrawMicroLabel((pCutA + pCutB) * 0.5f + new Vector2(-14f * uiScale, 7f * uiScale), _gasCutMicroLabel, ColGas, uiScale);
+            }
+
+            // D. Short crisp rearward brake baffle ticks (uncluttered)
             if (s.ActiveMuzzleType == MuzzleType.MuzzleBrake || s.ActiveMuzzleType == MuzzleType.Compensator)
             {
-                Vector3 jetR = d.FireportLocal + d.RightLocal * (0.08f * lpm) - d.FwdLocal * (0.025f * lpm);
-                Vector3 jetL = d.FireportLocal - d.RightLocal * (0.08f * lpm) - d.FwdLocal * (0.025f * lpm);
-                if (Project(jetR, out Vector2 pJr)) DrawArrow(pFp, pJr, 2.0f * uiScale, 6f * uiScale, ColGas);
-                if (Project(jetL, out Vector2 pJl)) DrawArrow(pFp, pJl, 2.0f * uiScale, 6f * uiScale, ColGas);
+                Vector3 jetR = d.FireportLocal + d.RightLocal * (0.036f * lpm) - d.FwdLocal * (0.018f * lpm);
+                Vector3 jetL = d.FireportLocal - d.RightLocal * (0.036f * lpm) - d.FwdLocal * (0.018f * lpm);
+                if (Project(jetR, out Vector2 pJr)) DrawArrow(pFp, pJr, 1.8f * uiScale, 5f * uiScale, ColGas);
+                if (Project(jetL, out Vector2 pJl)) DrawArrow(pFp, pJl, 1.8f * uiScale, 5f * uiScale, ColGas);
             }
 
+            // E. Single clean downward Compensator downforce vector
             if (s.CompTorqueNms > 0.002)
             {
-                Vector3 compUp = d.FireportLocal + d.UpLocal * (0.07f * lpm);
-                Vector3 compDown = d.FireportLocal - d.UpLocal * (0.09f * lpm);
-                if (Project(compUp, out Vector2 pCu)) DrawArrow(pFp, pCu, 1.8f * uiScale, 5.5f * uiScale, ColGasCut);
+                Vector3 compDown = d.FireportLocal - d.UpLocal * (0.085f * lpm);
                 if (Project(compDown, out Vector2 pCd)) DrawArrow(pFp, pCd, 2.4f * uiScale, 7f * uiScale, ColComp);
             }
 
+            // F. Asymmetric side-rail yaw pull vector
             if (Math.Abs(s.AsymYawLeverM) > 0.001)
             {
                 float dir = s.AsymYawLeverM > 0.0 ? 1f : -1f;
-                Vector3 asymEnd = d.FireportLocal + d.RightLocal * (dir * 0.10f * lpm);
+                Vector3 asymEnd = d.FireportLocal + d.RightLocal * (dir * 0.095f * lpm);
                 if (Project(asymEnd, out Vector2 pAsym))
                 {
-                    DrawArrow(pFp, pAsym, 2.6f * uiScale, 7.5f * uiScale, ColAsym);
+                    DrawArrow(pFp, pAsym, 2.4f * uiScale, 7f * uiScale, ColAsym);
                     QueueTag(pAsym + new Vector2(6f, -8f * uiScale), _asymLabel, ColAsym, uiScale, viewRect.width);
                 }
             }

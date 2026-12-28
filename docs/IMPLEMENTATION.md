@@ -15,7 +15,7 @@ The repository is split into three cleanly separated projects so the physics eng
    - **Synthesis & Geometry**: [EftWeaponSynthesizer.cs](../Client/Synthesis/EftWeaponSynthesizer.cs), [RigOverlay3DCapture.cs](../Client/Synthesis/RigOverlay3DCapture.cs), [GripPoseAnalyzer.cs](../Client/Synthesis/GripPoseAnalyzer.cs), [WeaponArchetypeDatabase.cs](../Client/Synthesis/WeaponArchetypeDatabase.cs), [WeaponCustomizerBridge.cs](../Client/Synthesis/WeaponCustomizerBridge.cs).
    - **Runtime**: [RecoilController.cs](../Client/Runtime/RecoilController.cs) (partial: core loop, canted/lean roll coupling, handling/stamina/walk-drag hooks), [LiveHandTracker.cs](../Client/Runtime/LiveHandTracker.cs) (partial: rigid `HandsHierarchy` live IK palm sampling), [RecoilVisualizerBuffer.cs](../Client/Runtime/RecoilVisualizerBuffer.cs) (partial: burst summary and 2D visualizer ring buffers).
    - **UI & Overlays**: [WeaponInspectorUi.cs](../Client/UI/WeaponInspectorUi.cs), [ModdingSprayPreviewOverlay.cs](../Client/UI/ModdingSprayPreviewOverlay.cs), [Weapon3DPhysicsOverlay.cs](../Client/UI/Weapon3DPhysicsOverlay.cs), [PhysicsDebugHud.cs](../Client/UI/PhysicsDebugHud.cs).
-3. **[Tests/](../Tests/)** ([Tests/Program.cs](../Tests/Program.cs)): Standalone verification runner executing **1,503 assertions** across physics conservation, FPS invariance, 3D CoM/handling/stamina/walk-drag, two-arm biomechanics, canted roll, live CoM depletion, side-load roll, X-Ray optimal guides, JSONC overrides, NaN/Inf fuzzing, live `Mono.Cecil` verification of all 29 Harmony patches against `Assembly-CSharp.dll`, plus offline `--audit-db` and `--audit-mods` CLI auditors.
+3. **[Tests/](../Tests/)** ([Tests/Program.cs](../Tests/Program.cs)): Standalone verification runner executing **1,514 assertions** across physics conservation, FPS invariance, 3D CoM/handling/stamina/walk-drag, two-arm biomechanics, canted roll, live CoM depletion, side-load roll, X-Ray optimal guides, gunrun weapon calibrations (M249, Desert Eagle .50 AE, P90, M700 tower), JSONC overrides, NaN/Inf fuzzing, live `Mono.Cecil` verification of all 29 Harmony patches against `Assembly-CSharp.dll`, plus offline `--audit-db` and `--audit-mods` CLI auditors.
 
 ```mermaid
 flowchart LR
@@ -155,7 +155,7 @@ EFT's item database does not store operating mechanism (DI, short-stroke piston,
 - **Everyday UX vs Engineering Depth**:
   - Defaults to **Compact Mode** (concise callouts, suppressed per-part `kg` micro-labels); clicking **Full** on the footer bar switches immediately to full engineering readouts.
   - **UI & Text Scale (`0.6x..1.8x`)** with clickable **`-` / `+`** stepper buttons next to the preview toggle pill.
-  - **Clickable Layer Filter Chips** (`Forces`, `BCG`, `CoM`, `Parts`, `Hands`, `Guides`, `Full`) mounted cleanly on the preview footer bar and mirrored in F12.
+  - **Clickable Layer Filter Chips** (`Bore`, `Forces`, `BCG`, `CoM`, `Parts`, `Hands`, `Guides`, `Anim`, `Full`) mounted cleanly on the preview footer bar and mirrored in F12, with `Guides` decoupled from `Hands`, static BCG display by default (`Anim` off), clean segmented bullet + active-gas + dashed mitigated-gas-cut bars, barrel-clipped forend guides, and the Inspector toggle pill hidden by default (`XRayShowInspectButton = false`, placed top-left when enabled so it never covers item weight).
   - **3D Optimal Hand & Stock-LOP Guides**: Projects `SupportArmBiomechanics.TryComputeSupportReachZones` and `TryComputeOptimalLopBand` into 3D weapon space as green `[=== OPT ===]` rails, red `MAX` 180-degree reach caps, and green `[=== LOP ===]` stock brackets.
   - **Zero-Alloc `OnGUI` & Smart Anti-Overlap**: Pre-formats `RigPartMassNode.WeightLabel` at capture time (zero per-frame string formatting on mass nodes), resolves vertical tag collisions in two pre-allocated passes (sorting tags by Y and pushing overlapping rects apart cleanly), and clamps Main-Camera tags away from EFT's bottom-left health widget, bottom-right ammo counter, and bottom legend bar.
 
@@ -167,7 +167,7 @@ EFT's item database does not store operating mechanism (DI, short-stroke piston,
 
 ## 7. Verification Suite & Offline Auditors ([Tests/Program.cs](../Tests/Program.cs))
 
-Running `dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj` verifies **1,503 assertions**:
+Running `dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj` verifies **1,514 assertions**:
 - Default config invariants (`PurePhysicsCS`, skills OFF, `CompensationAware` ON) and exact Python reference parity (`M4A1`, `AK-74M`, `Saiga-12K`).
 - Exact 50/60/240 Hz FPS invariance, `CameraClimbScale` invariance, Shot-1 assist uncoupling, zero elastic undershoot, exact `1:1` mouse sensitivity, and raw `PurePhysicsCS` passthrough.
 - Exact `0.000%` Stage 1+2+3 angular momentum conservation across 6 operating actions, single-stage bolt-action timing, mass/inertia climb reduction, anti-lasergun meta calibration, pistol vs rifle kinematics, muzzle brake/comp/diffuser/baffle/flow ordering, and bullpup inertia.

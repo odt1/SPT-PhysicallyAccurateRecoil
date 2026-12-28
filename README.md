@@ -111,7 +111,7 @@ All three stages strictly conserve total angular momentum (`0.000%` leak), rifli
 - **Docked 2D Spray Preview**: Shows simulated 10-round auto (or semi/bolt) dispersion plots right inside Weapon Modding and Edit Preset, updating live as you swap attachments or drag parts with WeaponCustomizer.
 - **Interactive 3D Physics X-Ray Rig (`F9` or preview pill)**: Works both in Inspect / Weapon Modding / Edit Preset previews and live on the **Main Camera** in Hideout/raid:
   - **Compact Everyday Mode** (ON by default) keeps callout tags short and hides noisy per-part weight labels; click **Full** on the X-Ray bar anytime for deep engineering numbers.
-  - **Clickable Layer Filters** (`Forces`, `BCG`, `CoM`, `Parts`, `Hands`, `Guides`, `Full`) and **`-` / `+` UI & Text Scale** (`0.6x` to `1.8x`) right on the preview overlay (and mirrored in F12).
+  - **Clickable Layer Filters** (`Bore`, `Forces`, `BCG`, `CoM`, `Parts`, `Hands`, `Guides`, `Anim`, `Full`) and **`-` / `+` UI & Text Scale** (`0.6x` to `1.8x`) right on the preview overlay (and mirrored in F12), with static non-animated X-Ray by default, clean segmented bullet/gas/mitigation bars, decoupled `Hands` vs `Guides`, and the Inspector toggle pill hidden by default so it never covers item weight.
   - **3D Optimal Hand & Stock-LOP Guides**: Green `[=== OPT ===]` support-hand elbow zone + red `MAX` 180-degree reach cap along the forend, plus green `[=== LOP ===]` stock bracket along the rear axis.
   - **Smart Anti-Overlap & HUD Safe Zones**: Automatically separates colliding callouts vertically and keeps Main-Camera tags off your bottom-left health HUD, bottom-right ammo counter, and bottom legend strip.
 
@@ -138,7 +138,7 @@ All built-in weapon archetypes, custom caliber rules, and part classification ov
 - **02. Game Assists (Uncoupled)**: `Auto-Recovery`, `In-Burst Auto-Compensation`, `Camera Climb Transfer`, `Compensation-Aware Mouse Control`.
 - **03. Handling, Stamina & Movement**: `Disable Vanilla Laser Hipfire Magic`, `Enable 3D Physics Handling & Sway`, `Handling Inertia Speed Scale`, `Mass Swing & Top-Heavy Sway Scale`, `Enable Torque-Based Arm Stamina`, `ADS Stamina Hold Scale`, `Dynamic Firing Stamina Drain`, `Enable Recoil Walk Drag`, `Recoil Walk Drag Scale`.
 - **04. Operator & Skills**: `Enable RecoilControl Skill`, `Enable Weapon Skill`, `Torso Compliance`.
-- **05. In-Game Weapon UI & X-Ray**: `Rework Weapon Inspector UI`, `Recoil Display Format`, `Show Expanded Physics Bars`, `Show Modding 2D Spray Preview`, `Show Attachment Role Badges`, `Show 3D Physics X-Ray (Preview)`, `Show 3D Physics X-Ray (Main Camera)`, `3D Physics X-Ray Toggle Hotkey` (`F9`), `X-Ray UI & Text Scale`, `X-Ray Compact Mode (Everyday)`, `X-Ray Show Optimal Hand & LOP Guides`, and individual layer toggles (`Forces`, `BCG`, `CoM`, `Parts`, `Hands`).
+- **05. In-Game Weapon UI & X-Ray**: `Rework Weapon Inspector UI`, `Recoil Display Format`, `Show Expanded Physics Bars`, `Show Modding 2D Spray Preview`, `Show Attachment Role Badges`, `Show 3D Physics X-Ray (Preview)`, `Show 3D Physics X-Ray (Main Camera)`, `Show 3D X-Ray Button in Inspector`, `3D Physics X-Ray Toggle Hotkey` (`F9`), `X-Ray UI & Text Scale`, `X-Ray Compact Mode (Everyday)`, `X-Ray Animate BCG Stroke`, `X-Ray Layer: Bore Axis Guide`, `X-Ray Show Optimal Hand & LOP Guides`, and individual layer toggles (`Forces`, `BCG`, `CoM`, `Parts`, `Hands`).
 - **06. Advanced Multipliers** *(Advanced)*: Master and per-channel dials (`Global`, `Vertical Climb`, `Horizontal Yaw`, `Rearward Kickback Z`, `Camera Punch`, `Bolt Carrier`, `Muzzle Brake`, `Compensator`, `Suppressor Backpressure`, `Stock Coupling`, `Foregrip Leverage`, `Foregrip Pose Specialization`, `Pistol Grip`, `Handguard Rigidity`, `Upper Receiver`, `Rubber Buttpad`, `Enhanced Buffer Tube`, `WeaponCustomizer Influence`).
 - **07. Advanced Tuning (Curves & Clamps)** *(Advanced)*: Underlying curves, gas ceilings, standing balance / bore CoM / two-arm biomechanics scales, firing stamina soft floor, stock quality baselines, pistol forearm inertia, rapid-fire grip shift, and WeaponCustomizer safety clamps.
 - **08. Diagnostics** *(Advanced)*: HUD X/Y coordinates and `Verbose Synthesis Logging` (also enables raw SI and live rig telemetry lines at the bottom of the F8 HUD).
@@ -164,7 +164,7 @@ All built-in weapon archetypes, custom caliber rules, and part classification ov
 To build from source, you need the **.NET 10 SDK** and an **SPT 4.1.7+** install. Everything else the build needs is included in this repository (pass `-p:SptPath="D:\Games\SPT"`, set `SPT_PATH`, or copy `Spt.User.props.example` to `Spt.User.props` if your install is not in `C:\Games\SPT`):
 
 ```powershell
-# Run the full 1,503-assertion physics, biomechanics, classifier, and live Harmony verification suite
+# Run the full 1,514-assertion physics, biomechanics, classifier, and live Harmony verification suite
 dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj
 
 # Audit all items in an SPT items.json database offline

@@ -12,6 +12,7 @@ public readonly struct HandlingEvaluation
     public readonly double AimInSwayAdd;
     public readonly double SpringDampingMult;
     public readonly double SpringFreqMult;
+    public readonly double IdleSwayMult;
 
     public HandlingEvaluation(
         double handlingEffort,
@@ -21,7 +22,8 @@ public readonly struct HandlingEvaluation
         double swayRollMult,
         double aimInSwayAdd,
         double springDampingMult,
-        double springFreqMult)
+        double springFreqMult,
+        double idleSwayMult = 1.0)
     {
         HandlingEffort = handlingEffort;
         AdsSpeedMult = adsSpeedMult;
@@ -31,6 +33,7 @@ public readonly struct HandlingEvaluation
         AimInSwayAdd = aimInSwayAdd;
         SpringDampingMult = springDampingMult;
         SpringFreqMult = springFreqMult;
+        IdleSwayMult = idleSwayMult;
     }
 
     public static readonly HandlingEvaluation Identity = new(
@@ -41,7 +44,8 @@ public readonly struct HandlingEvaluation
         swayRollMult: 1.0,
         aimInSwayAdd: 0.0,
         springDampingMult: 1.0,
-        springFreqMult: 1.0);
+        springFreqMult: 1.0,
+        idleSwayMult: 1.0);
 }
 
 /// <summary>
@@ -103,39 +107,38 @@ public static class WeaponHandlingModel
         double topTerm = effTopHeavy * (0.35 + 0.65 * gravSupport);
         double clutterTerm = s.RailClutterLoad * (0.30 + 0.70 * gravSupport);
 
-        double effortRaw = ipTerm * 0.44 + balTerm * 0.38 + massTerm * 0.18 + topTerm * 0.62 + clutterTerm * 0.34;
+        double effortRaw = ipTerm * 0.44 + balTerm * 0.42 + massTerm * 0.20 + topTerm * 1.15 + clutterTerm * 0.65;
         // Supported stances (Mounted/Bipod/Prone) offload gravity so shouldering/swinging a resting gun feels lighter
         double handlingEffort = effortRaw > 1.0
-            ? (1.0 + (effortRaw - 1.0) * (0.45 + 0.55 * gravSupport))
+            ? (1.0 + (effortRaw - 1.0) * (0.38 + 0.62 * gravSupport))
             : effortRaw;
 
-        // ADS Speed multiplier: light carbines/pistols get a subtle crispness boost; heavy 8-12 kg rifles/LMGs
-        // and stacked-optic towers genuinely take longer to hoist onto target even if raw Ergo is 40+.
-        // Two-arm biomechanics (Stock LOP + Left Reach + Shoulder Swap) adjusts hoist speed naturally.
+        // ADS Speed multiplier: light carbines/SMGs stay crisp; heavy 8-12 kg rifles/LMGs and stacked-optic towers
+        // genuinely take much longer to hoist onto target standing even if raw Ergo is 40+.
         double excess = Math.Max(0.0, handlingEffort - 1.0);
-        double lightBonus = Math.Max(0.0, 1.0 - handlingEffort) * 0.14 * inertiaScale;
+        double lightBonus = Math.Max(0.0, 1.0 - handlingEffort) * 0.16 * inertiaScale;
         double armAdsRaw = s.ArmRig.Active ? liveArm.CombinedAdsSpeedMult : s.SupportArm.AdsSpeedMult;
         double armAdsMult = 1.0 + (armAdsRaw - 1.0) * (0.45 + 0.55 * gravSupport);
         double adsSpeedMult = SafeMath.Clamp(
-            ((1.0 + lightBonus) / (1.0 + 0.26 * excess * inertiaScale)) * armAdsMult,
-            0.38, 1.25);
+            ((1.0 + lightBonus) / (1.0 + 0.56 * excess * inertiaScale)) * armAdsMult,
+            0.22, 1.25);
 
-        // 3D Mass Swinging & Roll Sway (scales MotionReact.SwayFactors X/Y/Z and SwaySpring damping/freq).
-        // Kept well-damped on standard carbines so gunplay stays crisp, while heavy front barrels, 12 kg MGs,
-        // and high top-heavy optic towers swing and roll noticeably on rapid pans.
+        // 3D Mass Swinging & Roll Sway (scales MotionReact.SwayFactors X/Y/Z, SwaySpring damping/freq, and standing ADS idle sway).
+        // Kept crisp on standard carbines, while heavy front barrels, 10-12 kg MGs, and high top-heavy optic towers
+        // feel unmistakably sluggish, nose-heavy, and cant-prone standing offhand.
         double swingPosture = stance switch
         {
             Stance.Standing => 1.0,
-            Stance.Crouched => 0.80,
-            Stance.Prone => 0.45,
-            Stance.Mounted => 0.40,
-            Stance.BipodLoaded => 0.28,
-            Stance.BipodUnloaded => 0.45,
+            Stance.Crouched => 0.78,
+            Stance.Prone => 0.42,
+            Stance.Mounted => 0.35,
+            Stance.BipodLoaded => 0.25,
+            Stance.BipodUnloaded => 0.42,
             _ => 1.0,
         };
 
         double iyRatio = s.YawInertia / 0.96;
-        double iyTerm = iyRatio <= 1.0 ? iyRatio : (1.0 + Math.Pow(iyRatio - 1.0, 0.72));
+        double iyTerm = iyRatio <= 1.0 ? iyRatio : (1.0 + Math.Pow(iyRatio - 1.0, 0.74));
         double ipDelta = Math.Max(-0.55, ipTerm - 1.0);
         double iyDelta = Math.Max(-0.55, iyTerm - 1.0);
         double irExcess = Math.Max(0.0, (s.RollInertia / 0.028) - 1.0);
@@ -144,24 +147,36 @@ public static class WeaponHandlingModel
         double armPanMult = 1.0 + (armPanRaw - 1.0) * swingPosture;
         double armPitchMult = 1.0 + (armPanRaw - 1.0) * 0.50 * swingPosture;
         double swayPitchMult = SafeMath.Clamp(
-            (1.0 + (ipDelta * 0.19 + s.RailClutterLoad * 0.18) * swingScale * swingPosture) * armPitchMult,
-            0.76, 1.95);
+            (1.0 + (ipDelta * 0.38 + s.RailClutterLoad * 0.35 + effTopHeavy * 0.30) * swingScale * swingPosture) * armPitchMult,
+            0.76, 2.80);
         double swayYawMult = SafeMath.Clamp(
-            (1.0 + (iyDelta * 0.21 + s.RailClutterLoad * 0.22) * swingScale * swingPosture) * armPanMult,
-            0.76, 2.05);
+            (1.0 + (iyDelta * 0.42 + s.RailClutterLoad * 0.42 + effTopHeavy * 0.32) * swingScale * swingPosture) * armPanMult,
+            0.76, 3.00);
         double swayRollMult = SafeMath.Clamp(
-            1.0 + (effTopHeavy * 0.95 + irExcess * 0.22 + s.RailClutterLoad * 0.28 - s.KeelStabilityBonus) * swingScale * swingPosture,
-            0.72, 2.60);
+            1.0 + (effTopHeavy * 2.10 + irExcess * 0.45 + s.RailClutterLoad * 0.55 - s.KeelStabilityBonus) * swingScale * swingPosture,
+            0.70, 4.20);
 
-        // Subtle aim-in settle sway boost on overloaded / top-heavy builds (never blocks sight picture)
+        // Aim-in settle sway boost on overloaded / top-heavy builds
         double aimInSwayAdd = SafeMath.Clamp(
-            (s.StandingOverload * 0.42 + effTopHeavy * 0.36 + s.RailClutterLoad * 0.22) * swingScale * swingPosture,
-            0.0, 0.55);
+            (s.StandingOverload * 0.65 + effTopHeavy * 0.68 + s.RailClutterLoad * 0.40) * swingScale * swingPosture,
+            0.0, 0.95);
 
-        // Gentle spring overshoot only above standard carbine inertia (keeps M4/AK snappy)
-        double overshootDrive = Math.Max(0.0, handlingEffort - 1.25) * 0.10 + effTopHeavy * 0.22;
-        double springDampingMult = SafeMath.Clamp(1.0 - overshootDrive * swingScale * swingPosture, 0.74, 1.04);
-        double springFreqMult = SafeMath.Clamp(1.0 - overshootDrive * 0.75 * swingScale * swingPosture, 0.76, 1.05);
+        // Rotational spring overshoot on heavy / top-heavy builds (keeps normal M4/AK/P90 crisp)
+        double overshootDrive = Math.Max(0.0, handlingEffort - 1.15) * 0.22 + effTopHeavy * 0.45;
+        double springDampingMult = SafeMath.Clamp(1.0 - overshootDrive * swingScale * swingPosture, 0.46, 1.04);
+        double springFreqMult = SafeMath.Clamp(1.0 - overshootDrive * 0.85 * swingScale * swingPosture, 0.50, 1.05);
+
+        // Standing offhand ADS idle sway multiplier (drives Breath.Intensity on overloaded / top-heavy builds;
+        // drops cleanly back toward 1.0x on normal carbines and when crouched/prone/mounted/bipod!)
+        double idleGrav = stance switch
+        {
+            Stance.Standing => 1.0,
+            Stance.Crouched => 0.45,
+            _ => 0.0,
+        };
+        double idleSwayMult = SafeMath.Clamp(
+            1.0 + (s.StandingOverload * 1.10 + effTopHeavy * 1.25 + s.RailClutterLoad * 0.75) * swingScale * idleGrav,
+            1.0, 2.85);
 
         return new HandlingEvaluation(
             handlingEffort: handlingEffort,
@@ -171,7 +186,8 @@ public static class WeaponHandlingModel
             swayRollMult: swayRollMult,
             aimInSwayAdd: aimInSwayAdd,
             springDampingMult: springDampingMult,
-            springFreqMult: springFreqMult);
+            springFreqMult: springFreqMult,
+            idleSwayMult: idleSwayMult);
     }
 
     /// <summary>
@@ -192,20 +208,21 @@ public static class WeaponHandlingModel
         double scale = SafeMath.FiniteClamp(holdScale, 0.05, 4.0, 1.0);
         bool unstockedPistol = isPistol && s.ActiveStockType == StockType.FoldedOrNone;
 
-        // Effective holding torque (N*m): real 3D buttpad gravity torque M*g*CoM_z + wrist roll-fighting load.
+        // Effective holding torque (N*m): real 3D buttpad gravity torque M*g*CoM_z + top-heavy wrist fighting load.
         double baseTorqueNm = unstockedPistol
             ? Math.Max(1.8, s.WeaponMassKg * 3.0)
             : Math.Max(2.5, s.StandingCantileverNm);
-        double effTorqueNm = baseTorqueNm + s.TopHeavyLoad * 18.0 + s.RailClutterLoad * 10.0;
+        double effTorqueNm = baseTorqueNm + s.TopHeavyLoad * 28.0 + s.RailClutterLoad * 16.0;
 
-        // Rohmert super-linear isometric endurance curve anchored to real 3D buttpad-measured PKM (~61 N*m -> ~30 s):
-        //   Pistol (~3 Nm)         -> ~0.43/s (~185 s)
-        //   M4A1   (~16 Nm)        -> ~0.78/s (~102 s)
-        //   SPEAR  (~31.6 Nm+4FL)  -> ~1.62/s (~49 s)
-        //   M700 Tower (~44 Nm+TH) -> ~2.95/s (~27 s)
-        //   Unmodded PKM (~61 Nm, tucked 0.91x) -> ~2.74/s (~29-30 s!)
-        //   Kitted PKP (~72.5 Nm, ext 1.15x)    -> ~4.10/s (~19-20 s)
-        double rawDrain = 0.38 + 2.48 * Math.Pow(effTorqueNm / 61.0, 1.32);
+        // Rohmert super-linear isometric endurance curve calibrated for both Level 1 (Str 0, 80 cap) and leveled PMCs:
+        //   Pistol (~3 Nm)               -> ~0.85/s (~94 s at Str 0)
+        //   P90 (~10 Nm)                 -> ~1.12/s (~71 s at Str 0)
+        //   M4A1 (~16.5 Nm)              -> ~1.44/s (~55 s at Str 0, near vanilla ~43 s)
+        //   SPEAR (~31 Nm)               -> ~2.25/s (~35 s at Str 0)
+        //   M700 Tower (~44 Nm + TopH)   -> ~4.35/s (~18 s at Str 0)
+        //   Loaded PKM (~61 Nm)          -> ~4.25/s (~19-21 s at Str 0, ~30-35 s at mid Strength)
+        //   Kitted PKP (~72 Nm + ext)    -> ~5.80/s (~14 s at Str 0)
+        double rawDrain = 0.75 + 2.60 * Math.Pow(effTorqueNm / 48.0, 1.25);
 
         // Subtle comfort polish from Ergonomics (+-8%) and live two-arm biomechanics
         // (tucked ~90 deg bicep stack holds longer; extended/straight-locked arm & off-shoulder fatigue faster).
@@ -297,9 +314,10 @@ public static class WeaponHandlingModel
 
         double effShotScale = SafeMath.FiniteClamp(shotScale, 0.1, 3.0, 1.0);
         // E_r scales with shotScale^2 (duplet fires 2 barrels -> ~3.4x recoil energy!)
-        double energyTerm = s.FreeRecoilEnergyJ * effShotScale * effShotScale * 0.055;
-        // Fighting sustained impulse while holding a high cantilever torque offhand costs extra isometric energy
-        double braceTorqueTerm = 0.008 * s.TotalImpulseNs * effShotScale * (s.StandingCantileverNm / 20.0);
+        double energyTerm = s.FreeRecoilEnergyJ * effShotScale * effShotScale * 0.13;
+        // Fighting sustained impulse while holding a high cantilever / top-heavy torque offhand costs extra isometric energy
+        double topHeavyBrace = 1.0 + s.TopHeavyLoad * 0.40;
+        double braceTorqueTerm = 0.018 * s.TotalImpulseNs * effShotScale * (s.StandingCantileverNm / 20.0) * topHeavyBrace;
 
         double strMult = SafeMath.Clamp(1.0 - SafeMath.FiniteClamp(strengthBuffAimFatigue, 0.0, 0.60, 0.0), 0.40, 1.0);
         double injuryMult = armInjured ? 1.35 : 1.0;

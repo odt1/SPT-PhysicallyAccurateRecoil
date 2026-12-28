@@ -230,7 +230,7 @@ internal static partial class RecoilController
                     op.LiveSupportDropBelowBoreM,
                     isCantedSight: Math.Abs(op.ReceiverCantRad) > 0.35);
                 _lastHandlingEval = eval;
-                float adjAimSpeed = Mathf.Clamp(_vanillaAimSpeed * (float)eval.AdsSpeedMult, 0.45f, 8.0f);
+                float adjAimSpeed = Mathf.Clamp(_vanillaAimSpeed * (float)eval.AdsSpeedMult, 0.25f, 8.0f);
                 float adjAimSway = Mathf.Clamp(_vanillaAimSway + (float)eval.AimInSwayAdd, 0f, 1.0f);
                 pwa.ManualSetVariables(adjAimSpeed, adjAimSway, _vanillaOverweight, _vanillaErgoWeight);
             }
@@ -949,23 +949,36 @@ internal static partial class RecoilController
             _vanillaErgoWeight = _localFirearmController != null ? _localFirearmController.ErgonomicWeight : 3.0f;
             _hasVanillaHandling = _vanillaAimSpeed > 0.01f;
             ApplyHandlingToLocalPwa(pwa);
+            // EFT's UpdateWeaponVariables skips UpdateSwaySettings on normal equip/mod-swap, and calls
+            // UpdateSwayFactors before our Postfix refreshes _vanillaAimSpeed. Re-run both once here so
+            // heavy/cursed builds immediately get full SwaySpring overshoot and standing idle ADS sway!
+            pwa.UpdateSwayFactors();
+            pwa.UpdateSwaySettings();
         }
         catch { /* non-fatal */ }
     }
 
     /// <summary>
-    /// Postfix of ProceduralWeaponAnimation.UpdateSwayFactors: applies true 3D mass-swinging & top-heavy
-    /// roll sway multipliers directly on top of EFT's fresh vanilla MotionReact.SwayFactors (zero compounding).
+    /// Postfix of ProceduralWeaponAnimation.UpdateSwayFactors: applies true 3D mass-swinging, top-heavy
+    /// roll sway, and standing offhand ADS idle sway directly on top of EFT's fresh vanilla baselines (zero compounding).
     /// </summary>
     public static void OnAfterUpdateSwayFactors(ProceduralWeaponAnimation pwa)
     {
-        if (!ReferenceEquals(pwa, _localPwa) || !IsActive || !RecoilSettings.EnablePhysicsHandling.Value)
-            return;
-        if (pwa.MotionReact == null)
+        if (!ReferenceEquals(pwa, _localPwa))
             return;
 
         try
         {
+            float baseBreath = pwa.IntensityByPoseLevel * pwa.IntensityByAiming;
+            if (!IsActive || !RecoilSettings.EnablePhysicsHandling.Value)
+            {
+                if (pwa.Breath != null)
+                    pwa.Breath.Intensity = baseBreath;
+                return;
+            }
+            if (pwa.MotionReact == null)
+                return;
+
             PhysicsOperatorState op = Simulator.Operator;
             HandlingEvaluation eval = WeaponHandlingModel.EvaluateHandling(
                 Simulator.Snapshot,
@@ -985,6 +998,8 @@ internal static partial class RecoilController
                 sf.x * (float)eval.SwayPitchMult,
                 sf.y * (float)eval.SwayYawMult,
                 sf.z * (float)eval.SwayRollMult);
+            if (pwa.Breath != null)
+                pwa.Breath.Intensity = baseBreath * (float)eval.IdleSwayMult;
         }
         catch { /* non-fatal */ }
     }

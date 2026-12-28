@@ -396,14 +396,14 @@ public static class PhysicsSynthesizer
             {
                 standingCantileverNm = 9.81 * weaponMassKg * comZMeters;
 
-                // Standard carbines, battle rifles, and heavy-barrel DMRs up to ~6.6 kg (~15-34 N*m from buttpad)
-                // sit inside a trained operator's comfortable standing isometric torque budget (0% heavy-MG overload).
-                // Above ~35 N*m / 6.8 kg (RPD ~45 N*m, M249 ~52 N*m, PKM ~61 N*m, PKP ~72 N*m), standing offhand
-                // fatigue/instability ramps smoothly - halved when crouched and zero when prone/mounted/bipod!
-                double excessTorqueNm = Math.Max(0.0, standingCantileverNm - 35.0);
-                double torqueOverload = excessTorqueNm / 120.0;
-                double massOverload = Math.Max(0.0, weaponMassKg - 6.8) / 28.0;
-                standingOverload = SafeMath.Clamp((torqueOverload + massOverload) * balanceScale, 0.0, 0.55);
+                // Standard carbines, battle rifles, and DMRs up to ~6.0 kg (~15-30 N*m from buttpad)
+                // sit inside a trained operator's comfortable standing isometric torque budget (0% heavy overload).
+                // Above ~30 N*m / 6.0 kg (cursed 8 kg M700/M1A ~44 N*m, M249 ~52 N*m, PKM ~61 N*m, PKP ~72 N*m),
+                // standing offhand fatigue/instability ramps strongly - halved crouched and ZERO prone/mounted/bipod!
+                double excessTorqueNm = Math.Max(0.0, standingCantileverNm - 30.0);
+                double torqueOverload = excessTorqueNm / 65.0;
+                double massOverload = Math.Max(0.0, weaponMassKg - 6.0) / 16.0;
+                standingOverload = SafeMath.Clamp((torqueOverload + massOverload) * balanceScale, 0.0, 0.90);
 
                 // Off-axis front-rail clutter (stacked tacticals/flashlights past 1 standard LAM ~0.30 kg).
                 // Top-heavy optic height & roll inertia are now handled directly by true 3D TopHeavyLoad below!
@@ -557,7 +557,10 @@ public static class PhysicsSynthesizer
             // Trained two-hand thumbs-forward pistol hold pivots around the locked wrist (~20mm below web-of-hand HOB).
             boreOffsetM = strictSandboxParity ? baseInlineOffset : (baseInlineOffset + 0.020);
             shoulderLateralM = 0.0;
-            cheekShockFactor = 0.12;
+            // High-impulse magnum hand cannons (.50 AE, .44 Mag, 12.7x55 RSh-12) deliver real blast & wrist jolt;
+            // service pistols (9mm, 5.7, .45 <= 5.2 N*s) remain crisp at 0.12.
+            double magnumShock = strictSandboxParity ? 0.0 : SafeMath.Clamp((pTotalUnscaled - 5.2) / 5.0, 0.0, 1.0);
+            cheekShockFactor = 0.12 + 0.24 * magnumShock;
         }
         else if (mods.StockType == StockType.FoldedOrNone)
         {
@@ -718,11 +721,12 @@ public static class PhysicsSynthesizer
         }
 
         double maxReachCeiling = mods.HasCustomForegripReach ? 0.56 : 0.52;
-        double maxPhysicalReach = Math.Max(0.24, Math.Min(maxReachCeiling, muzzleDistM - 0.05));
-        double effReachM = SafeMath.FiniteClamp(mods.HandguardReachM, 0.14, maxPhysicalReach, 0.28);
+        double maxPhysicalReach = Math.Max(0.14, Math.Min(maxReachCeiling, muzzleDistM - 0.05));
+        double minPhysicalReach = strictSandboxParity ? 0.14 : 0.08;
+        double effReachM = SafeMath.FiniteClamp(mods.HandguardReachM, minPhysicalReach, maxPhysicalReach, 0.28);
         if (!strictSandboxParity && mods.HasCustomForegripReach && Math.Abs(wcInfluence - 1.0) > 1e-6)
         {
-            effReachM = SafeMath.Clamp(0.28 + (effReachM - 0.28) * wcInfluence, 0.14, maxPhysicalReach);
+            effReachM = SafeMath.Clamp(0.28 + (effReachM - 0.28) * wcInfluence, minPhysicalReach, maxPhysicalReach);
         }
 
         // 7B. Two-Arm PMC Biomechanics (Left Support Arm + Right Firing Arm + Stock LOP + Pistol Grip Fit)
@@ -828,6 +832,13 @@ public static class PhysicsSynthesizer
         double bcgChatterMult = strictSandboxParity
             ? 1.0
             : SafeMath.Clamp((1.0 - totalBcgCut * 0.32) * (1.0 + backpressure * 0.25), 0.70, 1.45);
+        // Inline coaxial closed-bolt blowback (e.g. FN P90 dual guide-rod inline receiver) cycles cleanly along
+        // the centerline without heavy open-bolt lateral slap.
+        if (!strictSandboxParity && spec.Action == ActionType.StraightBlowback
+            && mods.StockType == StockType.Inline && spec.BcgHeightOffsetM <= 0.003)
+        {
+            bcgChatterMult *= 0.58;
+        }
 
         // Softening reciprocating carrier impact visibly calms cyclic horizontal shake, cheek shock, and mid-burst jump
         // on automatic/gas-operated actions (zero effect on BoltAction!).
@@ -858,10 +869,13 @@ public static class PhysicsSynthesizer
         }
         else
         {
-            // Bullpups position the pistol grip ~5 cm farther forward from the shoulder buttpad than conventional
-            // rifles, so a 21 cm grip-to-foregrip span places the support hand at the same shoulder distance as ~26 cm on an AR.
-            double bullpupGripShift = (spec.IsBullpup && hasStock) ? 0.05 : 0.0;
-            double reachFactor = SafeMath.Clamp((effReachM + bullpupGripShift) / 0.28, 1.0 - reachHalf, 1.0 + reachHalf);
+            // Normalize support-hand reach against the gun's available forend (strictly 0.28 m for all full-length
+            // rifles/carbines/LMGs; smoothly shorter for ultra-compact bullpups/SMGs like P90 whose entire barrel
+            // ahead of the trigger is ~18 cm, so holding the built-in front grip isn't penalized like a rear-stock hold).
+            double muzzleAheadM = Math.Max(0.14, muzzleDistM - effectiveLopM);
+            double refReachM = SafeMath.Clamp(muzzleAheadM * 0.58, 0.10, 0.28);
+            double bullpupGripShift = (spec.IsBullpup && hasStock && refReachM > 0.20) ? 0.05 : 0.0;
+            double reachFactor = SafeMath.Clamp((effReachM + bullpupGripShift) / refReachM, 1.0 - reachHalf, 1.0 + reachHalf);
             double fgTierScale = foregripGain * (0.35 + 0.65 * parity);
 
             double fgPitchMult = 1.0;

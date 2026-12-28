@@ -97,9 +97,12 @@ internal static class RecoilSettings
     public static ConfigEntry<bool> ShowAttachmentRoles = null!;
     public static ConfigEntry<bool> Show3DPhysicsXRay = null!;
     public static ConfigEntry<bool> ShowMainCameraXRay = null!;
+    public static ConfigEntry<bool> XRayShowInspectButton = null!;
     public static ConfigEntry<KeyboardShortcut> Toggle3DXRayHotkey = null!;
     public static ConfigEntry<float> XRayUiScale = null!;
     public static ConfigEntry<bool> XRayCompactMode = null!;
+    public static ConfigEntry<bool> XRayAnimate = null!;
+    public static ConfigEntry<bool> XRayShowBoreAxis = null!;
     public static ConfigEntry<bool> XRayShowHandGuides = null!;
     public static ConfigEntry<bool> XRayShowForces = null!;
     public static ConfigEntry<bool> XRayShowBcg = null!;
@@ -465,6 +468,10 @@ internal static class RecoilSettings
             "[UI / X-Ray] Projects the live 3D Physics X-Ray Rig directly onto your held weapon in first-person (Hideout shooting range or raid) with real-time recoil, live CoM depletion, shoulder swap, stance, and hip-fire updates. Toggle anytime in-game with F9.",
             null, new ConfigurationManagerAttributes { Order = 65 }));
 
+        XRayShowInspectButton = config.Bind(secUi, "Show 3D X-Ray Button in Inspector", false, new ConfigDescription(
+            "[UI / X-Ray] OFF (default) hides the floating 3D X-Ray toggle pill inside the Item Inspector window so it never crowds the preview or weight display (the hotkey still toggles X-Ray anywhere, and the pill stays visible in Weapon Modding and Edit Preset).",
+            null, new ConfigurationManagerAttributes { Order = 62 }));
+
         Toggle3DXRayHotkey = config.Bind(secUi, "3D Physics X-Ray Toggle Hotkey", new KeyboardShortcut(KeyCode.F9), new ConfigDescription(
             "Hotkey to toggle the 3D Physics X-Ray Rig Overlay on/off (toggles Preview X-Ray in Inspect/Modding/Edit Preset, or Live Main-Camera X-Ray while holding a weapon in Hideout/raid).",
             null, new ConfigurationManagerAttributes { Order = 60 }));
@@ -477,8 +484,16 @@ internal static class RecoilSettings
             "[UI / X-Ray] ON (default) keeps callout tags short and uncluttered and hides noisy per-part kg labels for everyday gunbuilding. Turn OFF (or click Full on the X-Ray bar) for full engineering telemetry.",
             null, new ConfigurationManagerAttributes { Order = 50 }));
 
+        XRayAnimate = config.Bind(secUi, "X-Ray Animate BCG Stroke", false, new ConfigDescription(
+            "[UI / X-Ray] OFF (default) keeps the 3D X-Ray completely static and distraction-free. Turn ON (or click Anim on the X-Ray bar) to animate the reciprocating bolt-carrier travel cycle.",
+            null, new ConfigurationManagerAttributes { Order = 48 }));
+
+        XRayShowBoreAxis = config.Bind(secUi, "X-Ray Layer: Bore Axis Guide", true, new ConfigDescription(
+            "[UI / X-Ray] Shows the dashed cyan bore-axis centerline connecting the shoulder pivot to the muzzle.",
+            null, new ConfigurationManagerAttributes { Order = 46 }));
+
         XRayShowHandGuides = config.Bind(secUi, "X-Ray Show Optimal Hand & LOP Guides", true, new ConfigDescription(
-            "[UI / X-Ray] Draws green 3D Optimal sweet-spot brackets along the forend (support-hand elbow zone + red 180 deg max-reach cap) and stock (optimal Length of Pull zone) so you can align foregrips and WeaponCustomizer slides visually.",
+            "[UI / X-Ray] Draws green 3D Optimal sweet-spot brackets along the forend (support-hand elbow zone + red 180 deg max-reach cap) and stock (optimal Length of Pull zone) independently of the Hands layer.",
             null, new ConfigurationManagerAttributes { Order = 45 }));
 
         XRayShowForces = config.Bind(secUi, "X-Ray Layer: Muzzle Forces", true, new ConfigDescription(
@@ -709,8 +724,11 @@ internal static class RecoilSettings
         Watch(ShowAttachmentRoles);
         Watch(Show3DPhysicsXRay);
         Watch(ShowMainCameraXRay);
+        Watch(XRayShowInspectButton);
         Watch(XRayUiScale);
         Watch(XRayCompactMode);
+        Watch(XRayAnimate);
+        Watch(XRayShowBoreAxis);
         Watch(XRayShowHandGuides);
         Watch(XRayShowForces);
         Watch(XRayShowBcg);

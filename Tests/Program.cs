@@ -459,7 +459,10 @@ internal static class Program
         // 18. NEW: Canted-Sight Roll Decomposition, Dynamic Live CoM Depletion, Side-Load Roll & X-Ray Optimal Guides
         RunCantedLiveComAndGuidesTests();
 
-        // 19. Real Assembly-CSharp.dll Harmony target & parameter-name verification
+        // 19. NEW: Gunrun Calibration (M249 standing vs bipod, Desert Eagle .50 AE breakaway, P90 compact bullpup, Cursed M700 handling)
+        RunGunrunCalibrationTests();
+
+        // 20. Real Assembly-CSharp.dll Harmony target & parameter-name verification
         VerifyHarmonyTargets();
 
         Console.WriteLine($"\nALL {_passed} CORE + PHYSICS + CLASSIFIER + HARMONY ASSERTIONS PASSED!");
@@ -2408,13 +2411,16 @@ internal static class Program
         Assert(hKeel.SwayRollMult < 1.0,
             $"Below-bore keel must calm roll sway below 1.0x: {hKeel.SwayRollMult:F3}x");
 
-        // C. Arm Stamina Overhaul: PKM ~30s Standing Baseline + Dynamic Firing Energy Drain
+        // C. Arm Stamina Overhaul: Recalibrated Rohmert Curve (~20-24s PKM Str 0 -> ~35s mid-Str) + Dynamic Firing Energy Drain
         double pkmHoldS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in sPkm, 16.0, false, 1.0);
         double m4HoldS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in sM4, 70.0, false, 1.0);
         double towerHoldS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in sM700Tower, 42.0, false, 1.0);
-        Assert(pkmHoldS >= 26.0 && pkmHoldS <= 35.0, $"PKM standing ADS baseline must be ~30s: got {pkmHoldS:F1}s (Bal={sPkm.StandingCantileverNm:F1}Nm)");
-        Assert(m4HoldS > 85.0 && m4HoldS > pkmHoldS * 2.5, $"M4A1 standing ADS hold ({m4HoldS:F1}s) must be much longer than PKM ({pkmHoldS:F1}s)");
-        Assert(towerHoldS < 45.0, $"8.2kg top-heavy M700 must drain arm stamina rapidly standing offhand: {towerHoldS:F1}s");
+        Assert(pkmHoldS >= 16.0 && pkmHoldS <= 26.0, $"PKM standing ADS baseline (Str 0) must be ~18-24s: got {pkmHoldS:F1}s (Bal={sPkm.StandingCantileverNm:F1}Nm)");
+        Assert(m4HoldS >= 45.0 && m4HoldS <= 75.0 && m4HoldS > pkmHoldS * 2.0, $"M4A1 standing ADS hold ({m4HoldS:F1}s) must sit near vanilla (~45-65s) and >2x PKM ({pkmHoldS:F1}s)");
+        Assert(towerHoldS < 26.0, $"8.2kg top-heavy M700 must drain arm stamina rapidly standing offhand: {towerHoldS:F1}s");
+        Assert(hTowerStand.AdsSpeedMult < 0.55 && hTowerStand.IdleSwayMult > 1.75,
+            $"8.2kg stacked-optic M700 must feel genuinely heavy & unsteady standing: ADS={hTowerStand.AdsSpeedMult:F2}x IdleSway={hTowerStand.IdleSwayMult:F2}x");
+        AssertNear(hTowerMount.IdleSwayMult, 1.0, 1e-6, "Mounting eliminates standing offhand idle sway penalty");
 
         double pkmAimMass = WeaponHandlingModel.ComputePhysicalAimMass(in sPkm, 16.0, false, 1.0, 1.1);
         double reconstructedPkmHold = 80.0 / (Math.Sqrt(pkmAimMass) * 1.1);
@@ -2956,6 +2962,174 @@ internal static class Program
             $"Midpoint of X-Ray Optimal LOP bracket ({0.5 * (lopMin + lopMax) * 100:F1}cm) must evaluate Optimal: got {lopEval.Right.Zone} ({lopEval.Right.ElbowAngleDeg:F1}d)");
 
         Console.WriteLine($"[PASS] Canted Roll, Live CoM Depletion, Side Roll & X-Ray Guides: Cant(-45d)=({leftCantP:F2}P,{leftCantY:F2}Y) | BoxBal={snapFull.StandingCantileverNm:F0}->{snapEmpty.StandingCantileverNm:F0}Nm | SideRoll=({rollLeftHeavy:+0.00;-0.00}d/{rollRightHeavy:+0.00;-0.00}d) | OptReach=[{optMin * 100:F0}..{optMax * 100:F0}]cm OptLOP=[{lopMin * 100:F0}..{lopMax * 100:F0}]cm!");
+    }
+
+    private static void RunGunrunCalibrationTests()
+    {
+        // A. M249 SAW 5.56 (10.2 kg, 850 RPM): standing offhand must NOT be a laserbeam, while bipod stays ultra-flat
+        var m249Spec = new WeaponArchetype
+        {
+            Name = "FN M249 SAW",
+            Action = ActionType.LongStrokePiston,
+            Rpm = 850,
+            BoreOffsetInlineM = 0.023,
+            BcgMassKg = 0.68,
+            BcgHeightOffsetM = 0.008,
+            BcgTravelM = 0.122,
+            RefBarrelLengthIn = 18.5,
+        };
+        var ammo556 = new AmmoPhysicsInput
+        {
+            Name = "5.56 M855A1",
+            Caliber = "Caliber556x45NATO",
+            BulletMassGrams = 4.0,
+            InitialSpeedMps = 910,
+            CartridgeWeightKg = 0.012,
+            BulletDiameterMm = 5.56,
+        };
+        var m249Mods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 10.2,
+            BarrelLengthIn = 18.5,
+            PresetBarrelLengthIn = 18.5,
+            RefBarrelLengthIn = 18.5,
+            BarrelWeightKg = 2.49,
+            StockWeightKg = 1.49,
+            HandguardWeightKg = 0.75,
+            AmmoMassKg = 2.40,
+            StockType = StockType.DropComb,
+            StockRecoilPct = -22.0,
+            HandguardRecoilPct = -2.0,
+            MuzzleType = MuzzleType.FlashHider,
+            MuzzleRecoilPct = -8.0,
+            HandguardReachM = 0.30,
+            TotalErgonomics = 25.0,
+        };
+        (double climb, double yawSpan) FireBurstM249(Stance st)
+        {
+            var sim = new RecoilSimulator(m249Spec, ammo556, m249Mods, seed: 19, strictSandboxParity: false);
+            sim.Operator.Stance = st;
+            sim.Operator.Ads = true;
+            double maxYaw = 0.0;
+            for (int i = 0; i < 20; i++)
+            {
+                sim.FireShot();
+                for (int t = 0; t < 3; t++)
+                {
+                    var o = sim.Step(0.0235, isTriggerHeld: true);
+                    maxYaw = Math.Max(maxYaw, Math.Abs(o.TotalMuzzleYawDeg));
+                }
+            }
+            for (int t = 0; t < 40; t++) sim.Step(0.02, isTriggerHeld: false);
+            return (sim.TotalMuzzlePitchRad * SafeMath.RadToDeg, maxYaw);
+        }
+        var m249Stand = FireBurstM249(Stance.Standing);
+        var m249Bipod = FireBurstM249(Stance.BipodLoaded);
+        Assert(m249Stand.climb > 2.2 && m249Stand.climb > m249Bipod.climb * 3.0,
+            $"M249 standing offhand must climb meaningfully (not a laser), while bipod stays flat: stand={m249Stand.climb:F2}d vs bipod={m249Bipod.climb:F2}d");
+        Assert(m249Stand.yawSpan > m249Bipod.yawSpan * 2.5,
+            $"M249 standing offhand must show real lateral wander vs bipod: stand={m249Stand.yawSpan:F2}d vs bipod={m249Bipod.yawSpan:F2}d");
+
+        // B. Desert Eagle .50 AE magnum wrist breakaway vs Glock 19X 9mm
+        var deagleSpec = new WeaponArchetype
+        {
+            Name = "Desert Eagle .50 AE",
+            Action = ActionType.ShortStrokePiston,
+            Rpm = 300,
+            IsPistol = true,
+            BoreOffsetInlineM = 0.032,
+            BcgMassKg = 0.48,
+            BcgHeightOffsetM = 0.004,
+            BcgTravelM = 0.068,
+            RefBarrelLengthIn = 6.0,
+            DefaultStockType = StockType.FoldedOrNone,
+        };
+        var ammo50ae = new AmmoPhysicsInput
+        {
+            Name = ".50 AE FMJ",
+            Caliber = "Caliber127x33",
+            BulletMassGrams = 19.4,
+            InitialSpeedMps = 440,
+            CartridgeWeightKg = 0.028,
+            BulletDiameterMm = 12.7,
+        };
+        var deagleMods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 2.05,
+            BarrelLengthIn = 6.0,
+            PresetBarrelLengthIn = 6.0,
+            RefBarrelLengthIn = 6.0,
+            BarrelWeightKg = 0.40,
+            AmmoMassKg = 0.20,
+            StockType = StockType.FoldedOrNone,
+            TotalErgonomics = 64.0,
+        };
+        var deagleSim = new RecoilSimulator(deagleSpec, ammo50ae, deagleMods, seed: 7, strictSandboxParity: false);
+        deagleSim.FireShot();
+        double dePeakP = 0.0, dePeakZ = 0.0, dePeakShock = 0.0;
+        for (int t = 0; t < 80; t++)
+        {
+            var o = deagleSim.Step(0.005, isTriggerHeld: false);
+            dePeakP = Math.Max(dePeakP, o.HandPitchDeg);
+            dePeakZ = Math.Max(dePeakZ, o.HandPosZMeters * 1000.0);
+            dePeakShock = Math.Max(dePeakShock, Math.Abs(o.CheekShockDeg));
+        }
+        double deClimb = deagleSim.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+        Assert(dePeakP > 13.0, $"Desert Eagle .50 AE must deliver massive wrist flip (>13d): got {dePeakP:F1}d");
+        Assert(dePeakZ > 38.0, $"Desert Eagle .50 AE must kick rearward forcefully (>38mm): got {dePeakZ:F1}mm");
+        Assert(deClimb > 1.2, $"Desert Eagle .50 AE must drive strong permanent climb per shot (>1.2d): got {deClimb:F2}d");
+        Assert(dePeakShock > 0.55, $"Desert Eagle .50 AE blast/kick must jolt camera noticeably (>0.55d): got {dePeakShock:F2}d");
+
+        // C. FN P90 5.7x28 compact bullpup: 10 cm handhold must NOT suffer rear-stock penalty, coaxial blowback stays composed
+        var p90Spec = new WeaponArchetype
+        {
+            Name = "FN P90",
+            Action = ActionType.StraightBlowback,
+            Rpm = 900,
+            BoreOffsetInlineM = 0.016,
+            BcgMassKg = 0.34,
+            BcgHeightOffsetM = 0.002,
+            BcgTravelM = 0.080,
+            RefBarrelLengthIn = 10.4,
+            DefaultStockType = StockType.Inline,
+            IsBullpup = true,
+        };
+        var ammo57 = new AmmoPhysicsInput
+        {
+            Name = "5.7x28 SS190",
+            Caliber = "Caliber57x28",
+            BulletMassGrams = 2.0,
+            InitialSpeedMps = 716,
+            CartridgeWeightKg = 0.006,
+            BulletDiameterMm = 5.7,
+        };
+        var p90Mods = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 3.27,
+            BarrelLengthIn = 10.4,
+            PresetBarrelLengthIn = 10.4,
+            RefBarrelLengthIn = 10.4,
+            BarrelWeightKg = 0.45,
+            StockWeightKg = 0.50,
+            AmmoMassKg = 0.30,
+            StockType = StockType.Inline,
+            StockRecoilPct = -10.0,
+            HandguardReachM = 0.10,
+            MeasuredLopM = 0.33,
+            MeasuredMuzzleDistM = 0.51,
+            TotalErgonomics = 79.0,
+        };
+        var p90Snap = PhysicsSynthesizer.Synthesize(p90Spec, ammo57, p90Mods, AdvancedMultipliers.Identity, false);
+        var p90Preview = WeaponUiPreviewEvaluator.Evaluate(p90Spec, ammo57, p90Mods, AdvancedMultipliers.Identity);
+        Assert(p90Snap.HandLeverage >= 0.88,
+            $"FN P90 compact 10 cm bullpup grip must stay composed (>=0.88x, not 0.67x): got {p90Snap.HandLeverage:F2}x");
+        Assert(p90Preview.HorizontalScore < 95.0,
+            $"FN P90 coaxial 5.7x28 blowback must not bounce wildly at 134H (<95H): got {p90Preview.HorizontalScore:F0}H");
+
+        Console.WriteLine($"[PASS] Gunrun calibrations: M249 Stand={m249Stand.climb:F2}d(Y={m249Stand.yawSpan:F2}d) vs Bipod={m249Bipod.climb:F2}d | Deagle.50AE flip={dePeakP:F1}d Z={dePeakZ:F0}mm climb={deClimb:F2}d shock={dePeakShock:F2}d | P90 lev={p90Snap.HandLeverage:F2}x UI={p90Preview.VerticalScore:F0}V/{p90Preview.HorizontalScore:F0}H!");
     }
 
     /// <summary>

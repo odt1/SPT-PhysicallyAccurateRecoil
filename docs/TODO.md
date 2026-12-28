@@ -23,3 +23,23 @@ Items intentionally deferred from the current pass so core gunplay, 3D X-Ray cla
 - Add interactive Stock Length-of-Pull (LOP) and Foregrip axial-slide sliders mirroring live `WeaponCustomizer` geometry changes right in the browser.
 - Sync the browser demo with the latest rigid `HandsHierarchy` palm-center anchors and add presets showcasing `M1A S.A.S.S.` (cramped vs extended LOP), `SA-1` (over-bore carry handle), and unmodded vs kitted `PKM`.
 - Publish via GitHub Pages so players can open the interactive PAR vs Vanilla 3D physics comparison directly from the README and release pages.
+
+## 5. Optional BSG De-Quirk (Full Realism Mode)
+
+- Add an optional full-realism profile that strips remaining base-game stat quirks and arcade balance compromises (e.g. flat stat bleed-in, artificial weapon-class bounds, and vanilla ergonomic/sway shortcuts) for players wanting an uncompromised physical simulation.
+
+## 6. FIKA & Headless Client Compatibility Audit
+
+- Audit every runtime Harmony patch, session-state cache, and `IsYourPlayer` / `ReferenceEquals` guard under FIKA co-op and dedicated headless setups to guarantee remote player clones never run local PAR recoil, handling, stamina, or walk-drag logic and that clean disconnect/reconnect resets leave zero stale references.
+
+## 7. Forward Blast Shroud / Diffuser Rework
+
+- Rework forward blast diffusers and shrouds (`Lantac BMD`, `Ferfrans CRD`, `SureFire Warden`, linear comps) so they earn a clear tactical niche instead of feeling like flat downgrades over open brakes (e.g. indoor CQB concussion/ear-shock relief, cleaner sight-picture smoke/flash suppression, and clearer brake-vs-shroud trade-offs).
+
+## 8. Investigate Base-Game Flash-Hiding Mechanics
+
+- Reverse-engineer how the base game's muzzle flash, smoke, and `MuzzleManager` particle scaling differentiate `FlashHider`, `MuzzleBrake`, `BlastDiffuser`, and `Suppressor` devices so true flash hiders and shrouds deliver tangible visual sight-picture benefits during rapid fire.
+
+## 9. Differentiate Individual Buttpads
+
+- Move beyond generic rubber-buttpad bonuses by differentiating thin vs thick pads, material softness, and physical LOP extension (for example `6516e9d7e239bd0c487e3766` Daniel Defense TCS 20mm Buttpad vs `6516e9bc5901745209404287` Daniel Defense TCS 12mm Buttpad, and `5cc700cae4a949035e43ba72` FN P90 standard buttpad vs `5cc700d4e4a949000f0f0f28` FN P90 Damage Industries buttpad) in shoulder-slip damping, cheek-shock cushioning, and Length of Pull.

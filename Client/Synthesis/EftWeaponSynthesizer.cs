@@ -1176,10 +1176,10 @@ internal static partial class EftWeaponSynthesizer
                                     double bareAheadM = hasPistolGripBone
                                         ? Vector3.Dot(bareLeftPos - pistolGripRigidPos, fwdLocal)
                                         : (Vector3.Dot(bareLeftPos, fwdLocal) - (fpDot > 0.55 ? 0.28 : 0.0));
-                                    if (bareAheadM >= 0.10 && bareAheadM <= 0.58)
+                                    if (bareAheadM >= 0.06 && bareAheadM <= 0.58)
                                     {
-                                        double maxReach = Math.Max(0.22, Math.Min(0.46, measuredMuzzleDist - 0.10));
-                                        mods.HandguardReachM = SafeMath.Clamp(bareAheadM, 0.14, maxReach);
+                                        double maxReach = Math.Max(0.14, Math.Min(0.46, measuredMuzzleDist - 0.06));
+                                        mods.HandguardReachM = SafeMath.Clamp(bareAheadM, 0.08, maxReach);
                                         gripGeoInfo = $"{bareTag}={bareAheadM * 100:F1}cm";
                                     }
                                 }
