@@ -178,13 +178,25 @@ public static class PhysicsSynthesizer
             ? SafeMath.FiniteClamp(mods.StockVerticalDeltaM, -wcMaxVertM * 1.2, wcMaxVertM, 0.0) * wcInfluence
             : 0.0;
 
+        double defaultLopM = spec.IsBullpup ? 0.33 : 0.28;
+        bool usedMeasured3DLop = !strictSandboxParity && hasStock
+            && SafeMath.IsFinite(mods.MeasuredLopM) && mods.MeasuredLopM >= 0.16 && mods.MeasuredLopM <= 0.46;
+        double baseLopM = usedMeasured3DLop ? mods.MeasuredLopM : defaultLopM;
+        double effectiveLopM = hasStock
+            ? SafeMath.Clamp(baseLopM + stockAxialDeltaM, 0.16, 0.46)
+            : 0.0;
+        // Shift shoulder pivot when real 3D stock LOP differs from standard 28/33cm OR when WC slides the stock
+        double lopPivotDeltaM = (!strictSandboxParity && hasStock)
+            ? SafeMath.Clamp(effectiveLopM - defaultLopM, -0.10, 0.14)
+            : stockAxialDeltaM;
+
         double defaultMuzzleDistM = unstockedPistol
             ? (0.12 + barrelLenM)
             : (hasStock ? (0.34 + barrelLenM) : (0.14 + barrelLenM * 0.85));
 
         double muzzleDistM = (mods.MeasuredMuzzleDistM >= 0.12 && mods.MeasuredMuzzleDistM <= 1.60 && SafeMath.IsFinite(mods.MeasuredMuzzleDistM))
             ? mods.MeasuredMuzzleDistM + stockAxialDeltaM
-            : defaultMuzzleDistM + stockAxialDeltaM;
+            : defaultMuzzleDistM + lopPivotDeltaM;
         muzzleDistM = SafeMath.Clamp(muzzleDistM, 0.12, 1.65);
 
         double iPitch;
@@ -252,11 +264,13 @@ public static class PhysicsSynthesizer
         }
         else
         {
-            // Extending stock rearward shifts shoulder pivot back by stockAxialDeltaM,
-            // increasing moment arms of receiver, magazine, barrel, and muzzle.
-            // Bullpups concentrate action + magazine closer to the shoulder pocket, while their full-length
-            // chassis, rail, optic, and barrel still contribute distributed rotational inertia.
-            double pivotShift = stockAxialDeltaM;
+            // Extending stock rearward (longer real 3D stock LOP or WeaponCustomizer slide) shifts shoulder pivot
+            // back by pivotShift, increasing moment arms of receiver, magazine, barrel, and muzzle.
+            // Note: when Mass3D was measured directly from the real 3D buttpad face, Mass3D already encodes baseLopM,
+            // so Mass3D only shifts by WC stockAxialDeltaM while slot-geometry fallback shifts by full lopPivotDeltaM!
+            double pivotShift = (!strictSandboxParity && mods.Mass3D.HasMeasured3D && usedMeasured3DLop)
+                ? stockAxialDeltaM
+                : lopPivotDeltaM;
             bool bullpupRig = !strictSandboxParity && spec.IsBullpup && hasStock;
             double rStock = Math.Max(0.03, (hasStock ? 0.10 : 0.04) + pivotShift * 0.35);
             double rCore = Math.Max(0.08, (bullpupRig ? 0.245 : (hasStock ? 0.30 : 0.15)) + pivotShift);
@@ -581,6 +595,14 @@ public static class PhysicsSynthesizer
             // Raising the stock comb (+stockVerticalDeltaM) moves shoulder contact closer to bore line -> reduces boreOffsetM.
             double effBoreTrim = strictSandboxParity ? stockBoreTrim : (stockBoreTrim * (0.55 + 0.45 * parity));
             double baseBoreOffset = (effInlineOffset + dropAdd) * (1.04 - effBoreTrim * stockMag);
+            // Subtle 3D buttpad-height refinement when measured directly from stock mesh bounds (bounded +-6 mm)
+            if (!strictSandboxParity && SafeMath.IsFinite(mods.MeasuredButtpadDropM)
+                && mods.MeasuredButtpadDropM > 0.005 && mods.MeasuredButtpadDropM < 0.14)
+            {
+                double refDrop = mods.StockType == StockType.Inline ? 0.030 : 0.044;
+                double dropTrim = SafeMath.Clamp((mods.MeasuredButtpadDropM - refDrop) * 0.25, -0.005, 0.006);
+                baseBoreOffset += dropTrim;
+            }
             boreOffsetM = SafeMath.Clamp(baseBoreOffset - stockVerticalDeltaM, 0.006, 0.095);
             shoulderLateralM = mods.StockType == StockType.Inline ? 0.0045 : 0.0065;
 
@@ -692,23 +714,41 @@ public static class PhysicsSynthesizer
             effReachM = SafeMath.Clamp(0.28 + (effReachM - 0.28) * wcInfluence, 0.14, maxPhysicalReach);
         }
 
-        // 7B. Left Support-Arm Biomechanics (PMC skeleton.bundle elbow triangle & practical reach limit)
+        // 7B. Two-Arm PMC Biomechanics (Left Support Arm + Right Firing Arm + Stock LOP + Pistol Grip Fit)
+        //     Evaluated at baseline Right-Shoulder ADS here for Snapshot / Inspector / X-Ray;
+        //     RecoilSimulator & WeaponHandlingModel re-evaluate live (LeftStance, Ads) dynamically!
         double handDropBelowBoreM = activeForegripStyle switch
         {
             ForegripStyle.Vertical or ForegripStyle.Enclosed => 0.065,
             ForegripStyle.Angled => 0.032,
             _ => 0.045,
         };
-        SupportArmEvaluation supportArm = strictSandboxParity
-            ? SupportArmEvaluation.Neutral
-            : SupportArmBiomechanics.Evaluate(
-                handguardReachM: effReachM,
-                stockAxialDeltaM: stockAxialDeltaM,
-                hasStock: hasStock,
-                isPistol: spec.IsPistol,
+        double firingHandDropM = (!strictSandboxParity && SafeMath.IsFinite(mods.MeasuredFiringHandDropM)
+            && mods.MeasuredFiringHandDropM >= 0.025 && mods.MeasuredFiringHandDropM <= 0.15)
+            ? mods.MeasuredFiringHandDropM
+            : 0.075;
+        double pistolGripFit = 0.5;
+        if (!strictSandboxParity && mods.HasPistolGrip)
+        {
+            double pgErgoN = SafeMath.Clamp((SafeMath.FiniteOr(mods.PistolGripErgonomics, 5.0) - 2.0) / 13.0, 0.0, 1.0);
+            double pgRecN = SafeMath.Clamp((-SafeMath.FiniteClamp(mods.PistolGripRecoilPct, -10.0, 10.0, 0.0)) / 4.0, 0.0, 1.0);
+            pistolGripFit = SafeMath.Clamp(0.25 + 0.55 * pgErgoN + 0.20 * pgRecN, 0.0, 1.0);
+        }
+        TwoArmRigParams armRig = (!strictSandboxParity && hasStock && !spec.IsPistol && supportArmScale > 1e-4)
+            ? new TwoArmRigParams(
+                active: true,
+                effectiveLopM: effectiveLopM,
+                effectiveReachM: effReachM,
+                supportHandDropM: handDropBelowBoreM,
+                firingHandDropM: firingHandDropM,
                 isBullpup: spec.IsBullpup,
-                handDropBelowBoreM: handDropBelowBoreM,
-                biomechScale: supportArmScale);
+                isLeftCantedGrip: activeForegripStyle == ForegripStyle.Canted45,
+                pistolGripFit: pistolGripFit,
+                biomechScale: supportArmScale)
+            : TwoArmRigParams.Inactive;
+        TwoArmEvaluation baseTwoArm = SupportArmBiomechanics.EvaluatePosture(in armRig, leftStance: false, ads: true);
+        SupportArmEvaluation supportArm = baseTwoArm.Left;
+        FiringArmEvaluation firingArm = baseTwoArm.Right;
 
         // Tunable BSG stat bleed-in for pistol grip (trigger-hand control), handguard rigidity, and upper receiver/slide.
         // Scales linearly with PartParityScale and each slot's dedicated F12 multiplier (strictly 0.0 in Pure Sim / strictSandboxParity!).
@@ -848,8 +888,9 @@ public static class PhysicsSynthesizer
 
             double furnitureStability = 1.0 + hgRigidity + pgControl + recControl + cycleSmoothBonus;
             double furnitureStabilityYaw = 1.0 + (hgRigidity + pgControl + recControl + cycleSmoothBonus) * 0.45;
-            handLeverage = reachFactor * fgPitchMult * furnitureStability * supportArm.LeverageEfficiency;
-            handLeverageYaw = reachFactor * fgYawMult * furnitureStabilityYaw * supportArm.LeverageEfficiency;
+            // Apply Right-ADS baseline two-arm leverage efficiency here; RecoilSimulator applies live delta for LeftStance/Hipfire!
+            handLeverage = reachFactor * fgPitchMult * furnitureStability * baseTwoArm.CombinedLeverageMult;
+            handLeverageYaw = reachFactor * fgYawMult * furnitureStabilityYaw * baseTwoArm.CombinedLeverageMult;
             gripYawJitterMult *= SafeMath.Clamp(fgYawJit * (1.0 - hgYawJitCut - pgYawJitCut - recYawJitCut), 0.76, 1.15);
         }
         handLeverage = SafeMath.Clamp(handLeverage * gripScale, 0.35, 2.40);
@@ -1023,7 +1064,11 @@ public static class PhysicsSynthesizer
             keelStabilityBonus: keelStabilityBonus,
             asymYawLeverM: asymYawLeverM,
             usedMeasured3DMass: usedMeasured3DMass,
-            supportArm: supportArm
+            supportArm: supportArm,
+            firingArm: firingArm,
+            armRig: armRig,
+            effectiveLopM: effectiveLopM,
+            usedMeasured3DLop: usedMeasured3DLop
         );
     }
 }

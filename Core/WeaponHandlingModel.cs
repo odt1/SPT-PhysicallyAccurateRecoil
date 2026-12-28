@@ -65,10 +65,14 @@ public static class WeaponHandlingModel
         bool isPistol,
         Stance stance,
         double handlingInertiaScale,
-        double massSwingScale)
+        double massSwingScale,
+        bool leftStance = false)
     {
         double inertiaScale = SafeMath.FiniteClamp(handlingInertiaScale, 0.0, 2.5, 1.0);
         double swingScale = SafeMath.FiniteClamp(massSwingScale, 0.0, 2.5, 1.0);
+        TwoArmEvaluation liveArm = s.ArmRig.Active
+            ? SupportArmBiomechanics.EvaluatePosture(in s.ArmRig, leftStance, ads: true)
+            : TwoArmEvaluation.Neutral;
 
         bool unstockedPistol = isPistol && s.ActiveStockType == StockType.FoldedOrNone;
         double gravSupport = stance switch
@@ -97,10 +101,11 @@ public static class WeaponHandlingModel
 
         // ADS Speed multiplier: light carbines/pistols get a subtle crispness boost; heavy 8-12 kg rifles/LMGs
         // and stacked-optic towers genuinely take longer to hoist onto target even if raw Ergo is 40+.
-        // Support-arm biomechanics gently rewards compact/tucked holds and penalizes over-extended hoisting.
+        // Two-arm biomechanics (Stock LOP + Left Reach + Shoulder Swap) adjusts hoist speed naturally.
         double excess = Math.Max(0.0, handlingEffort - 1.0);
         double lightBonus = Math.Max(0.0, 1.0 - handlingEffort) * 0.14 * inertiaScale;
-        double armAdsMult = 1.0 + (s.SupportArm.AdsSpeedMult - 1.0) * (0.45 + 0.55 * gravSupport);
+        double armAdsRaw = s.ArmRig.Active ? liveArm.CombinedAdsSpeedMult : s.SupportArm.AdsSpeedMult;
+        double armAdsMult = 1.0 + (armAdsRaw - 1.0) * (0.45 + 0.55 * gravSupport);
         double adsSpeedMult = SafeMath.Clamp(
             ((1.0 + lightBonus) / (1.0 + 0.28 * excess * inertiaScale)) * armAdsMult,
             0.36, 1.25);
@@ -123,8 +128,9 @@ public static class WeaponHandlingModel
         double iyDelta = Math.Max(-0.55, (s.YawInertia / 0.60) - 1.0);
         double irExcess = Math.Max(0.0, (s.RollInertia / 0.024) - 1.0);
 
-        double armPanMult = 1.0 + (s.SupportArm.PanSwayMult - 1.0) * swingPosture;
-        double armPitchMult = 1.0 + (s.SupportArm.PanSwayMult - 1.0) * 0.50 * swingPosture;
+        double armPanRaw = s.ArmRig.Active ? liveArm.CombinedPanSwayMult : s.SupportArm.PanSwayMult;
+        double armPanMult = 1.0 + (armPanRaw - 1.0) * swingPosture;
+        double armPitchMult = 1.0 + (armPanRaw - 1.0) * 0.50 * swingPosture;
         double swayPitchMult = SafeMath.Clamp(
             (1.0 + (ipDelta * 0.22 + s.RailClutterLoad * 0.18) * swingScale * swingPosture) * armPitchMult,
             0.76, 2.00);
@@ -165,7 +171,8 @@ public static class WeaponHandlingModel
         in WeaponPhysicsSnapshot s,
         double rawErgonomics,
         bool isPistol,
-        double holdScale)
+        double holdScale,
+        bool leftStance = false)
     {
         double scale = SafeMath.FiniteClamp(holdScale, 0.05, 4.0, 1.0);
         bool unstockedPistol = isPistol && s.ActiveStockType == StockType.FoldedOrNone;
@@ -184,12 +191,15 @@ public static class WeaponHandlingModel
         //   Unmodded 11.5kg PKM  (45.4 Nm) -> 2.667/s (30.0 s!)
         double rawDrain = 0.38 + 2.287 * Math.Pow(effTorqueNm / 45.4, 1.35);
 
-        // Subtle comfort polish from Ergonomics (+-8%) and left support-arm elbow angle efficiency
-        // (tucked ~90 deg bicep stack holds longer; extended/straight-locked arm fatigues deltoid faster).
+        // Subtle comfort polish from Ergonomics (+-8%) and live two-arm biomechanics
+        // (tucked ~90 deg bicep stack holds longer; extended/straight-locked arm & off-shoulder fatigue faster).
         double ergoNorm = SafeMath.FiniteClamp(rawErgonomics, 0.0, 100.0, 50.0) / 100.0;
         double ergoComfortMult = 1.08 - 0.16 * ergoNorm;
+        double armStamMult = s.ArmRig.Active
+            ? SupportArmBiomechanics.EvaluatePosture(in s.ArmRig, leftStance, ads: true).CombinedStaminaHoldMult
+            : s.SupportArm.StaminaHoldMult;
 
-        return SafeMath.Clamp(rawDrain * ergoComfortMult * s.SupportArm.StaminaHoldMult * scale, 0.15, 12.0);
+        return SafeMath.Clamp(rawDrain * ergoComfortMult * armStamMult * scale, 0.15, 12.0);
     }
 
     /// <summary>
@@ -202,9 +212,10 @@ public static class WeaponHandlingModel
         double rawErgonomics,
         bool isPistol,
         double holdScale,
-        double eftAimDrainRate = DefaultAimDrainRate)
+        double eftAimDrainRate = DefaultAimDrainRate,
+        bool leftStance = false)
     {
-        double drainPerSec = ComputeAdsHoldingDrainPerSec(in s, rawErgonomics, isPistol, holdScale);
+        double drainPerSec = ComputeAdsHoldingDrainPerSec(in s, rawErgonomics, isPistol, holdScale, leftStance);
         double rate = SafeMath.FiniteClamp(eftAimDrainRate, 0.1, 10.0, DefaultAimDrainRate);
         double ratio = drainPerSec / rate;
         return (float)SafeMath.Clamp(ratio * ratio, 0.02, 120.0);
@@ -219,9 +230,10 @@ public static class WeaponHandlingModel
         double rawErgonomics,
         bool isPistol,
         double holdScale,
-        double handsCapacity = DefaultHandsCapacity)
+        double handsCapacity = DefaultHandsCapacity,
+        bool leftStance = false)
     {
-        double drain = ComputeAdsHoldingDrainPerSec(in s, rawErgonomics, isPistol, holdScale);
+        double drain = ComputeAdsHoldingDrainPerSec(in s, rawErgonomics, isPistol, holdScale, leftStance);
         double cap = SafeMath.FiniteClamp(handsCapacity, 20.0, 300.0, DefaultHandsCapacity);
         return cap / Math.Max(0.15, drain);
     }

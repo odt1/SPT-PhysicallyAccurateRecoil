@@ -208,7 +208,9 @@ internal static class Weapon3DPhysicsOverlay
             ? $"BCG S2 {s.BcgImpulseNs:F1} N*s @ {s.BcgBottomTimeS * 1000:0}ms{(d.IsRedirectedBolt ? " (DOWN)" : "")}"
             : "Bolt Action (No BCG)";
         _comLabel = $"3D CoM ({s.ComXMeters * 100:+0.0;-0.0;0}, {s.ComYMeters * 100:+0.0;-0.0;0}cm) | Bal {s.StandingCantileverNm:F0}Nm";
-        _leverLabel = $"h = {s.BoreOffsetM * 1000:F1}mm ({s.StockCoupling * 100:0}% lock)";
+        _leverLabel = s.FiringArm.Zone != FiringArmZone.Unstocked
+            ? $"h={s.BoreOffsetM * 1000:F1}mm ({s.StockCoupling * 100:0}%) | LOP {s.EffectiveLopM * 100:F0}cm R:{s.FiringArm.ElbowAngleDeg:F0}d {s.FiringArm.Zone}"
+            : $"h = {s.BoreOffsetM * 1000:F1}mm ({s.StockCoupling * 100:0}% lock)";
         if (s.SupportArm.Zone == SupportArmZone.OverExtended)
         {
             _handLabel = $"Reach {s.EffectiveHandguardReachM * 100:F0}cm | Elbow {s.SupportArm.ElbowAngleDeg:F0}d OVER +{s.SupportArm.OverExtensionM * 100:F1}cm! ({s.HandLeverage:F2}x)";
@@ -336,10 +338,11 @@ internal static class Weapon3DPhysicsOverlay
         // 2. Shoulder/Wrist Pivot + Bore-to-Shoulder Lever Arm h
         if (Project(d.ShoulderPivotLocal, out Vector2 pShoulder) && Project(d.PivotBoreLocal, out Vector2 pBoreAboveShoulder))
         {
+            Color leverCol = s.FiringArm.Zone == FiringArmZone.Cramped ? ColTopHeavy : ColLever;
             DrawCross(pShoulder, 6f * uiScale, 2f * uiScale, ColPivot);
-            DrawLine(pShoulder, pBoreAboveShoulder, 2.5f * uiScale, ColLever);
+            DrawLine(pShoulder, pBoreAboveShoulder, 2.5f * uiScale, leverCol);
             Vector2 midLever = (pShoulder + pBoreAboveShoulder) * 0.5f + new Vector2(-58f * uiScale, -9f * uiScale);
-            DrawTag(midLever, _leverLabel, ColLever, uiScale);
+            DrawTag(midLever, _leverLabel, leverCol, uiScale);
         }
 
         // 3. Firing-Hand <-> Support-Hand Reach Line (tracks WeaponCustomizer slides live!)

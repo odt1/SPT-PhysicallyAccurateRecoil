@@ -306,6 +306,7 @@ internal static class RecoilController
     private static float _vanillaOverweight;
     private static float _vanillaErgoWeight;
     private static Stance _lastHandlingStance = Stance.Standing;
+    private static bool _lastHandlingLeftStance = false;
     private static bool _applyingHandling;
     private static HandlingEvaluation _lastHandlingEval = HandlingEvaluation.Identity;
 
@@ -508,7 +509,8 @@ internal static class RecoilController
                     Simulator.Archetype.IsPistol,
                     Simulator.Operator.Stance,
                     RecoilSettings.HandlingInertiaScale.Value,
-                    RecoilSettings.MassSwingSwayScale.Value);
+                    RecoilSettings.MassSwingSwayScale.Value,
+                    Simulator.Operator.LeftStance);
                 _lastHandlingEval = eval;
                 float adjAimSpeed = Mathf.Clamp(_vanillaAimSpeed * (float)eval.AdsSpeedMult, 0.45f, 8.0f);
                 float adjAimSway = Mathf.Clamp(_vanillaAimSway + (float)eval.AimInSwayAdd, 0f, 1.0f);
@@ -558,6 +560,7 @@ internal static class RecoilController
         _recoilThrustN = 0.0;
         _hasVanillaHandling = false;
         _lastHandlingStance = Stance.Standing;
+        _lastHandlingLeftStance = false;
         _lastHandlingEval = HandlingEvaluation.Identity;
         ResetBurstStats();
         ClearVisualizerTrace(clearMouseRates: true);
@@ -908,7 +911,8 @@ internal static class RecoilController
             WeaponPhysicsSnapshot s = Simulator.Snapshot;
             HandlingEvaluation he = _lastHandlingEval;
             double estHoldS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(
-                in s, mods.TotalErgonomics, arch.IsPistol, RecoilSettings.AdsStaminaHoldScale.Value);
+                in s, mods.TotalErgonomics, arch.IsPistol, RecoilSettings.AdsStaminaHoldScale.Value,
+                leftStance: Simulator.Operator.LeftStance);
             string guardTag = !string.IsNullOrEmpty(s.AmmoSanitizerTag) ? $" [guard:{s.AmmoSanitizerTag}]" : "";
             string comSrc = s.UsedMeasured3DMass ? "3D" : "Slot";
             Plugin.Log.LogInfo(
@@ -924,7 +928,7 @@ internal static class RecoilController
                 $"  [Rig ] Stock: {diag.StockDetail} [coup={s.StockCoupling * 100:F0}%, h={s.BoreOffsetM * 1000:F1}mm] | {diag.ForegripHandguardGasDetail}");
             Plugin.Log.LogInfo(
                 $"  [Geo ] {diag.GeometrySource}: {diag.RigidGeoDetail} | bbl={mods.BarrelLengthIn:F1}\" L_muz={s.MuzzleDistM * 100:F1}cm reach={s.EffectiveHandguardReachM * 100:F1}cm ({s.HandLeverage:F2}x) | " +
-                $"Arm={s.SupportArm.ElbowAngleDeg:F0}d({s.SupportArm.Zone},Z={s.SupportArm.ShoulderToHandZM * 100:F1}cm,lev={s.SupportArm.LeverageEfficiency:F2}x,stm={s.SupportArm.StaminaHoldMult:F2}x) | " +
+                $"ArmL={s.SupportArm.ElbowAngleDeg:F0}d({s.SupportArm.Zone},Z={s.SupportArm.ShoulderToHandZM * 100:F1}cm) ArmR={s.FiringArm.ElbowAngleDeg:F0}d({s.FiringArm.Zone},LOP={s.EffectiveLopM * 100:F1}cm{(s.UsedMeasured3DLop ? " 3D" : "")}) | " +
                 $"CoM[{comSrc}]=({s.ComXMeters * 100:+0.0;-0.0;0.0},{s.ComYMeters * 100:+0.0;-0.0;0.0},{s.ComZMeters * 100:F1})cm TopH={s.TopHeavyLoad * 100:F0}% Keel={s.KeelStabilityBonus * 100:F0}% AsymY={s.AsymYawLeverM * 1000:+0.0;-0.0;0.0}mm | " +
                 $"Bal={s.StandingCantileverNm:F1}Nm (ov={s.StandingOverload * 100:F0}% clt={s.RailClutterLoad * 100:F0}%) | " +
                 $"Hndl: ADS={he.AdsSpeedMult:F2}x Sway=({he.SwayPitchMult:F2},{he.SwayYawMult:F2},{he.SwayRollMult:F2})x Hold={estHoldS:F0}s | " +
@@ -1328,7 +1332,8 @@ internal static class RecoilController
                 Simulator.Archetype.IsPistol,
                 Simulator.Operator.Stance,
                 RecoilSettings.HandlingInertiaScale.Value,
-                RecoilSettings.MassSwingSwayScale.Value);
+                RecoilSettings.MassSwingSwayScale.Value,
+                Simulator.Operator.LeftStance);
             _lastHandlingEval = eval;
             Vector3 sf = pwa.MotionReact.SwayFactors;
             pwa.MotionReact.SwayFactors = new Vector3(
@@ -1358,7 +1363,8 @@ internal static class RecoilController
                 Simulator.Archetype.IsPistol,
                 Simulator.Operator.Stance,
                 RecoilSettings.HandlingInertiaScale.Value,
-                RecoilSettings.MassSwingSwayScale.Value);
+                RecoilSettings.MassSwingSwayScale.Value,
+                Simulator.Operator.LeftStance);
             _lastHandlingEval = eval;
             pwa.HandsContainer.SwaySpring._dampingRatio = Mathf.Clamp(
                 pwa.HandsContainer.SwaySpring._dampingRatio * (float)eval.SpringDampingMult, 0.25f, 1.5f);
@@ -1390,7 +1396,8 @@ internal static class RecoilController
                 Simulator.Mods.TotalErgonomics,
                 Simulator.Archetype.IsPistol,
                 RecoilSettings.AdsStaminaHoldScale.Value,
-                aimDrainRate);
+                aimDrainRate,
+                Simulator.Operator.LeftStance);
         }
         catch { /* non-fatal */ }
     }
@@ -1595,15 +1602,23 @@ internal static class RecoilController
         op.Ads = pwa.IsAiming;
         op.LeftStance = pwa.LeftStance;
 
-        // Refresh posture-gated handling & sway cleanly whenever stance transitions (Standing/Crouch/Prone/Mounted)
-        if (op.Stance != _lastHandlingStance)
+        // Refresh posture-gated handling, sway, and ADS stamina whenever Stance or Shoulder Swap transitions
+        bool stanceChanged = op.Stance != _lastHandlingStance;
+        bool shoulderChanged = op.LeftStance != _lastHandlingLeftStance;
+        if (stanceChanged || shoulderChanged)
         {
             _lastHandlingStance = op.Stance;
+            _lastHandlingLeftStance = op.LeftStance;
             if (RecoilSettings.EnablePhysicsHandling.Value)
             {
                 ApplyHandlingToLocalPwa(pwa);
                 pwa.UpdateSwayFactors();
                 pwa.UpdateSwaySettings();
+            }
+            if (shoulderChanged && RecoilSettings.EnablePhysicsArmStamina.Value
+                && pwa.IsAiming && player.Physical != null && _localFirearmController != null)
+            {
+                player.Physical.Aim(_localFirearmController.ErgonomicWeight);
             }
         }
 

@@ -1030,18 +1030,80 @@ internal static class EftWeaponSynthesizer
                     double measuredMuzzleDist;
                     string originTag;
 
+                    // Pre-extract WeaponCustomizer stock delta & real 3D buttpad bounds (MeshFilter.sharedMesh.bounds)
+                    // so MeasuredLopM, MeasuredButtpadDropM, MeasuredMuzzleDistM, and Mass3D pivotFwd all anchor
+                    // cleanly to the true 3D stock buttpad face (without double-counting WC slides!).
+                    double wcStockAxialPre = 0.0;
+                    double wcStockVertPre = 0.0;
+                    bool usedWcStockPre = false;
+                    if (hasEffectiveStock && ccv != null && stockSubtreeMods.Count > 0)
+                    {
+                        Vector3 totalStockRigidDelta = Vector3.zero;
+                        for (int i = 0; i < stockSubtreeMods.Count; i++)
+                        {
+                            if (TryFindModBone(ccv, stockSubtreeMods[i], weapon, isCompareClone, out Transform? stockBone, out bool stockSameItem)
+                                && stockSameItem && stockBone != null && stockBone.parent != null
+                                && WeaponCustomizerBridge.TryGetLocalDelta(stockBone, out Vector3 localDeltaInParent)
+                                && TryGetRigidTransformRelativeTo(stockBone.parent, weaponTf, out _, out Quaternion parentRigidRot))
+                            {
+                                totalStockRigidDelta += parentRigidRot * localDeltaInParent;
+                                usedWcStockPre = true;
+                            }
+                        }
+
+                        if (usedWcStockPre)
+                        {
+                            wcStockAxialPre = -Vector3.Dot(totalStockRigidDelta, fwdLocal);
+                            wcStockVertPre = Vector3.Dot(totalStockRigidDelta, upLocal);
+                        }
+                    }
+
+                    bool hasMeasuredLop3D = false;
+                    double measuredBaseLopM = 0.0;
+                    double measuredButtpadDropM = 0.0;
                     if (hasPistolGripBone)
                     {
+                        // Real 3D firing-hand palm drop below bore line (mod_pistol_grip screw sits ~3.2 cm above palm)
+                        double firingDrop = -Vector3.Dot(pistolGripRigidPos - fireportRigidPos, upLocal)
+                            + (pistolGripFromRightPose ? 0.0 : 0.032);
+                        if (firingDrop >= 0.025 && firingDrop <= 0.15)
+                            mods.MeasuredFiringHandDropM = firingDrop;
+
+                        if (hasEffectiveStock && ccv != null && stockSubtreeMods.Count > 0
+                            && TryMeasureStockButtpad3D(
+                                ccv, stockSubtreeMods, weapon, isCompareClone, weaponTf,
+                                fireportRigidPos, fwdLocal, upLocal,
+                                out double buttpadRearFwd, out double buttpadDropBelowBore))
+                        {
+                            double pgFwd = Vector3.Dot(pistolGripRigidPos, fwdLocal);
+                            double palmTrim = pistolGripFromRightPose ? 0.02 : 0.0;
+                            double rawLopWithWc = (pgFwd - buttpadRearFwd) - palmTrim;
+                            if (rawLopWithWc >= 0.15 && rawLopWithWc <= 0.50)
+                            {
+                                measuredBaseLopM = SafeMath.Clamp(rawLopWithWc - wcStockAxialPre, 0.16, 0.46);
+                                mods.MeasuredLopM = measuredBaseLopM;
+                                hasMeasuredLop3D = true;
+                                if (buttpadDropBelowBore >= 0.005 && buttpadDropBelowBore <= 0.14)
+                                {
+                                    measuredButtpadDropM = buttpadDropBelowBore;
+                                    mods.MeasuredButtpadDropM = buttpadDropBelowBore;
+                                }
+                            }
+                        }
+
                         // Exact physical distance from firing hand (PistolGrip socket or Right GripPose palm) to Fireport
-                        // + shoulder-to-grip offset. Right GripPose palm sits ~2 cm rear of the top mod_pistol_grip screw.
+                        // + true 3D buttpad-to-grip LOP (or default 28/33cm shoulder offset when stock is integral).
                         double pgToMuzzle = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
-                        double palmTrim = pistolGripFromRightPose ? 0.02 : 0.0;
+                        double palmTrimMuz = pistolGripFromRightPose ? 0.02 : 0.0;
                         double shoulderBehindGrip = unstockedPistol
-                            ? (0.08 - palmTrim)
-                            : (hasEffectiveStock ? ((arch.IsBullpup ? 0.33 : 0.28) - palmTrim) : (0.10 - palmTrim));
+                            ? (0.08 - palmTrimMuz)
+                            : (hasEffectiveStock
+                                ? (hasMeasuredLop3D ? measuredBaseLopM : ((arch.IsBullpup ? 0.33 : 0.28) - palmTrimMuz))
+                                : (0.10 - palmTrimMuz));
                         measuredMuzzleDist = pgToMuzzle + shoulderBehindGrip;
                         string pgSrcTag = pistolGripFromRightPose ? "rPoseToFp" : "pgToFp";
-                        originTag = $"{pgSrcTag}={pgToMuzzle * 100:F1}cm+sh={shoulderBehindGrip * 100:F0}cm";
+                        string shTag = hasMeasuredLop3D ? $"lop3D={measuredBaseLopM * 100:F1}cm" : $"sh={shoulderBehindGrip * 100:F0}cm";
+                        originTag = $"{pgSrcTag}={pgToMuzzle * 100:F1}cm+{shTag}";
                     }
                     else
                     {
@@ -1202,29 +1264,19 @@ internal static class EftWeaponSynthesizer
                                 }
                             }
 
-                            // B. WeaponCustomizer Stock unscaled rigid delta projected onto fwdLocal / upLocal
-                            if (hasEffectiveStock && stockSubtreeMods.Count > 0)
+                            // B. Record pre-extracted WeaponCustomizer Stock delta & 3D buttpad diagnostics
+                            if (usedWcStockPre)
                             {
-                                Vector3 totalStockRigidDelta = Vector3.zero;
-                                for (int i = 0; i < stockSubtreeMods.Count; i++)
-                                {
-                                    if (TryFindModBone(ccv, stockSubtreeMods[i], weapon, isCompareClone, out Transform? stockBone, out bool stockSameItem)
-                                        && stockSameItem && stockBone != null && stockBone.parent != null
-                                        && WeaponCustomizerBridge.TryGetLocalDelta(stockBone, out Vector3 localDeltaInParent)
-                                        && TryGetRigidTransformRelativeTo(stockBone.parent, weaponTf, out _, out Quaternion parentRigidRot))
-                                    {
-                                        totalStockRigidDelta += parentRigidRot * localDeltaInParent;
-                                        usedWcStock = true;
-                                    }
-                                }
-
-                                if (usedWcStock)
-                                {
-                                    mods.StockAxialDeltaM = -Vector3.Dot(totalStockRigidDelta, fwdLocal);
-                                    mods.StockVerticalDeltaM = Vector3.Dot(totalStockRigidDelta, upLocal);
-                                    geoSource += "+WC-Stock";
-                                    stockGeoInfo = $"WC raw dAx={mods.StockAxialDeltaM * 100:+0.0;-0.0;0.0}cm dVt={mods.StockVerticalDeltaM * 1000:+0.0;-0.0;0.0}mm";
-                                }
+                                mods.StockAxialDeltaM = wcStockAxialPre;
+                                mods.StockVerticalDeltaM = wcStockVertPre;
+                                usedWcStock = true;
+                                geoSource += "+WC-Stock";
+                                stockGeoInfo = $"WC raw dAx={mods.StockAxialDeltaM * 100:+0.0;-0.0;0.0}cm dVt={mods.StockVerticalDeltaM * 1000:+0.0;-0.0;0.0}mm";
+                            }
+                            if (hasMeasuredLop3D)
+                            {
+                                string lopNote = $"3D-LOP={measuredBaseLopM * 100:F1}cm" + (measuredButtpadDropM > 0.005 ? $" drop={measuredButtpadDropM * 1000:F0}mm" : "");
+                                stockGeoInfo = stockGeoInfo == "std" ? lopNote : $"{stockGeoInfo} ({lopNote})";
                             }
 
                             // C. True 3D Rigid-Body Point-Mass Accumulation relative to fireport bore centerline (X=0, Y=0)
@@ -1684,6 +1736,131 @@ internal static class EftWeaponSynthesizer
         }
 
         return cur == ancestor;
+    }
+
+    /// <summary>
+    /// Measures the rearmost stock buttpad face along <paramref name="fwdLocal"/> and its vertical center drop
+    /// below the <paramref name="fireportRigidPos"/> bore axis using GPU-safe <c>MeshFilter.sharedMesh.bounds</c>
+    /// on active LOD0 stock subtree meshes. Gives true 3D Length of Pull (short PDW vs carbine vs PRS Gen3 vs
+    /// wood shotgun stock) and automatically tracks live WeaponCustomizer stock slides.
+    /// </summary>
+    private static bool TryMeasureStockButtpad3D(
+        ContainerCollectionView ccv,
+        List<Mod> stockSubtreeMods,
+        Weapon weapon,
+        bool isCompareClone,
+        Transform weaponTf,
+        Vector3 fireportRigidPos,
+        Vector3 fwdLocal,
+        Vector3 upLocal,
+        out double buttpadRearFwd,
+        out double buttpadDropBelowBore)
+    {
+        buttpadRearFwd = 0.0;
+        buttpadDropBelowBore = 0.0;
+
+        double bestMinFwd = double.PositiveInfinity;
+        double rearModMinY = 0.0;
+        double rearModMaxY = 0.0;
+        bool foundAny = false;
+
+        for (int i = 0; i < stockSubtreeMods.Count; i++)
+        {
+            if (!TryFindModBone(ccv, stockSubtreeMods[i], weapon, isCompareClone, out Transform? stockBone, out bool stockSameItem)
+                || !stockSameItem || stockBone == null)
+            {
+                continue;
+            }
+
+            MeshFilter[] filters = stockBone.GetComponentsInChildren<MeshFilter>(includeInactive: false);
+            if (filters == null || filters.Length == 0)
+                continue;
+
+            // Prefer LOD0 meshes; skip lower LODs and shadow-only/collider helpers
+            bool hasLod0 = false;
+            for (int f = 0; f < filters.Length; f++)
+            {
+                MeshFilter mf = filters[f];
+                if (mf != null && mf.sharedMesh != null
+                    && mf.name.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    hasLod0 = true;
+                    break;
+                }
+            }
+
+            double modMinFwd = double.PositiveInfinity;
+            double modMinY = double.PositiveInfinity;
+            double modMaxY = double.NegativeInfinity;
+            bool modHasMesh = false;
+
+            for (int f = 0; f < filters.Length; f++)
+            {
+                MeshFilter mf = filters[f];
+                if (mf == null || mf.sharedMesh == null)
+                    continue;
+
+                string nm = mf.name;
+                if (hasLod0)
+                {
+                    if (nm.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) < 0)
+                        continue;
+                }
+                else if (nm.IndexOf("LOD1", StringComparison.OrdinalIgnoreCase) >= 0
+                      || nm.IndexOf("LOD2", StringComparison.OrdinalIgnoreCase) >= 0
+                      || nm.IndexOf("LOD3", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    continue;
+                }
+
+                Bounds bb = mf.sharedMesh.bounds;
+                if (bb.size.sqrMagnitude < 0.0009f) // skip tiny screw/pin submeshes (<3 cm)
+                    continue;
+
+                if (!TryGetRigidTransformRelativeTo(mf.transform, weaponTf, out Vector3 mPos, out Quaternion mRot))
+                    continue;
+
+                Vector3 c = bb.center;
+                Vector3 e = bb.extents;
+                Vector3 ls = mf.transform.localScale;
+
+                for (int cx = -1; cx <= 1; cx += 2)
+                {
+                    for (int cy = -1; cy <= 1; cy += 2)
+                    {
+                        for (int cz = -1; cz <= 1; cz += 2)
+                        {
+                            Vector3 localCorner = new(
+                                (c.x + cx * e.x) * ls.x,
+                                (c.y + cy * e.y) * ls.y,
+                                (c.z + cz * e.z) * ls.z);
+                            Vector3 rigidPt = mPos + mRot * localCorner;
+                            double fwd = Vector3.Dot(rigidPt, fwdLocal);
+                            double yRel = Vector3.Dot(rigidPt - fireportRigidPos, upLocal);
+                            if (fwd < modMinFwd) modMinFwd = fwd;
+                            if (yRel < modMinY) modMinY = yRel;
+                            if (yRel > modMaxY) modMaxY = yRel;
+                            modHasMesh = true;
+                        }
+                    }
+                }
+            }
+
+            if (modHasMesh && modMinFwd < bestMinFwd)
+            {
+                bestMinFwd = modMinFwd;
+                rearModMinY = modMinY;
+                rearModMaxY = modMaxY;
+                foundAny = true;
+            }
+        }
+
+        if (!foundAny)
+            return false;
+
+        buttpadRearFwd = bestMinFwd;
+        buttpadDropBelowBore = -0.5 * (rearModMinY + rearModMaxY);
+        return true;
     }
 
     private static bool TryGetAnyAncestorWcDelta(Transform startBone, Transform stopAncestor, out Vector3 totalDelta)

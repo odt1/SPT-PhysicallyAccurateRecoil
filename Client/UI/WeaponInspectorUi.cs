@@ -1005,12 +1005,22 @@ internal static class WeaponInspectorUi
         if (s.SupportArm.Zone != SupportArmZone.Unstocked)
         {
             SupportArmEvaluation arm = s.SupportArm;
+            FiringArmEvaluation rArm = s.FiringArm;
             double maxCm = SupportArmBiomechanics.MaxPracticalButtstockToGripZM * 100.0;
             string armTone = arm.Zone == SupportArmZone.OverExtended ? HexWorse
                 : (arm.Zone == SupportArmZone.Optimal || arm.Zone == SupportArmZone.Extended ? HexGood : HexAccent);
-            sb.Append($"- Support arm: <color={armTone}><b>{arm.ElbowAngleDeg:0} deg ({arm.Zone})</b></color> ({arm.ShoulderToHandZM * 100.0:0.0}/{maxCm:0.0} cm max)");
+            string rTone = rArm.Zone == FiringArmZone.Cramped ? HexWorse
+                : (rArm.Zone == FiringArmZone.Optimal ? HexGood : HexAccent);
+            sb.Append($"- Left arm: <color={armTone}><b>{arm.ElbowAngleDeg:0} deg ({arm.Zone})</b></color> ({arm.ShoulderToHandZM * 100.0:0.0}/{maxCm:0.0} cm max)");
             if (arm.Zone == SupportArmZone.OverExtended)
-                sb.Append($" <color={HexWorse}>[+{arm.OverExtensionM * 100.0:0.0} cm over PMC reach - leverage & damping drop!]</color>");
+                sb.Append($" <color={HexWorse}>[+{arm.OverExtensionM * 100.0:0.0} cm OVER - leverage & damping drop!]</color>");
+            sb.Append('\n');
+            string lopSrc = s.UsedMeasured3DLop ? " 3D" : "";
+            sb.Append($"- Right arm / LOP: <color={rTone}><b>{rArm.ElbowAngleDeg:0} deg ({rArm.Zone})</b></color> ({s.EffectiveLopM * 100.0:0.0} cm{lopSrc})");
+            if (rArm.Zone == FiringArmZone.Cramped)
+                sb.Append($" <color={HexWorse}>(cramped wrist, +{Math.Max(0.0, (rArm.CheekShockMult - 1.0) * 100.0):0}% cheek shock)</color>");
+            else if (rArm.Zone == FiringArmZone.Long)
+                sb.Append($" <color={HexGood}>(long precision LOP, -{Math.Max(0.0, (1.0 - rArm.CheekShockMult) * 100.0):0}% cheek shock)</color>");
             sb.Append('\n');
         }
         if (s.HasButtpad || s.ActiveBufferTubeTier >= BufferTubeTier.Enhanced)
@@ -1123,19 +1133,31 @@ internal static class WeaponInspectorUi
         if (s.SupportArm.Zone != SupportArmZone.Unstocked)
         {
             SupportArmEvaluation arm = s.SupportArm;
+            FiringArmEvaluation rArm = s.FiringArm;
             double maxCm = SupportArmBiomechanics.MaxPracticalButtstockToGripZM * 100.0;
             string armTone = arm.Zone == SupportArmZone.OverExtended ? HexWorse
                 : (arm.Zone == SupportArmZone.Optimal || arm.Zone == SupportArmZone.Tucked ? HexGood : HexAccent);
             string armSummary = arm.Zone switch
             {
-                SupportArmZone.Tucked => $"bicep stack ({arm.StaminaHoldMult:0.00}x drain, {arm.AdsSpeedMult * 100.0:0}% ADS)",
-                SupportArmZone.Compact => $"compact ({arm.StaminaHoldMult:0.00}x drain, {arm.AdsSpeedMult * 100.0:0}% ADS)",
-                SupportArmZone.Optimal => $"balanced sweet spot ({arm.PanSwayMult:0.00}x pan sway)",
+                SupportArmZone.Tucked => $"bicep stack ({arm.StaminaHoldMult:0.00}x drain)",
+                SupportArmZone.Compact => $"compact ({arm.StaminaHoldMult:0.00}x drain)",
+                SupportArmZone.Optimal => $"balanced ({arm.PanSwayMult:0.00}x pan)",
                 SupportArmZone.Extended => $"crisp braking ({arm.PanSwayMult:0.00}x pan, {arm.StaminaHoldMult:0.00}x drain)",
                 SupportArmZone.OverExtended => $"OVER +{arm.OverExtensionM * 100.0:0.0} cm! ({arm.StaminaHoldMult:0.00}x drain, {arm.LeverageEfficiency:0.00}x ctrl)",
                 _ => string.Empty,
             };
-            sb.Append($"- <b>Support Arm:</b> <color={armTone}>{arm.ElbowAngleDeg:0} deg {arm.Zone}</color> ({arm.ShoulderToHandZM * 100.0:0.0}/{maxCm:0.0} cm) - {armSummary}\n");
+            string rTone = rArm.Zone == FiringArmZone.Cramped ? HexWorse
+                : (rArm.Zone == FiringArmZone.Optimal ? HexGood : HexAccent);
+            string rNote = rArm.Zone switch
+            {
+                FiringArmZone.Cramped => $"cramped (+CQB ADS, +{Math.Max(0.0, (rArm.CheekShockMult - 1.0) * 100.0):0}% cheek)",
+                FiringArmZone.Compact => $"compact CQB ({rArm.AdsSpeedMult * 100.0:0}% ADS)",
+                FiringArmZone.Optimal => "neutral wrist",
+                FiringArmZone.Long => $"long LOP ({rArm.AdsSpeedMult * 100.0:0}% ADS, +prone)",
+                _ => string.Empty,
+            };
+            sb.Append($"- <b>Left Arm:</b> <color={armTone}>{arm.ElbowAngleDeg:0} deg {arm.Zone}</color> ({arm.ShoulderToHandZM * 100.0:0.0}/{maxCm:0.0} cm) - {armSummary}\n");
+            sb.Append($"- <b>Right Arm / LOP:</b> <color={rTone}>{rArm.ElbowAngleDeg:0} deg {rArm.Zone}</color> ({s.EffectiveLopM * 100.0:0.0} cm) - {rNote}\n");
         }
 
         if (Math.Abs(s.AsymYawLeverM) > 0.001)

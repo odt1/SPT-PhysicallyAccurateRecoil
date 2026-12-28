@@ -314,7 +314,7 @@ internal static class RecoilSettings
             new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 193, IsAdvanced = true }));
 
         SupportArmBiomechScale = config.Bind(secTune, "Support-Arm Elbow & Reach Biomechanics", 1.0f, new ConfigDescription(
-            "[Physics Scale] Models the real EFT PMC left-arm geometry (29.7 cm upper arm + 32.1 cm forearm-to-palm, 66.8 cm max straight-arm reach from buttstock). Tucked grips (~90 deg) save bicep stamina and lift slightly faster; optimal/extended (~118-152 deg) maximize recoil control and pan braking; over-extending past practical PMC reach (>66.8 cm via long rail or extended stock) loses leverage/damping and spikes deltoid fatigue. Set 0 to disable.",
+            "[Physics Scale] Models both EFT PMC arms from skeleton.bundle (29.7 cm upper arm + 32.1 cm forearm-to-palm) across Right ADS, Left-Shoulder Swap, and Hip-Fire: left-arm reach (tucked bicep stamina vs extended braking vs >66.8 cm over-extension) plus right-arm Stock Length of Pull & pistol-grip wrist fit (cramped CQB snap + higher cheek shock vs long precision LOP + lower cheek shock). Set 0 to disable.",
             new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 191, IsAdvanced = true }));
 
         FiringStaminaSoftFloor = config.Bind(secTune, "Firing Stamina Soft Floor", 0.10f, new ConfigDescription(

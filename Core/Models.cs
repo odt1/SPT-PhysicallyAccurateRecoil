@@ -173,6 +173,14 @@ public sealed class WeaponModInput
     // Optional live 3D distance (m) measured from Unity Fireport to RecoilPivot. <= 0 uses geometric fallback.
     public double MeasuredMuzzleDistM { get; set; } = 0.0;
 
+    // Optional live 3D stock & firing-hand measurements (meters) extracted from mounted WeaponPrefab meshes/bones:
+    // MeasuredLopM: buttpad rear face -> firing grip center (before WC axial slide scaling; <= 0 uses default 28/33cm).
+    // MeasuredButtpadDropM: vertical drop from fireport bore down to buttpad center (<= 0 uses stock-type fallback).
+    // MeasuredFiringHandDropM: vertical drop from fireport bore down to firing grip palm (<= 0 uses 7.5 cm default).
+    public double MeasuredLopM { get; set; } = 0.0;
+    public double MeasuredButtpadDropM { get; set; } = 0.0;
+    public double MeasuredFiringHandDropM { get; set; } = 0.0;
+
     // Barrel parameters
     public double BarrelLengthIn { get; set; } = 14.5;
     public double PresetBarrelLengthIn { get; set; } = 14.5;
@@ -480,6 +488,10 @@ public readonly struct WeaponPhysicsSnapshot
     public readonly double AsymYawLeverM;
     public readonly bool UsedMeasured3DMass;
     public readonly SupportArmEvaluation SupportArm;
+    public readonly FiringArmEvaluation FiringArm;
+    public readonly TwoArmRigParams ArmRig;
+    public readonly double EffectiveLopM;
+    public readonly bool UsedMeasured3DLop;
     public readonly double ErgoFactor;
     public readonly double CheekShockFactor;
     public readonly double BlastConcussion;
@@ -555,7 +567,11 @@ public readonly struct WeaponPhysicsSnapshot
         double keelStabilityBonus = 0.0,
         double asymYawLeverM = 0.0,
         bool usedMeasured3DMass = false,
-        SupportArmEvaluation supportArm = default)
+        SupportArmEvaluation supportArm = default,
+        FiringArmEvaluation firingArm = default,
+        TwoArmRigParams armRig = default,
+        double effectiveLopM = 0.28,
+        bool usedMeasured3DLop = false)
     {
         WeaponMassKg = weaponMassKg;
         PitchInertia = pitchInertia;
@@ -599,6 +615,10 @@ public readonly struct WeaponPhysicsSnapshot
         AsymYawLeverM = asymYawLeverM;
         UsedMeasured3DMass = usedMeasured3DMass;
         SupportArm = supportArm.ElbowAngleDeg > 0.0 ? supportArm : SupportArmEvaluation.Neutral;
+        FiringArm = firingArm.ElbowAngleDeg > 0.0 ? firingArm : FiringArmEvaluation.Neutral;
+        ArmRig = armRig;
+        EffectiveLopM = effectiveLopM > 0.05 ? effectiveLopM : 0.28;
+        UsedMeasured3DLop = usedMeasured3DLop;
         ErgoFactor = ergoFactor;
         CheekShockFactor = cheekShockFactor;
         BlastConcussion = blastConcussion;

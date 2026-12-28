@@ -2565,6 +2565,98 @@ internal static class Program
         Assert(holdOver < holdOpt * 0.85,
             $"Hyper-extended 44cm arm must drain standing ADS stamina noticeably faster: {holdOver:F1}s vs {holdOpt:F1}s");
 
-        Console.WriteLine($"[PASS] Support-Arm Biomechanics (PMC skeleton.bundle): PKM={pkmBare.ElbowAngleDeg:F0}d({pkmBare.StaminaHoldMult:F2}x stm) M4={m4Opt.ElbowAngleDeg:F0}d PKP={pkpExt.ElbowAngleDeg:F0}d({pkpExt.LeverageEfficiency:F2}x lev) WC44={sOver.SupportArm.ElbowAngleDeg:F0}d(+{sOver.SupportArm.OverExtensionM * 100:F1}cm OVER -> climb {climbOpt:F1}->{climbOver:F1}d, hold {holdOpt:F0}->{holdOver:F0}s)!");
+        // F. Right Firing Arm (Stock LOP + Pistol Grip Wrist Fit), Shoulder Swap (LeftStance), & Hip-Fire
+        var (_, _, arCrampMods) = MakeM4A1();
+        arCrampMods.MeasuredLopM = 0.20;
+        arCrampMods.HasPistolGrip = true;
+        arCrampMods.PistolGripErgonomics = 3.0;
+
+        var (_, _, arCrampGoodPg) = MakeM4A1();
+        arCrampGoodPg.MeasuredLopM = 0.20;
+        arCrampGoodPg.HasPistolGrip = true;
+        arCrampGoodPg.PistolGripErgonomics = 15.0;
+        arCrampGoodPg.PistolGripRecoilPct = -2.0;
+
+        var (_, _, arLongLopMods) = MakeM4A1();
+        arLongLopMods.MeasuredLopM = 0.36;
+        arLongLopMods.HandguardReachM = 0.34;
+        arLongLopMods.HasPistolGrip = true;
+        arLongLopMods.PistolGripErgonomics = 8.0;
+
+        var sCrampBadPg = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arCrampMods, AdvancedMultipliers.Identity, false);
+        var sCrampGoodPg = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arCrampGoodPg, AdvancedMultipliers.Identity, false);
+        var sLongLop = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arLongLopMods, AdvancedMultipliers.Identity, false);
+
+        Assert(sCrampBadPg.FiringArm.Zone == FiringArmZone.Cramped && sCrampBadPg.FiringArm.ElbowAngleDeg < 54.0,
+            $"20cm LOP must classify right arm as Cramped (<54d): got {sCrampBadPg.FiringArm.ElbowAngleDeg:F1}d ({sCrampBadPg.FiringArm.Zone})");
+        Assert(sLongLop.FiringArm.Zone == FiringArmZone.Long && sLongLop.FiringArm.ElbowAngleDeg > 80.0,
+            $"36cm PRS-style LOP must classify right arm as Long (>80d): got {sLongLop.FiringArm.ElbowAngleDeg:F1}d ({sLongLop.FiringArm.Zone})");
+        Assert(sLongLop.SupportArm.Zone == SupportArmZone.OverExtended,
+            $"36cm LOP + 34cm reach (Z=70cm) must push Left Arm into OverExtended: got {sLongLop.SupportArm.ElbowAngleDeg:F1}d ({sLongLop.SupportArm.Zone})");
+        Assert(sCrampGoodPg.FiringArm.LeverageEfficiency > sCrampBadPg.FiringArm.LeverageEfficiency,
+            $"Ergonomic tactical pistol grip must cushion cramped-LOP right wrist penalty: {sCrampGoodPg.FiringArm.LeverageEfficiency:F3} vs {sCrampBadPg.FiringArm.LeverageEfficiency:F3}");
+        Assert(sCrampBadPg.FiringArm.CheekShockMult > 1.15 && sLongLop.FiringArm.CheekShockMult < 0.92,
+            $"Cheek shock must be higher on cramped LOP ({sCrampBadPg.FiringArm.CheekShockMult:F2}x) and lower on long LOP ({sLongLop.FiringArm.CheekShockMult:F2}x)");
+        Assert(sLongLop.StandingCantileverNm > sCrampBadPg.StandingCantileverNm * 1.15,
+            $"Longer 36cm stock LOP shifts weapon CoM forward -> higher cantilever torque: {sLongLop.StandingCantileverNm:F1} vs {sCrampBadPg.StandingCantileverNm:F1} Nm");
+
+        var hCramp = WeaponHandlingModel.EvaluateHandling(in sCrampBadPg, 52.0, false, Stance.Standing, 1.0, 1.0);
+        var hLong = WeaponHandlingModel.EvaluateHandling(in sLongLop, 52.0, false, Stance.Standing, 1.0, 1.0);
+        Assert(hCramp.AdsSpeedMult > hLong.AdsSpeedMult * 1.08,
+            $"Short CQB LOP ({hCramp.AdsSpeedMult:F2}x) must ADS noticeably faster than long sniper LOP ({hLong.AdsSpeedMult:F2}x)");
+
+        // Shoulder Swap (LeftStance) & Hip-Fire (!Ads) dynamic posture checks
+        var rightAds = SupportArmBiomechanics.EvaluatePosture(in sOpt.ArmRig, leftStance: false, ads: true);
+        var leftAds = SupportArmBiomechanics.EvaluatePosture(in sOpt.ArmRig, leftStance: true, ads: true);
+        var rightHip = SupportArmBiomechanics.EvaluatePosture(in sCrampBadPg.ArmRig, leftStance: false, ads: false);
+        var crampRightAds = SupportArmBiomechanics.EvaluatePosture(in sCrampBadPg.ArmRig, leftStance: false, ads: true);
+        var crampLeftAds = SupportArmBiomechanics.EvaluatePosture(in sCrampBadPg.ArmRig, leftStance: true, ads: true);
+
+        Assert(leftAds.Left.ElbowAngleDeg > rightAds.Left.ElbowAngleDeg + 15.0 && leftAds.Left.Zone == SupportArmZone.OverExtended,
+            $"Swapping 35cm rail to Left Shoulder (same hands) must straighten Left Arm into OverExtended: {rightAds.Left.ElbowAngleDeg:F1}d -> {leftAds.Left.ElbowAngleDeg:F1}d ({leftAds.Left.Zone})");
+        Assert(leftAds.CombinedLeverageMult < rightAds.CombinedLeverageMult && leftAds.YawScatterMult > rightAds.YawScatterMult,
+            $"Off-shoulder LeftStance must apply weld & scatter trade-off: lev {leftAds.CombinedLeverageMult:F3} vs {rightAds.CombinedLeverageMult:F3}, scat {leftAds.YawScatterMult:F3} vs {rightAds.YawScatterMult:F3}");
+        Assert(crampLeftAds.Right.ElbowAngleDeg > crampRightAds.Right.ElbowAngleDeg + 5.0,
+            $"Cross-chest LeftStance un-cramps short 20cm stock on Right Arm: {crampRightAds.Right.ElbowAngleDeg:F1}d -> {crampLeftAds.Right.ElbowAngleDeg:F1}d");
+        Assert(rightHip.Right.ElbowAngleDeg > crampRightAds.Right.ElbowAngleDeg + 6.0 && rightHip.CheekShockMult < 0.40,
+            $"Hip-Fire must loosen cramped right wrist ({crampRightAds.Right.ElbowAngleDeg:F1}->{rightHip.Right.ElbowAngleDeg:F1}d) and drop cheek shock ({rightHip.CheekShockMult:F2}x)");
+
+        // Left-canted B-25U grip loses cross-body wrist edge when swapped to Left Shoulder
+        var (_, _, arCantedMods) = MakeM4A1();
+        arCantedMods.ForegripStyle = ForegripStyle.Canted45;
+        arCantedMods.HandguardReachM = 0.28;
+        var sCanted = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arCantedMods, AdvancedMultipliers.Identity, false);
+        var (_, _, arVertMods) = MakeM4A1();
+        arVertMods.ForegripStyle = ForegripStyle.Vertical;
+        arVertMods.HandguardReachM = 0.28;
+        var sVert = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arVertMods, AdvancedMultipliers.Identity, false);
+        double cantedDrop = SupportArmBiomechanics.EvaluatePosture(in sCanted.ArmRig, true, true).CombinedLeverageMult
+            / SupportArmBiomechanics.EvaluatePosture(in sCanted.ArmRig, false, true).CombinedLeverageMult;
+        double vertDrop = SupportArmBiomechanics.EvaluatePosture(in sVert.ArmRig, true, true).CombinedLeverageMult
+            / SupportArmBiomechanics.EvaluatePosture(in sVert.ArmRig, false, true).CombinedLeverageMult;
+        Assert(cantedDrop < vertDrop - 0.02,
+            $"Left-canted 45 grip must take slightly steeper Left-Shoulder swap penalty than Vertical: {cantedDrop:F3} vs {vertDrop:F3}");
+
+        // Live RecoilSimulator check: LeftStance & Hipfire dynamically alter climb/cheek-shock without re-synth
+        double holdRight = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in sOpt, 52.0, false, 1.0, leftStance: false);
+        double holdLeft = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in sOpt, 52.0, false, 1.0, leftStance: true);
+        Assert(holdLeft < holdRight * 0.90,
+            $"Swapping 35cm rail to off-shoulder must drain standing ADS stamina faster: {holdLeft:F1}s vs {holdRight:F1}s");
+
+        var simAds = new RecoilSimulator(arSpec, arAmmo, arCrampMods, seed: 42, strictSandboxParity: false);
+        simAds.Operator.Ads = true;
+        simAds.FireShot();
+        double peakShockAds = 0.0;
+        for (int t = 0; t < 20; t++) peakShockAds = Math.Max(peakShockAds, Math.Abs(simAds.Step(0.01, false).CheekShockDeg));
+
+        var simHip = new RecoilSimulator(arSpec, arAmmo, arCrampMods, seed: 42, strictSandboxParity: false);
+        simHip.Operator.Ads = false;
+        simHip.FireShot();
+        double peakShockHip = 0.0;
+        for (int t = 0; t < 20; t++) peakShockHip = Math.Max(peakShockHip, Math.Abs(simHip.Step(0.01, false).CheekShockDeg));
+        Assert(peakShockHip < peakShockAds * 0.65,
+            $"Hip-Fire must sharply reduce cheek-weld shock vs ADS: {peakShockHip:F3}d vs {peakShockAds:F3}d");
+
+        Console.WriteLine($"[PASS] Two-Arm PMC Biomechanics (L+R+LOP+Swap+Hip): PKM_L={pkmBare.ElbowAngleDeg:F0}d | Cramp20_R={sCrampBadPg.FiringArm.ElbowAngleDeg:F0}d Long36_R={sLongLop.FiringArm.ElbowAngleDeg:F0}d | Swap35_L={rightAds.Left.ElbowAngleDeg:F0}->{leftAds.Left.ElbowAngleDeg:F0}d(hold {holdRight:F0}->{holdLeft:F0}s) | HipCheek={peakShockAds:F2}->{peakShockHip:F2}d!");
     }
 }

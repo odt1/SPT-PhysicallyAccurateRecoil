@@ -738,6 +738,8 @@ public sealed class RecoilSimulator
         double effYawDisc = yawDisc * unanchoredYawMult * rapidGripShift * s.GripYawJitterMult;
         if (!StrictSandboxParity)
         {
+            TwoArmEvaluation liveArm = SupportArmBiomechanics.EvaluatePosture(in s.ArmRig, Operator.LeftStance, Operator.Ads);
+            effYawDisc *= liveArm.YawScatterMult;
             double hipScale = SafeMath.FiniteClamp(Multipliers.HipfirePenaltyScale, 0.0, 2.0, 1.0);
             double moveScale = SafeMath.FiniteClamp(Multipliers.MovementPenaltyScale, 0.0, 2.0, 1.0);
             // Clean, laser-independent lateral scatter when firing out of ADS, moving, airborne, blindfiring,
@@ -1059,12 +1061,28 @@ public sealed class RecoilSimulator
         double kP0;
         double kY0;
 
+        // Live two-arm biomechanics for current Shoulder (Right / Left Swapped) & Aim (ADS / Hip-Fire):
+        // Snapshot.HandLeverage already includes baseline Right-ADS CombinedLeverageMult, so compute exact
+        // live ratio when the player switches to LeftStance or Hip-Fire (and add Long-LOP supported bonus).
+        TwoArmEvaluation liveArm = StrictSandboxParity
+            ? TwoArmEvaluation.Neutral
+            : SupportArmBiomechanics.EvaluatePosture(in s.ArmRig, Operator.LeftStance, Operator.Ads);
+        double baseCombLev = Math.Max(0.25, s.SupportArm.LeverageEfficiency * s.FiringArm.LeverageEfficiency);
+        double liveArmLevRatio = StrictSandboxParity ? 1.0 : (liveArm.CombinedLeverageMult / baseCombLev);
+        bool isSupportedStance = Operator.Stance == Stance.Prone
+            || Operator.Stance == Stance.Mounted
+            || Operator.Stance == Stance.BipodLoaded
+            || Operator.Stance == Stance.BipodUnloaded;
+        double supportedLopBoost = (!StrictSandboxParity && isSupportedStance)
+            ? (1.0 + liveArm.Right.SupportedStabilityBonus)
+            : 1.0;
+
         // Live mode separates vertical pitch leverage (Vertical grips) from horizontal yaw leverage
         // (Angled / Canted45 grips) and keeps global Ergonomics focused on sight settling & lateral steadiness
         // rather than overpowering heavy recoil furniture on vertical climb.
         double ergoPitchFactor = StrictSandboxParity ? effErgoFactor : (1.0 + (effErgoFactor - 1.0) * 0.35);
-        double ctrlPitch = s.HandLeverage * ergoPitchFactor * kM * gripLock;
-        double ctrlYaw = s.HandLeverageYaw * effErgoFactor * kM * gripLock;
+        double ctrlPitch = s.HandLeverage * liveArmLevRatio * supportedLopBoost * ergoPitchFactor * kM * gripLock;
+        double ctrlYaw = s.HandLeverageYaw * liveArmLevRatio * supportedLopBoost * effErgoFactor * kM * gripLock;
 
         if (StrictSandboxParity)
         {
@@ -1112,7 +1130,7 @@ public sealed class RecoilSimulator
 
         double armDamp = StrictSandboxParity
             ? 1.0
-            : (1.0 + (s.SupportArm.DampingEfficiency - 1.0) * (Operator.Stance == Stance.BipodLoaded ? 0.5 : 1.0));
+            : (1.0 + (liveArm.CombinedDampingMult - 1.0) * (Operator.Stance == Stance.BipodLoaded ? 0.5 : 1.0));
         double kZ = kZ0 * (1.0 + Math.Min(12.0, 3200.0 * _z * _z));
         double cZ = 2.0 * 0.76 * Math.Sqrt(kZ0 * mEff) * cM * (1.0 + s.ButtpadDampingBonus) * armDamp;
 
@@ -1224,9 +1242,11 @@ public sealed class RecoilSimulator
         _roll += _vroll * h;
 
         // Cheek-weld / blast head transient shock (3.2 Hz critically damped, crisp across 50 Hz ticks:
-        // ~0.5-0.6 deg on 5.56, ~0.9 deg on 7.62x39, ~1.9 deg on .308, cleanly scalable 0x..2.5x)
+        // ~0.5-0.6 deg on 5.56, ~0.9 deg on 7.62x39, ~1.9 deg on .308, cleanly scalable 0x..2.5x).
+        // Scales with Stock LOP face clearance (cramped = higher, long = lower) and drops sharply in hipfire!
         double mountDamp = 1.06 - 0.16 * (sightRec - 0.85) / 0.40;
-        double shockDrive = ((Math.Max(0.0, az) * 0.0012 * s.CheekShockFactor) + (f1 * 0.0000014 * s.BlastConcussion)) * mountDamp;
+        double liveCheekMult = StrictSandboxParity ? 1.0 : liveArm.CheekShockMult;
+        double shockDrive = ((Math.Max(0.0, az) * 0.0012 * s.CheekShockFactor * liveCheekMult) + (f1 * 0.0000014 * s.BlastConcussion)) * mountDamp;
         const double kSh = 420.0;
         double cSh = 2.0 * 0.80 * Math.Sqrt(kSh);
         double aSh = shockDrive * 1400.0 - kSh * _shock - cSh * _vshock;
