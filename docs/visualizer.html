@@ -337,7 +337,7 @@
         <input id="rngAutoComp" type="range" min="0" max="100" step="5" value="0" />
         <span id="valAutoComp" class="val">0%</span>
       </div>
-      <div class="ctrl-row"><label>Sim Mouse Pull-Down</label>
+      <div class="ctrl-row"><label>PAR Sim Pull-Down</label>
         <select id="selPullDown">
           <option value="0" selected>None (0% - Raw Climb)</option>
           <option value="0.55">Light Pull (55%)</option>
@@ -924,7 +924,7 @@
       const pullStrength = Number(els.pullDown.value);
       const aimResetMode = els.aimReset.value;
 
-      // Simulated Player Mouse Pull-Down (identical human input applied side-by-side to PAR and Vanilla!)
+      // Simulated Player Mouse Pull-Down on PAR (Vanilla stays pure native auto-comp + auto-recovery)
       if (pullStrength > 0.01 && inBurst && reactGain > 0.01) {
         const parErrP = state.par.aimP + state.par.tp + state.par.p;
         const parErrY = state.par.aimY + state.par.ty + state.par.y;
@@ -942,9 +942,6 @@
           } else {
             state.par.aimP = clamp(state.par.aimP + dMouseP, -0.5, 0.7);
           }
-          // Apply the EXACT same downward mouse stroke to Vanilla EFT (non-comp-aware!)
-          state.van.aimP = clamp(state.van.aimP + dMouseP, -0.5, 0.7);
-          state.van.pulledDeg += -dMouseP * 57.2958;
         }
         if (Math.abs(dMouseY) > 1e-6) {
           if (compAware && Math.abs(state.par.ty) > 1e-6 && dMouseY * state.par.ty < 0) {
@@ -955,7 +952,6 @@
           } else {
             state.par.aimY += dMouseY;
           }
-          state.van.aimY += dMouseY;
         }
       }
 
@@ -1127,20 +1123,20 @@
     // Header badge
     const pDeg = pitch * 57.2958;
     const pSign = pDeg >= 0 ? '+' : '';
-    const pullNote = s.pulledDeg > 0.2 ? ` | Pull -${s.pulledDeg.toFixed(1)}°` : '';
-    const diveWarn = !isPar && pDeg < -1.0 ? ' (DIVE!)' : '';
+    const pullNote = isPar && s.pulledDeg > 0.2 ? ` | Pull -${s.pulledDeg.toFixed(1)}°` : '';
+    const diveWarn = isPar && pDeg < -1.0 ? ' (DIVE!)' : '';
     const badgeW = Math.min(rect.w - 20, 295);
-    ctx.fillStyle = isPar ? 'rgba(245, 158, 11, 0.16)' : (pDeg < -1.0 ? 'rgba(248, 113, 113, 0.20)' : 'rgba(127, 142, 166, 0.16)');
-    ctx.strokeStyle = isPar ? '#f59e0b' : (pDeg < -1.0 ? '#f87171' : '#7f8ea6');
+    ctx.fillStyle = isPar ? (pDeg < -1.0 ? 'rgba(248, 113, 113, 0.20)' : 'rgba(245, 158, 11, 0.16)') : 'rgba(127, 142, 166, 0.16)';
+    ctx.strokeStyle = isPar ? (pDeg < -1.0 ? '#f87171' : '#f59e0b') : '#7f8ea6';
     ctx.lineWidth = 1;
     ctx.fillRect(rect.x + 10, rect.y + 32, badgeW, 22);
     ctx.strokeRect(rect.x + 10, rect.y + 32, badgeW, 22);
-    ctx.fillStyle = isPar ? '#ffd166' : (pDeg < -1.0 ? '#fca5a5' : '#cbd5e1');
+    ctx.fillStyle = isPar ? (pDeg < -1.0 ? '#fca5a5' : '#ffd166') : '#cbd5e1';
     ctx.font = '700 11px sans-serif';
     ctx.fillText(
       isPar
-        ? `PAR 3D | Net ${pSign}${pDeg.toFixed(1)}° Roll ${(roll * 57.3).toFixed(1)}°${pullNote}`
-        : `VANILLA EFT | Net ${pSign}${pDeg.toFixed(1)}°${diveWarn}${pullNote}`,
+        ? `PAR 3D | Net ${pSign}${pDeg.toFixed(1)}° Roll ${(roll * 57.3).toFixed(1)}°${diveWarn}${pullNote}`
+        : `VANILLA EFT | Net ${pSign}${pDeg.toFixed(1)}° (Native Auto-Comp)`,
       rect.x + 17, rect.y + 47
     );
 
