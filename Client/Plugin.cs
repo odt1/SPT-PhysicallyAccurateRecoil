@@ -1,3 +1,4 @@
+using System.IO;
 using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Logging;
@@ -5,6 +6,7 @@ using PhysicallyAccurateRecoil.Client.Config;
 using PhysicallyAccurateRecoil.Client.Runtime;
 using PhysicallyAccurateRecoil.Client.Synthesis;
 using PhysicallyAccurateRecoil.Client.UI;
+using PhysicallyAccurateRecoil.Core;
 using SPT.Reflection.Patching;
 using UnityEngine;
 
@@ -22,6 +24,15 @@ public class Plugin : BaseUnityPlugin
     private void Awake()
     {
         Log = Logger;
+
+        string? pluginDir = Path.GetDirectoryName(Info.Location);
+        string overridesDir = !string.IsNullOrEmpty(pluginDir) ? Path.Combine(pluginDir!, "overrides") : string.Empty;
+        PartRuleSet rules = PartRuleRegistry.LoadFromDirectory(overridesDir);
+        Log.LogInfo($"Loaded PAR rules: {string.Join(" + ", rules.LoadedFiles)} (partOverrides={rules.PartOverrides.Count}, weapons={rules.Weapons.Count}, calibers={rules.Calibers.Count})");
+        for (int i = 0; i < rules.LoadErrors.Count; i++)
+        {
+            Log.LogWarning($"[Overrides] {rules.LoadErrors[i]}");
+        }
 
         RecoilSettings.Init(Config);
         RecoilController.Init();

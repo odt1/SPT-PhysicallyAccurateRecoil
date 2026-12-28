@@ -41,10 +41,24 @@ internal static class RecoilSettings
     public static ConfigEntry<float> SuppressorBackpressureScale = null!;
     public static ConfigEntry<float> StockCouplingScale = null!;
     public static ConfigEntry<float> ForegripLeverageScale = null!;
+    public static ConfigEntry<float> GripPoseInfluence = null!;
+    public static ConfigEntry<float> PistolGripScale = null!;
+    public static ConfigEntry<float> HandguardInfluenceScale = null!;
+    public static ConfigEntry<float> UpperReceiverScale = null!;
+    public static ConfigEntry<float> ButtpadCushionScale = null!;
+    public static ConfigEntry<float> BufferTubeScale = null!;
     public static ConfigEntry<float> WeaponCustomizerInfluence = null!;
 
     // 05. Advanced Tuning (Curves & Clamps - IsAdvanced = true)
     public static ConfigEntry<float> VisualKickBackGain = null!;
+    public static ConfigEntry<float> PropellantGasScale = null!;
+    public static ConfigEntry<float> HorizontalJitterScale = null!;
+    public static ConfigEntry<float> ShoulderDriftScale = null!;
+    public static ConfigEntry<float> BcgChatterScale = null!;
+    public static ConfigEntry<float> InertiaClimbResist = null!;
+    public static ConfigEntry<float> StanceBonusScale = null!;
+    public static ConfigEntry<float> HipfirePenaltyScale = null!;
+    public static ConfigEntry<float> MovementPenaltyScale = null!;
     public static ConfigEntry<float> ErgoInfluenceHalfSpan = null!;
     public static ConfigEntry<float> MuzzleBrakeMaxGasCut = null!;
     public static ConfigEntry<float> CompensatorMaxPortFrac = null!;
@@ -185,7 +199,31 @@ internal static class RecoilSettings
 
         ForegripLeverageScale = config.Bind(secAdv, "Foregrip & Support-Hand Leverage Multiplier", 1.0f, new ConfigDescription(
             "[Approximation] Scales how much your support hand and foregrip resist muzzle rise and side bounce. Raise if you want foregrips and long handguards to matter more.",
-            new AcceptableValueRange<float>(0.2f, 2.5f), new ConfigurationManagerAttributes { Order = 20, IsAdvanced = true }));
+            new AcceptableValueRange<float>(0.2f, 2.5f), new ConfigurationManagerAttributes { Order = 25, IsAdvanced = true }));
+
+        GripPoseInfluence = config.Bind(secAdv, "3D Grip Pose Specialization Multiplier", 1.0f, new ConfigDescription(
+            "[Physics Scale] Scales how strongly real 3D hand geometry (Vertical vs Angled wrist tilt, 45-deg Canted B-25U anti-drift/roll, Enclosed CQR wrap) differentiates foregrips. Set to 0 for uniform foregrips; raise for sharper role specialization.",
+            new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 24, IsAdvanced = true }));
+
+        PistolGripScale = config.Bind(secAdv, "Pistol Grip Influence Multiplier", 1.0f, new ConfigDescription(
+            "[Gameplay / Realism] Scales how much trigger-hand pistol grips (Ergonomics and -Recoil% tiers) stabilize vertical and horizontal recoil control. Set to 0 to make pistol grips Ergo-only; raise to make premium grips more impactful.",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 23, IsAdvanced = true }));
+
+        HandguardInfluenceScale = config.Bind(secAdv, "Handguard Rigidity Multiplier", 1.0f, new ConfigDescription(
+            "[Gameplay / Realism] Scales how much handguard -Recoil% rigidity tiers tighten control (real forward handguard mass & 3D support-hand reach inertia always apply regardless).",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 22, IsAdvanced = true }));
+
+        UpperReceiverScale = config.Bind(secAdv, "Upper Receiver / Slide Multiplier", 1.0f, new ConfigDescription(
+            "[Gameplay / Realism] Scales how much billet upper receivers (e.g. Vltor MUR-1S) and custom pistol slides smooth bolt/slide cycling and recoil.",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 21, IsAdvanced = true }));
+
+        ButtpadCushionScale = config.Bind(secAdv, "Rubber Buttpad Cushion Multiplier", 1.0f, new ConfigDescription(
+            "[Physics Scale] Scales rubber recoil buttpad benefits (cheek shock reduction, anti-slip horizontal steadiness, and rearward shoulder Z damping).",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 20, IsAdvanced = true }));
+
+        BufferTubeScale = config.Bind(secAdv, "Buffer Tube Damping Multiplier", 1.0f, new ConfigDescription(
+            "[Physics Scale] Scales Enhanced and Hydraulic buffer tubes' bolt-carrier slam damping and full-auto chatter reduction.",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 19, IsAdvanced = true }));
 
         WeaponCustomizerInfluence = config.Bind(secAdv, "WeaponCustomizer Position Influence", 1.0f, new ConfigDescription(
             "[Physics Scale] How much custom grip/stock placements from Tyfon's WeaponCustomizer affect hand leverage, inertia, and stock comb height. Set to 0 to make custom placements cosmetic-only.",
@@ -194,7 +232,39 @@ internal static class RecoilSettings
         // 05. Advanced Tuning (Curves & Clamps)
         VisualKickBackGain = config.Bind(secTune, "Visual Rearward Kickback Gain", 1.5f, new ConfigDescription(
             "[Visual Only] Boosts true shoulder compression (auto-compensated for your FOV / FOVFix scale) into screen kickback. 1.0 = exact 1:1 physical cm (~18mm on 5.56); 1.5 = gentle boost so you feel it visually.",
-            new AcceptableValueRange<float>(0.5f, 4.0f), new ConfigurationManagerAttributes { Order = 170, IsAdvanced = true }));
+            new AcceptableValueRange<float>(0.5f, 4.0f), new ConfigurationManagerAttributes { Order = 250, IsAdvanced = true }));
+
+        PropellantGasScale = config.Bind(secTune, "Propellant Gas Impulse Scale", 1.0f, new ConfigDescription(
+            "[Physics Scale] Scales propellant gas jet momentum relative to bullet momentum. Higher makes high-velocity rifle gas kick and muzzle brakes/suppressors more dramatic; lower shifts recoil toward pure projectile mass.",
+            new AcceptableValueRange<float>(0.5f, 1.5f), new ConfigurationManagerAttributes { Order = 240, IsAdvanced = true }));
+
+        HorizontalJitterScale = config.Bind(secTune, "Horizontal Random Scatter Scale", 1.0f, new ConfigDescription(
+            "[Magic Number] Scales random shot-to-shot left/right recoil jitter independently of deterministic shoulder-pocket drift. Lower for more predictable CS-like spray patterns; raise for wilder horizontal spread.",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 230, IsAdvanced = true }));
+
+        ShoulderDriftScale = config.Bind(secTune, "Shoulder Lateral Drift Scale", 1.0f, new ConfigDescription(
+            "[Physics Scale] Scales the consistent rightward pull (leftward in left-shoulder stance) caused by the gun resting off-center in the shoulder pocket. Set to 0 for symmetric center-line sprays.",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 220, IsAdvanced = true }));
+
+        BcgChatterScale = config.Bind(secTune, "Stage 2 Bolt Chatter Scale", 1.0f, new ConfigDescription(
+            "[Physics Scale] Scales horizontal spray vibration caused by the reciprocating bolt carrier bottoming out (and how noticeably adjustable gas blocks / hydraulic buffers calm full-auto shake).",
+            new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 210, IsAdvanced = true }));
+
+        InertiaClimbResist = config.Bind(secTune, "Heavy-Gun Inertia Climb Resistance", 1.0f, new ConfigDescription(
+            "[Physics Scale] Scales how strongly adding weapon mass and barrel/rail rotational inertia resists permanent upward torso climb. Raise if you want heavy builds to feel even steadier vs lightweight carbines.",
+            new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 200, IsAdvanced = true }));
+
+        StanceBonusScale = config.Bind(secTune, "Stance Bonus Scale (Crouch / Prone / Mount)", 1.0f, new ConfigDescription(
+            "[Approximation] Scales the recoil stability bonus gained from Crouching, Prone, Mounting, and Bipods (relative to Standing). 0 = identical recoil in every stance; 1.0 = realistic default; 1.5+ = stronger tactical stance reward.",
+            new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 190, IsAdvanced = true }));
+
+        HipfirePenaltyScale = config.Bind(secTune, "Point-Fire (Hip-Fire) Penalty Scale", 1.0f, new ConfigDescription(
+            "[Approximation] Scales the extra recoil and climb when firing out of ADS (point-firing). 0 = same recoil as ADS; 1.0 = realistic looser shoulder weld.",
+            new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 180, IsAdvanced = true }));
+
+        MovementPenaltyScale = config.Bind(secTune, "Movement Recoil Penalty Scale", 1.0f, new ConfigDescription(
+            "[Approximation] Scales the extra recoil instability while walking or strafing. 0 = no movement recoil penalty; 1.0 = realistic default.",
+            new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 175, IsAdvanced = true }));
 
         ErgoInfluenceHalfSpan = config.Bind(secTune, "Ergonomics Influence (+/- Half-Span)", 0.04f, new ConfigDescription(
             "[Magic Number] How much global EFT Ergonomics (0..100) polishes lateral hold steadiness and sight settling. Kept subtle (+/-4% default) so lightweight max-Ergo parts don't beat dedicated heavy recoil furniture. Set to 0 to decouple global Ergo from recoil completely.",
@@ -424,8 +494,22 @@ internal static class RecoilSettings
         Watch(SuppressorBackpressureScale);
         Watch(StockCouplingScale);
         Watch(ForegripLeverageScale);
+        Watch(GripPoseInfluence);
+        Watch(PistolGripScale);
+        Watch(HandguardInfluenceScale);
+        Watch(UpperReceiverScale);
+        Watch(ButtpadCushionScale);
+        Watch(BufferTubeScale);
         Watch(WeaponCustomizerInfluence);
         Watch(VisualKickBackGain);
+        Watch(PropellantGasScale);
+        Watch(HorizontalJitterScale);
+        Watch(ShoulderDriftScale);
+        Watch(BcgChatterScale);
+        Watch(InertiaClimbResist);
+        Watch(StanceBonusScale);
+        Watch(HipfirePenaltyScale);
+        Watch(MovementPenaltyScale);
         Watch(ErgoInfluenceHalfSpan);
         Watch(MuzzleBrakeMaxGasCut);
         Watch(CompensatorMaxPortFrac);
@@ -477,10 +561,24 @@ internal static class RecoilSettings
         sim.Multipliers.SuppressorBackpressureScale = SuppressorBackpressureScale.Value;
         sim.Multipliers.StockCouplingScale = StockCouplingScale.Value;
         sim.Multipliers.ForegripLeverageScale = ForegripLeverageScale.Value;
+        sim.Multipliers.GripPoseInfluence = GripPoseInfluence.Value;
+        sim.Multipliers.PistolGripScale = PistolGripScale.Value;
+        sim.Multipliers.HandguardInfluenceScale = HandguardInfluenceScale.Value;
+        sim.Multipliers.UpperReceiverScale = UpperReceiverScale.Value;
+        sim.Multipliers.ButtpadCushionScale = ButtpadCushionScale.Value;
+        sim.Multipliers.BufferTubeScale = BufferTubeScale.Value;
         sim.Multipliers.WeaponCustomizerInfluence = WeaponCustomizerInfluence.Value;
         sim.Multipliers.PartParityScale = PartParityScale.Value;
 
         sim.Multipliers.VisualKickBackGain = VisualKickBackGain.Value;
+        sim.Multipliers.PropellantGasScale = PropellantGasScale.Value;
+        sim.Multipliers.HorizontalJitterScale = HorizontalJitterScale.Value;
+        sim.Multipliers.ShoulderDriftScale = ShoulderDriftScale.Value;
+        sim.Multipliers.BcgChatterScale = BcgChatterScale.Value;
+        sim.Multipliers.InertiaClimbResist = InertiaClimbResist.Value;
+        sim.Multipliers.StanceBonusScale = StanceBonusScale.Value;
+        sim.Multipliers.HipfirePenaltyScale = HipfirePenaltyScale.Value;
+        sim.Multipliers.MovementPenaltyScale = MovementPenaltyScale.Value;
         sim.Multipliers.ErgoInfluenceHalfSpan = ErgoInfluenceHalfSpan.Value;
         sim.Multipliers.MuzzleBrakeMaxGasCut = MuzzleBrakeMaxGasCut.Value;
         sim.Multipliers.CompensatorMaxPortFrac = CompensatorMaxPortFrac.Value;
@@ -519,9 +617,23 @@ internal static class RecoilSettings
             SuppressorBackpressureScale = SuppressorBackpressureScale.Value,
             StockCouplingScale = StockCouplingScale.Value,
             ForegripLeverageScale = ForegripLeverageScale.Value,
+            GripPoseInfluence = GripPoseInfluence.Value,
+            PistolGripScale = PistolGripScale.Value,
+            HandguardInfluenceScale = HandguardInfluenceScale.Value,
+            UpperReceiverScale = UpperReceiverScale.Value,
+            ButtpadCushionScale = ButtpadCushionScale.Value,
+            BufferTubeScale = BufferTubeScale.Value,
             WeaponCustomizerInfluence = WeaponCustomizerInfluence.Value,
             PartParityScale = PartParityScale.Value,
             VisualKickBackGain = VisualKickBackGain.Value,
+            PropellantGasScale = PropellantGasScale.Value,
+            HorizontalJitterScale = HorizontalJitterScale.Value,
+            ShoulderDriftScale = ShoulderDriftScale.Value,
+            BcgChatterScale = BcgChatterScale.Value,
+            InertiaClimbResist = InertiaClimbResist.Value,
+            StanceBonusScale = StanceBonusScale.Value,
+            HipfirePenaltyScale = HipfirePenaltyScale.Value,
+            MovementPenaltyScale = MovementPenaltyScale.Value,
             ErgoInfluenceHalfSpan = ErgoInfluenceHalfSpan.Value,
             MuzzleBrakeMaxGasCut = MuzzleBrakeMaxGasCut.Value,
             CompensatorMaxPortFrac = CompensatorMaxPortFrac.Value,

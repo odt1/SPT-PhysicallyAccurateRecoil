@@ -297,50 +297,9 @@ internal static class WeaponArchetypeDatabase
     };
 
     // =========================================================================
-    // 2. DECOUPLED THIRD-PARTY MOD OVERRIDES (WTT-Armory & WTT-ContentBackport)
-    //    Isolated from vanilla IDs for easy auditing/removal on SPT 5!
+    // 2. JSON OVERRIDES (overrides/00-base.json + user/mod overrides/*.json)
+    //    Third-party mod weapons & custom overrides live in PartRuleRegistry.Current.Weapons!
     // =========================================================================
-    private static readonly Dictionary<string, ArchetypeEntry> ThirdPartyByTemplateId = new(StringComparer.OrdinalIgnoreCase)
-    {
-        // Barrett M107A1 & XM109: integral shouldered receiver (mod_stock_000 is recoil pad only)
-        ["693742e7eab3af9d89349410"] = AmrShortRecoil, // Barrett M107A1 .50 BMG
-        ["6945dc69fe52c2415de357f7"] = AmrShortRecoil.WithRefBarrel(25.0), // Barrett XM109 25x59mm
-
-        // Stockless / special action shotguns & AR pistols
-        ["6761b213607f9a6f79017d23"] = ShotgunPump.WithStock(StockType.FoldedOrNone).WithRefBarrel(6.5), // Serbu Super Shorty
-        ["66839591f4d0cba7b041b2af"] = Ar15Di.WithStock(StockType.FoldedOrNone).WithRefBarrel(7.5), // Patriot M4A1
-        ["669fca7f9ed4916116c76d5e"] = ShotgunSemi, // Browning Auto-5
-        ["6840ebf5b8687ba34f8dfbca"] = ShotgunSemi, // Browning Auto-5 Custom
-
-        // AN-94 shifted-pulse hyperburst (interops with WTT-ArmoryClient.ShootPatch BurstRecoilMulti)
-        ["678fe4a4906c7bd23722c71f"] = new(ActionType.LongStrokePiston, 0.019, 0.44, 0.004, 0.105, false, 0.200, StockType.Inline, 16.0, allowExternalHyperburstScale: true), // AN-94
-        ["679a6a534f3d279c99b135b9"] = new(ActionType.LongStrokePiston, 0.019, 0.44, 0.004, 0.105, false, 0.200, StockType.Inline, 16.0, allowExternalHyperburstScale: true), // AN-94-K
-
-        // Balanced-action counter-recoil rifles
-        ["0cb4a36dd2e587b46e813dbe"] = BalancedRifle, // AEK-971
-        ["686093d590c3dce07984c38a"] = BalancedRifle, // AEK-973
-        ["695ab544a219218449041700"] = BalancedRifle, // AK-107
-        ["69555be939fb0a1a6f0ad12e"] = BalancedRifle, // A-545
-
-        // WTT-ContentBackport & WTT-Armory rifles/SMGs whose action/bullpup differs from generic caliber fallback
-        ["68c16b9ab6b75a8a480520a6"] = Ar15Di, // Custom Guns NL545 (DI)
-        ["68c2940aecc41cc5490bd40e"] = ShortPiston556, // Custom Guns NL545 (GP)
-        ["6a15ae2ae5267ba21c07f98f"] = ShortPiston556, // HK 416A5 RAL 8000
-        ["689166b6c2d6fa42e7044756"] = Ak762Inline, // AK-308
-        ["6871284e9a353bb50606f3ed"] = new(ActionType.LongStrokePiston, 0.017, 0.34, 0.005, 0.085, false, 0.210, StockType.WireOrFolding, 7.9, isIntegrallySuppressed: true), // AS VAL MOD.4
-        ["6a78b7f8c2016eb33e0027cd"] = P90Bullpup, // FN P90 Scourge
-        ["690ebacfc047a9a9f1a98782"] = BlowbackSmg.WithStock(StockType.Inline).WithRefBarrel(10.5), // Colt RO991 9x19
-        ["67f425638b8cbfdc0cd1b5f2"] = BlowbackSmg.WithStock(StockType.Inline).WithBullpup(13.0), // IWI Tavor X95 9x19
-        ["66a47e98c486ec9d1af3a4da"] = AkInline.WithBullpup(16.5), // IWI Tavor X95 5.56
-        ["66a544c956621d3364f6085e"] = AkInline.WithBullpup(16.5), // IWI Tavor X95 5.56 FDE
-        ["66a545898022784400d6c836"] = AkInline.WithBullpup(16.5), // IWI Tavor X95 5.56 OD
-        ["6962f22fddc6698c6309b620"] = ShortPiston556.WithBullpup(16.0), // FN F2000
-        ["6969867592a994a633084f70"] = ShortPiston556.WithBullpup(16.0), // FN F2000 FDE
-        ["69f9ebbcaae020b0db02f65d"] = ShortPiston556.WithRefBarrel(14.5), // Norinco QBZ-191
-        ["68e0002a0d6a4dab56810fbd"] = LmgLongPiston, // Valmet M78 7.62x51
-        ["68d40fb07130ef271f60991f"] = PistolBlowback, // PMM-12
-        ["679f2453d1970258c1df3fce"] = PistolBlowback, // Hi-Point C-9
-    };
 
     public static bool ShouldBypassToVanilla(WeaponTemplate? template, bool isUnderbarrel)
     {
@@ -351,8 +310,13 @@ internal static class WeaponArchetypeDatabase
             return true;
 
         string id = template._id;
-        if (!string.IsNullOrEmpty(id) && BypassTemplateIds.Contains(id))
-            return true;
+        if (!string.IsNullOrEmpty(id))
+        {
+            if (PartRuleRegistry.Current.TryGetWeaponOverride(id, out WeaponArchetypeOverride wOvr) && wOvr.BypassToVanilla)
+                return true;
+            if (BypassTemplateIds.Contains(id))
+                return true;
+        }
 
         string wc = template.weapClass ?? string.Empty;
         if (wc.Equals("grenadeLauncher", StringComparison.OrdinalIgnoreCase)
@@ -384,9 +348,32 @@ internal static class WeaponArchetypeDatabase
         double rpm = isPistol ? Math.Max(rawRpm, 300.0) : rawRpm;
         string name = GetLocalizedName(template);
 
-        if (!string.IsNullOrEmpty(id)
-            && (VanillaByTemplateId.TryGetValue(id, out ArchetypeEntry e)
-                || ThirdPartyByTemplateId.TryGetValue(id, out e)))
+        // JSON overrides (00-base.json + overrides/*.json) take priority so mod authors can override any gun!
+        if (!string.IsNullOrEmpty(id) && PartRuleRegistry.Current.TryGetWeaponOverride(id, out WeaponArchetypeOverride wOvr))
+        {
+            return new WeaponArchetype
+            {
+                Name = name,
+                Action = wOvr.Action,
+                Rpm = rpm,
+                IsPistol = isPistol,
+                BoreOffsetInlineM = wOvr.BoreOffsetInlineM,
+                BcgMassKg = wOvr.BcgMassKg,
+                BcgHeightOffsetM = wOvr.BcgHeightOffsetM,
+                BcgTravelM = wOvr.BcgTravelM,
+                IsSmoothbore = wOvr.IsSmoothbore,
+                RiflingTwistM = wOvr.RiflingTwistM,
+                DefaultStockType = wOvr.DefaultStock,
+                RefBarrelLengthIn = wOvr.RefBarrelIn,
+                IsIntegrallySuppressed = wOvr.IsIntegrallySuppressed,
+                HasIntegralStock = wOvr.HasIntegralStock,
+                IsBullpup = wOvr.IsBullpup,
+                AllowExternalHyperburstScale = wOvr.AllowExternalHyperburstScale,
+                IsFallbackArchetype = false,
+            };
+        }
+
+        if (!string.IsNullOrEmpty(id) && VanillaByTemplateId.TryGetValue(id, out ArchetypeEntry e))
         {
             return new WeaponArchetype
             {

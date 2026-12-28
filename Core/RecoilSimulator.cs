@@ -342,6 +342,10 @@ public sealed class RecoilSimulator
         // Live biomechanical stance factors: cM is a pure damping-ratio multiplier (since
         // 2*zeta*sqrt(k*m) ALREADY scales damping with sqrt(kM*mM)), keeping Prone/Mounted/Bipod
         // crisp and critically damped instead of sluggishly overdamped.
+        double stanceScale = SafeMath.FiniteClamp(Multipliers.StanceBonusScale, 0.0, 2.0, 1.0);
+        double hipScale = SafeMath.FiniteClamp(Multipliers.HipfirePenaltyScale, 0.0, 2.0, 1.0);
+        double moveScale = SafeMath.FiniteClamp(Multipliers.MovementPenaltyScale, 0.0, 2.0, 1.0);
+
         switch (Operator.Stance)
         {
             case Stance.Crouched:
@@ -363,14 +367,27 @@ public sealed class RecoilSimulator
                 mM = 1.00; kM = 1.00; cM = 1.00; yM = 1.00;
                 break;
         }
+        if (Math.Abs(stanceScale - 1.0) > 1e-4 && Operator.Stance != Stance.Standing)
+        {
+            mM = SafeMath.Clamp(1.0 + (mM - 1.0) * stanceScale, 0.60, 5.0);
+            kM = SafeMath.Clamp(1.0 + (kM - 1.0) * stanceScale, 0.60, 5.0);
+            cM = SafeMath.Clamp(1.0 + (cM - 1.0) * stanceScale, 0.60, 1.8);
+            yM = SafeMath.Clamp(1.0 + (yM - 1.0) * stanceScale, 0.08, 1.6);
+        }
 
         if (!Operator.Ads)
         {
-            mM *= 0.72; kM *= 0.74; cM *= 0.90; yM *= 1.22;
+            mM *= SafeMath.Clamp(1.0 - 0.28 * hipScale, 0.45, 1.0);
+            kM *= SafeMath.Clamp(1.0 - 0.26 * hipScale, 0.45, 1.0);
+            cM *= SafeMath.Clamp(1.0 - 0.10 * hipScale, 0.70, 1.0);
+            yM *= SafeMath.Clamp(1.0 + 0.22 * hipScale, 1.0, 1.65);
         }
         if (Operator.Moving)
         {
-            mM *= 0.84; kM *= 0.78; cM *= 0.92; yM *= 1.25;
+            mM *= SafeMath.Clamp(1.0 - 0.16 * moveScale, 0.60, 1.0);
+            kM *= SafeMath.Clamp(1.0 - 0.22 * moveScale, 0.50, 1.0);
+            cM *= SafeMath.Clamp(1.0 - 0.08 * moveScale, 0.75, 1.0);
+            yM *= SafeMath.Clamp(1.0 + 0.25 * moveScale, 1.0, 1.75);
         }
         if (Operator.ArmInjured)
         {
@@ -600,6 +617,9 @@ public sealed class RecoilSimulator
 
         double vertScale = SafeMath.FiniteClamp(Multipliers.VerticalClimbScale, 0.05, 3.0, 1.0);
         double yawScale = SafeMath.FiniteClamp(Multipliers.HorizontalYawScale, 0.0, 3.0, 1.0);
+        double jitterScale = StrictSandboxParity ? 1.0 : SafeMath.FiniteClamp(Multipliers.HorizontalJitterScale, 0.0, 2.5, 1.0);
+        double driftScale = StrictSandboxParity ? 1.0 : SafeMath.FiniteClamp(Multipliers.ShoulderDriftScale, 0.0, 2.5, 1.0);
+        double bcgChatterScale = StrictSandboxParity ? 1.0 : SafeMath.FiniteClamp(Multipliers.BcgChatterScale, 0.0, 2.5, 1.0);
         double unanchPen = SafeMath.FiniteClamp(Multipliers.UnanchoredYawPenalty, 0.0, 2.5, 1.15);
         double gripShiftMax = SafeMath.FiniteClamp(Multipliers.RapidFireGripShift, 0.0, 2.5, 0.95);
 
@@ -669,10 +689,18 @@ public sealed class RecoilSimulator
             ? (pS1 * s.BoreOffsetM)
             : (pTot * s.BoreOffsetM - pBcgUsed * s.BcgPitchLeverM);
         double tauPitch1 = (rawTau1 - s.CompTorqueNms * shotVar * strength) * vertScale;
-        double yawBias = shoulderSign * pS1 * s.ShoulderLateralM * 0.65;
-        double yawJitter = NextGaussian() * pS1 * 0.011 * effYawDisc;
+        // Conserve lateral shoulder-pocket angular momentum cleanly in live mode (total = 0.55 * pTot * ShoulderLateralM)
+        // AND keep Stage 1 grip scatter proportional to total cartridge impulse (not pTot - pBcg) so softening bolt-carrier
+        // slam (Adjustable Gas Block, Hydraulic Buffer, Balanced Action, Bolt Action) NEVER shifts phantom drift or scatter into Stage 1!
+        double jitRef1 = StrictSandboxParity ? pS1 : (0.76 * pTot);
+        double jitCoef1 = StrictSandboxParity ? 0.011 : 0.010;
+        double jitCoef2 = StrictSandboxParity ? 0.013 : 0.014;
+        double yawBias = StrictSandboxParity
+            ? (shoulderSign * pS1 * s.ShoulderLateralM * 0.65 * driftScale)
+            : (shoulderSign * pTot * s.ShoulderLateralM * 0.34 * driftScale);
+        double yawJitter = NextGaussian() * jitRef1 * jitCoef1 * effYawDisc * jitterScale;
         double tauYaw1 = (yawBias + yawJitter) * yawScale;
-        double tauRoll1 = (s.RiflingRollImpulseNms * shotVar * strength + NextGaussian() * pS1 * 0.0022 * unanchoredYawMult) * rollStab;
+        double tauRoll1 = (s.RiflingRollImpulseNms * shotVar * strength + NextGaussian() * jitRef1 * 0.0022 * unanchoredYawMult * jitterScale) * rollStab;
 
         EnqueuePulse(new TimedPulse
         {
@@ -689,9 +717,13 @@ public sealed class RecoilSimulator
         if (pS2 > 0.0)
         {
             double bcgLever = s.BcgPitchLeverM;
+            double chatter = s.BcgChatterMult * bcgChatterScale;
             double tauPitch2 = pS2 * bcgLever * vertScale;
-            double tauYaw2 = (shoulderSign * pS2 * s.ShoulderLateralM * 0.40 + NextGaussian() * pS2 * 0.013 * effYawDisc) * yawScale;
-            double tauRoll2 = NextGaussian() * pS2 * 0.0032 * unanchoredYawMult * rollStab;
+            double yawBias2 = StrictSandboxParity
+                ? (shoulderSign * pS2 * s.ShoulderLateralM * 0.40 * driftScale)
+                : (shoulderSign * pTot * s.ShoulderLateralM * 0.13 * driftScale);
+            double tauYaw2 = (yawBias2 + NextGaussian() * pS2 * jitCoef2 * effYawDisc * jitterScale * chatter) * yawScale;
+            double tauRoll2 = NextGaussian() * pS2 * 0.0032 * unanchoredYawMult * rollStab * chatter;
 
             EnqueuePulse(new TimedPulse
             {
@@ -707,7 +739,7 @@ public sealed class RecoilSimulator
             if (Math.Abs(pS3) > 1e-6)
             {
                 double tauPitch3 = pS3 * bcgLever * vertScale;
-                double tauYaw3 = NextGaussian() * Math.Abs(pS3) * 0.005 * effYawDisc * yawScale;
+                double tauYaw3 = NextGaussian() * Math.Abs(pS3) * 0.005 * effYawDisc * jitterScale * chatter * yawScale;
                 EnqueuePulse(new TimedPulse
                 {
                     TStart = SimTime + s.BcgReturnTimeS,
@@ -1039,8 +1071,9 @@ public sealed class RecoilSimulator
             double yawThresh = (unstockedPistol ? 0.006 : (stocklessCarbine ? 0.0040 : 0.0018)) * torsoBrace * (0.75 + 0.25 * kM);
             double creepFrac = unstockedPistol ? 0.26 : (stocklessCarbine ? 0.38 : 0.50);
             double stockYieldScale = unstockedPistol ? 0.36 : (stocklessCarbine ? 0.68 : 1.0);
-            double inertiaResistP = unanchored ? 1.0 : SafeMath.Clamp(Math.Pow(0.66 / Math.Max(0.12, iP), 0.42), 0.52, 1.32);
-            double inertiaResistY = unanchored ? 1.0 : SafeMath.Clamp(Math.Pow(0.70 / Math.Max(0.12, iY), 0.35), 0.58, 1.30);
+            double inertiaScale = SafeMath.FiniteClamp(Multipliers.InertiaClimbResist, 0.0, 2.0, 1.0);
+            double inertiaResistP = unanchored ? 1.0 : SafeMath.Clamp(Math.Pow(0.66 / Math.Max(0.12, iP), 0.42 * inertiaScale), 0.45, 1.45);
+            double inertiaResistY = unanchored ? 1.0 : SafeMath.Clamp(Math.Pow(0.70 / Math.Max(0.12, iY), 0.35 * inertiaScale), 0.50, 1.40);
             double rifleThreshGain = unanchored ? 1.0 : 1.15;
 
             double absP = Math.Abs(_pitch);

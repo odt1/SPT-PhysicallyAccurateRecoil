@@ -205,16 +205,21 @@ public static class WeaponUiPreviewEvaluator
 
         BurstEval primary = RunDeterministicBurst(arch, am, md, mult, op, assists, shots, rpm, PrimarySeed, recordTrace: true);
         BurstEval secondary = RunDeterministicBurst(arch, am, md, mult, op, assists, shots, rpm, SecondarySeed, recordTrace: false);
+        BurstEval tertiary = RunDeterministicBurst(arch, am, md, mult, op, assists, shots, rpm, PrimarySeed + 2, recordTrace: false);
+        BurstEval quaternary = RunDeterministicBurst(arch, am, md, mult, op, assists, shots, rpm, PrimarySeed + 3, recordTrace: false);
 
         WeaponPhysicsSnapshot snap = primary.Snapshot;
 
         double avgClimb = shots > 1 ? primary.BurstClimbDeg / shots : primary.BurstClimbDeg;
-        double singleFlip = 0.5 * (primary.SingleShotFlipDeg + secondary.SingleShotFlipDeg);
-        double avgClimbSmooth = 0.5 * (avgClimb + (shots > 1 ? secondary.BurstClimbDeg / shots : secondary.BurstClimbDeg));
+        double singleFlip = 0.25 * (primary.SingleShotFlipDeg + secondary.SingleShotFlipDeg + tertiary.SingleShotFlipDeg + quaternary.SingleShotFlipDeg);
+        double avgClimbSmooth = 0.25 * (avgClimb
+            + (shots > 1 ? secondary.BurstClimbDeg / shots : secondary.BurstClimbDeg)
+            + (shots > 1 ? tertiary.BurstClimbDeg / shots : tertiary.BurstClimbDeg)
+            + (shots > 1 ? quaternary.BurstClimbDeg / shots : quaternary.BurstClimbDeg));
         double vertHeadline = shots > 1 ? avgClimbSmooth : singleFlip;
 
-        double avgPeakYaw = 0.5 * (primary.PeakAbsYawDeg + secondary.PeakAbsYawDeg);
-        double avgYawSpan = 0.5 * (primary.YawSpanDeg + secondary.YawSpanDeg);
+        double avgPeakYaw = 0.25 * (primary.PeakAbsYawDeg + secondary.PeakAbsYawDeg + tertiary.PeakAbsYawDeg + quaternary.PeakAbsYawDeg);
+        double avgYawSpan = 0.25 * (primary.YawSpanDeg + secondary.YawSpanDeg + tertiary.YawSpanDeg + quaternary.YawSpanDeg);
         double horizBounce = Math.Max(0.02, 0.55 * avgPeakYaw + 0.45 * (avgYawSpan * 0.5));
 
         double vertScore = Math.Max(1.0, VertScoreClimbWeight * avgClimbSmooth + VertScoreFlipWeight * singleFlip);
@@ -524,9 +529,23 @@ public static class WeaponUiPreviewEvaluator
             SuppressorBackpressureScale = src.SuppressorBackpressureScale,
             StockCouplingScale = src.StockCouplingScale,
             ForegripLeverageScale = src.ForegripLeverageScale,
+            GripPoseInfluence = src.GripPoseInfluence,
+            PistolGripScale = src.PistolGripScale,
+            HandguardInfluenceScale = src.HandguardInfluenceScale,
+            UpperReceiverScale = src.UpperReceiverScale,
+            ButtpadCushionScale = src.ButtpadCushionScale,
+            BufferTubeScale = src.BufferTubeScale,
             WeaponCustomizerInfluence = src.WeaponCustomizerInfluence,
             PartParityScale = src.PartParityScale,
             VisualKickBackGain = src.VisualKickBackGain,
+            PropellantGasScale = src.PropellantGasScale,
+            HorizontalJitterScale = src.HorizontalJitterScale,
+            ShoulderDriftScale = src.ShoulderDriftScale,
+            BcgChatterScale = src.BcgChatterScale,
+            InertiaClimbResist = src.InertiaClimbResist,
+            StanceBonusScale = src.StanceBonusScale,
+            HipfirePenaltyScale = src.HipfirePenaltyScale,
+            MovementPenaltyScale = src.MovementPenaltyScale,
             ErgoInfluenceHalfSpan = src.ErgoInfluenceHalfSpan,
             MuzzleBrakeMaxGasCut = src.MuzzleBrakeMaxGasCut,
             CompensatorMaxPortFrac = src.CompensatorMaxPortFrac,

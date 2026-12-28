@@ -39,8 +39,10 @@ public enum ForegripStyle
 {
     None,
     Vertical,
+    Hybrid,
     Angled,
     Canted45,
+    Enclosed,
 }
 
 public enum BufferTubeTier
@@ -203,6 +205,7 @@ public sealed class WeaponModInput
 
     // Support hand, handguard, pistol grip, receiver/slide, ergonomics, gas block, and mass breakdown
     public ForegripStyle ForegripStyle { get; set; } = ForegripStyle.None;
+    public ForegripPoseMetrics ForegripPose { get; set; } = ForegripPoseMetrics.None;
     public double ForegripRecoilPct { get; set; } = 0.0;
     public double HandguardReachM { get; set; } = 0.28;
     public double HandguardWeightKg { get; set; } = 0.0;
@@ -211,6 +214,7 @@ public sealed class WeaponModInput
     public double PistolGripErgonomics { get; set; } = 5.0;
     public double PistolGripRecoilPct { get; set; } = 0.0;
     public double ReceiverRecoilPct { get; set; } = 0.0;
+    public bool HasAdjustableGasBlock { get; set; } = false;
     public double GasBlockRecoilPct { get; set; } = 0.0;
     public double TotalErgonomics { get; set; } = 52.0;
     public double ChassisMassKg { get; set; } = 1.500;
@@ -282,6 +286,12 @@ public sealed class AdvancedMultipliers
     public double SuppressorBackpressureScale { get; set; } = 1.0;
     public double StockCouplingScale { get; set; } = 1.0;
     public double ForegripLeverageScale { get; set; } = 1.0;
+    public double GripPoseInfluence { get; set; } = 1.0;
+    public double PistolGripScale { get; set; } = 1.0;
+    public double HandguardInfluenceScale { get; set; } = 1.0;
+    public double UpperReceiverScale { get; set; } = 1.0;
+    public double ButtpadCushionScale { get; set; } = 1.0;
+    public double BufferTubeScale { get; set; } = 1.0;
     public double WeaponCustomizerInfluence { get; set; } = 1.0;
 
     // Gameplay-Parity Blend (0.0 = Pure Physical Sim, 1.0 = Balanced Tarkov Parity, 1.5 = Strong RPG)
@@ -289,6 +299,14 @@ public sealed class AdvancedMultipliers
 
     // Tunable Model Parameters ("Judgment Calls" - all exposed in F12 Advanced Settings)
     public double VisualKickBackGain { get; set; } = 1.5;
+    public double PropellantGasScale { get; set; } = 1.0;
+    public double HorizontalJitterScale { get; set; } = 1.0;
+    public double ShoulderDriftScale { get; set; } = 1.0;
+    public double BcgChatterScale { get; set; } = 1.0;
+    public double InertiaClimbResist { get; set; } = 1.0;
+    public double StanceBonusScale { get; set; } = 1.0;
+    public double HipfirePenaltyScale { get; set; } = 1.0;
+    public double MovementPenaltyScale { get; set; } = 1.0;
     public double ErgoInfluenceHalfSpan { get; set; } = 0.04;
     public double MuzzleBrakeMaxGasCut { get; set; } = 0.95;
     public double CompensatorMaxPortFrac { get; set; } = 0.018;
@@ -344,6 +362,7 @@ public readonly struct WeaponPhysicsSnapshot
     public readonly double HandLeverageYaw;
     public readonly double GripYawJitterMult;
     public readonly double GripRollStabilityMult;
+    public readonly double BcgChatterMult;
     public readonly double ButtpadDampingBonus;
     public readonly double ErgoFactor;
     public readonly double CheekShockFactor;
@@ -354,6 +373,7 @@ public readonly struct WeaponPhysicsSnapshot
     public readonly MuzzleType ActiveMuzzleType;
     public readonly StockType ActiveStockType;
     public readonly ForegripStyle ActiveForegripStyle;
+    public readonly ForegripPoseMetrics ActiveForegripPose;
     public readonly BufferTubeTier ActiveBufferTubeTier;
     public readonly bool HasButtpad;
     public readonly double EffectiveBackpressure;
@@ -406,7 +426,9 @@ public readonly struct WeaponPhysicsSnapshot
         double buttpadDampingBonus = 0.0,
         ForegripStyle activeForegripStyle = ForegripStyle.None,
         BufferTubeTier activeBufferTubeTier = BufferTubeTier.None,
-        bool hasButtpad = false)
+        bool hasButtpad = false,
+        double bcgChatterMult = 1.0,
+        ForegripPoseMetrics activeForegripPose = default)
     {
         WeaponMassKg = weaponMassKg;
         PitchInertia = pitchInertia;
@@ -437,6 +459,7 @@ public readonly struct WeaponPhysicsSnapshot
         HandLeverageYaw = handLeverageYaw > 0.0 ? handLeverageYaw : handLeverage;
         GripYawJitterMult = gripYawJitterMult;
         GripRollStabilityMult = gripRollStabilityMult;
+        BcgChatterMult = bcgChatterMult;
         ButtpadDampingBonus = buttpadDampingBonus;
         ErgoFactor = ergoFactor;
         CheekShockFactor = cheekShockFactor;
@@ -445,6 +468,7 @@ public readonly struct WeaponPhysicsSnapshot
         ActiveMuzzleType = activeMuzzleType;
         ActiveStockType = activeStockType;
         ActiveForegripStyle = activeForegripStyle;
+        ActiveForegripPose = activeForegripPose;
         ActiveBufferTubeTier = activeBufferTubeTier;
         HasButtpad = hasButtpad;
         EffectiveBackpressure = effectiveBackpressure;

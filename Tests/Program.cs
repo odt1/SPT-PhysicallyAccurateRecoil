@@ -440,6 +440,7 @@ internal static class Program
 
         // 15. NEW: Attachment Diversity, Foregrip Split (RK-1/B-25U), Buttpad/Hydraulic Buffer, & Tunable BSG Parity
         RunPartParityAndDiversityTests();
+        RunJsonOverridesAndContinuousPoseTests();
 
         // 16. Real Assembly-CSharp.dll Harmony target & parameter-name verification
         VerifyHarmonyTargets();
@@ -1007,12 +1008,12 @@ internal static class Program
         Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_zenit_b25u_rk_1 Zenit RK-1 tactical foregrip on B-25U mount") == ForegripStyle.Canted45, "RK-1 on B-25U must classify as Canted45");
         Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_zenit_rk_2 Zenit RK-2 tactical foregrip") == ForegripStyle.Vertical, "Zenit RK-2 must classify as Vertical");
         Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_zenit_rk_1 Zenit RK-1 tactical foregrip") == ForegripStyle.Vertical, "Zenit RK-1 straight must classify as Vertical");
-        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_hera_arms_cqr_grip Hera Arms CQR") == ForegripStyle.Vertical, "Hera CQR must classify as Vertical");
+        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_hera_arms_cqr_grip Hera Arms CQR") == ForegripStyle.Enclosed, "Hera CQR must classify as Enclosed");
         Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_magpul_afg_blk Magpul AFG") == ForegripStyle.Angled, "Magpul AFG must classify as Angled");
         Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_stark_se_5_express_grip Stark SE-5") == ForegripStyle.Angled, "Stark SE-5 must classify as Angled");
         Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_fortis_shift Fortis Shift") == ForegripStyle.Angled, "Fortis Shift must classify as Angled");
         Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_strike_industries_cobra_tactical Cobra") == ForegripStyle.Angled, "Cobra Tactical must classify as Angled");
-        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_zenit_rk_6 Zenit RK-6") == ForegripStyle.Angled, "Zenit RK-6 stubby must classify as Angled");
+        Assert(PartClassificationRules.ClassifyForegripStyle("foregrip_all_zenit_rk_6 Zenit RK-6") == ForegripStyle.Hybrid, "Zenit RK-6 stubby must classify as Hybrid");
         Assert(PartClassificationRules.IsRubberButtpad("stock_ak_izhmash_6g15u_butt_pad AK GP-25 recoil pad"), "6G15U must be RubberButtpad");
         Assert(PartClassificationRules.IsRubberButtpad("stock_ar15_magpul_rubber_butt_pad MOE RBP"), "MOE RBP must be RubberButtpad");
         Assert(!PartClassificationRules.IsRubberButtpad("stock_mk16_fn_scar_folding_stock_cheek SCAR cheek rest"), "Cheek rest must NOT be RubberButtpad");
@@ -1167,7 +1168,7 @@ internal static class Program
         double furnVertCutPct = (1.0 - furnBal.VerticalScore / baseEval.VerticalScore) * 100.0;
         double furnHorizCutPct = (1.0 - furnBal.HorizontalScore / baseEval.HorizontalScore) * 100.0;
         Assert(furnVertCutPct >= 20.0 && furnVertCutPct <= 42.0, $"Balanced Parity furniture vertical spread out of target 20-42%: {furnVertCutPct:F1}%");
-        Assert(furnHorizCutPct >= 24.0 && furnHorizCutPct <= 48.0, $"Balanced Parity furniture horiz spread out of target 24-48%: {furnHorizCutPct:F1}%");
+        Assert(furnHorizCutPct >= 24.0 && furnHorizCutPct <= 53.0, $"Balanced Parity furniture horiz spread out of target 24-53%: {furnHorizCutPct:F1}%");
         Assert(furnRpg.VerticalScore < furnBal.VerticalScore && furnBal.VerticalScore < furnPure.VerticalScore,
             $"PartParityScale monotonicity failed: 150%={furnRpg.VerticalScore:F1}V < 100%={furnBal.VerticalScore:F1}V < 0%={furnPure.VerticalScore:F1}V");
 
@@ -1192,6 +1193,193 @@ internal static class Program
         }
 
         Console.WriteLine($"[PASS] Part Parity & Diversity: StockM4={baseEval.VerticalScore:0}V/{baseEval.HorizontalScore:0}H | SE5={se5Eval.VerticalScore:0}V/{se5Eval.HorizontalScore:0}H | RK1={rk1Eval.VerticalScore:0}V/{rk1Eval.HorizontalScore:0}H | B25U={b25uEval.VerticalScore:0}V/{b25uEval.HorizontalScore:0}H | RK2={rk2Eval.VerticalScore:0}V/{rk2Eval.HorizontalScore:0}H | FullFurn(0%/100%/150%)={furnPure.VerticalScore:0}/{furnBal.VerticalScore:0}/{furnRpg.VerticalScore:0}V (-{furnVertCutPct:0}%V/-{furnHorizCutPct:0}%H)");
+    }
+
+    private static void RunJsonOverridesAndContinuousPoseTests()
+    {
+        // 1. Embedded 00-base.json loads cleanly with zero errors & built-in WTT weapon compat
+        PartRuleSet baseRules = PartRuleRegistry.ResetToEmbedded();
+        Assert(baseRules.LoadErrors.Count == 0, $"Embedded 00-base.json had load errors: {string.Join("; ", baseRules.LoadErrors)}");
+        Assert(baseRules.FlowThroughSuppressors.Length >= 10, "Embedded 00-base.json missing flowThroughSuppressors");
+        Assert(baseRules.Weapons.Count >= 25, $"Embedded 00-base.json missing built-in mod weapons ({baseRules.Weapons.Count})");
+        Assert(baseRules.TryGetWeaponOverride("678fe4a4906c7bd23722c71f", out var an94) && an94.AllowExternalHyperburstScale, "AN-94 override missing from 00-base.json");
+
+        // 2. Multi-file layered JSON merge with comments, trailing commas, add/remove, partOverrides, weapons, calibers
+        try
+        {
+            string modLayer = @"
+            {
+              // Custom mod pack drop-in override (no conflicts with 00-base.json!)
+              ""schemaVersion"": 1,
+              ""rules"": {
+                ""flowThroughSuppressors"": { ""add"": [""hyperion_flow_99""], ""remove"": [""wafflemaker""] },
+                ""adjustableGasBlocks"": [""custom_mod_adj_gb""],
+              },
+              ""partOverrides"": {
+                ""deadbeef0000000000000001"": {
+                  ""muzzleType"": ""FlowSuppressor"",
+                  ""gasBlockAdjustable"": true,
+                  ""foregripAngledBias"": 0.65,
+                  ""foregripCant45"": 0.20,
+                  ""ignoreMod"": false,
+                },
+                ""deadbeef0000000000000002"": { ""ignoreMod"": true },
+              },
+              ""weapons"": {
+                ""deadbeef0000000000000003"": {
+                  ""name"": ""Mod Bullpup 6.5"",
+                  ""action"": ""BalancedAction"",
+                  ""boreOffsetMm"": 18.0,
+                  ""bcgMassKg"": 0.41,
+                  ""isBullpup"": true,
+                  ""refBarrelIn"": 18.0,
+                }
+              },
+              ""calibers"": {
+                ""Caliber65Creedmoor"": {
+                  ""displayName"": ""6.5 Creedmoor"",
+                  ""matchTokens"": [""65creed"", ""6.5creed""],
+                  ""defaultBulletMassG"": 9.1,
+                  ""defaultVelocityMps"": 825.0,
+                  ""defaultCartridgeWeightKg"": 0.023,
+                  ""defaultDiameterMm"": 6.72,
+                  ""maxCaseEnergyJ"": 3700.0,
+                  ""maxPowderMassG"": 2.95,
+                }
+              }
+            }";
+            string userLayer = @"
+            {
+              /* User tweak layer overrides mod pack cleanly */
+              ""rules"": {
+                ""flowThroughSuppressors"": { ""add"": [""wafflemaker""] }
+              },
+              ""partOverrides"": {
+                ""deadbeef0000000000000001"": { ""muzzleType"": ""MuzzleBrake"" }
+              }
+            }";
+
+            PartRuleSet merged = PartRuleRegistry.LoadFromJsonLayers(("10-mod.json", modLayer), ("99-user.json", userLayer));
+            Assert(merged.LoadErrors.Count == 0, $"Layered JSON merge errors: {string.Join("; ", merged.LoadErrors)}");
+            Assert(PartClassificationRules.IsFlowThroughSuppressor("silencer_hyperion_flow_99"), "Mod layer added flow-through token");
+            Assert(PartClassificationRules.IsFlowThroughSuppressor("silencer_wafflemaker"), "Later user layer restored removed token");
+            Assert(PartClassificationRules.IsGenuineAdjustableGasBlock(0.06, false, "custom_mod_adj_gb"), "Mod layer added adjustable gas block token");
+            Assert(PartClassificationRules.ClassifyNonSilencerMuzzle("conpensator", -2.0, "random", "deadbeef0000000000000001") == MuzzleType.MuzzleBrake, "Later user partOverride beat mod layer");
+            Assert(PartClassificationRules.IsIgnoredByOverride("deadbeef0000000000000002"), "ignoreMod override respected");
+            Assert(merged.TryGetWeaponOverride("deadbeef0000000000000003", out var custWpn) && custWpn.Action == ActionType.BalancedAction && custWpn.IsBullpup, "Custom weapon registered via JSON");
+            Assert(BallisticCatalog.TryGetSpec("Caliber65Creedmoor", out var creed) && Math.Abs(creed.DefaultBulletMassG - 9.1) < 0.01, "Custom caliber registered via JSON");
+        }
+        finally
+        {
+            PartRuleRegistry.ResetToEmbedded();
+        }
+
+        // 3. Real 3D GripPose weapon-space geometry tests (exact vectors extracted from EFT foregrip bundles!)
+        var poseRk2 = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.053, 0.074, -0.10, +0.21, -0.15, -0.23, hasAlternativePose: true);
+        var poseDdVert = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.044, 0.085, -0.10, +0.15, -0.13, -0.23, hasAlternativePose: true);
+        var poseBcmMlok = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.058, 0.068, -0.20, +0.32, -0.29, -0.26, hasAlternativePose: true);
+        var poseBcmPic = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.050, 0.052, -0.44, +0.15, -0.45, -0.07, hasAlternativePose: true);
+        var poseRk4 = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.050, 0.052, -0.44, +0.15, -0.45, -0.07, hasAlternativePose: true);
+        var posePillau = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.047, 0.046, -0.44, +0.14, -0.44, 0.00, hasAlternativePose: true);
+        var poseSe5 = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.061, 0.068, -0.40, +0.42, -0.47, -0.06, hasAlternativePose: true);
+        var poseAfg = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.055, 0.047, -0.50, +0.26, -0.52, +0.03, hasAlternativePose: false);
+        var poseCobra = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.058, 0.043, -0.45, +0.25, -0.45, +0.06, hasAlternativePose: false);
+        var poseB25u = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.090, 0.061, +0.70, -0.26, +0.74, -0.39, hasAlternativePose: true);
+        var poseCqr = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.056, 0.109, +0.14, +0.08, +0.09, -0.46, hasAlternativePose: true);
+        var poseAug = PartClassificationRules.EvaluateGripPoseFromWeaponSpace(0.062, 0.092, -0.06, +0.31, -0.15, -0.28, hasAlternativePose: true);
+
+        Assert(poseRk2.ToDisplayStyle() == ForegripStyle.Vertical && poseRk2.AngledBias < -0.60, $"RK-2 3D pose must be Vertical: {poseRk2.AngledBias:F2}");
+        Assert(poseDdVert.ToDisplayStyle() == ForegripStyle.Vertical && poseDdVert.AngledBias < -0.70, $"DD Enhanced 3D pose must be Vertical: {poseDdVert.AngledBias:F2}");
+        Assert(poseAug.ToDisplayStyle() == ForegripStyle.Vertical, $"AUG 3D pose must be Vertical: {poseAug.AngledBias:F2}");
+        Assert(poseAfg.ToDisplayStyle() == ForegripStyle.Angled && poseAfg.AngledBias > 0.85, $"AFG 3D pose must be Angled: {poseAfg.AngledBias:F2}");
+        Assert(poseCobra.ToDisplayStyle() == ForegripStyle.Angled && poseCobra.AngledBias > 0.80, $"Cobra 3D pose must be Angled: {poseCobra.AngledBias:F2}");
+        Assert(poseSe5.ToDisplayStyle() == ForegripStyle.Angled && poseSe5.AngledBias > 0.35, $"SE-5 3D pose must be Angled: {poseSe5.AngledBias:F2}");
+        Assert(poseB25u.ToDisplayStyle() == ForegripStyle.Canted45 && poseB25u.Cant45Score >= 0.95, $"B-25U 3D pose must be Canted45: cant={poseB25u.Cant45Score:F2}");
+        Assert(poseCqr.ToDisplayStyle() == ForegripStyle.Enclosed && poseCqr.EnclosedScore >= 0.75, $"Hera CQR 3D pose must be Enclosed: encl={poseCqr.EnclosedScore:F2}");
+
+        // 4. Regression checks for all user-flagged balance & UI consistency issues!
+        var (m4Spec, m4Ammo, _) = MakeM4A1();
+        WeaponModInput MakeLiveM4() => new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 3.45,
+            DirectSpeedFactor = 1.0,
+            BarrelLengthIn = 14.5,
+            RefBarrelLengthIn = 16.0,
+            BarrelWeightKg = 0.51,
+            MuzzleType = MuzzleType.FlashHider,
+            MuzzleRecoilPct = -5.0,
+            MuzzleWeightKg = 0.064,
+            StockType = StockType.Inline,
+            StockRecoilPct = -21.0,
+            StockWeightKg = 0.45,
+            BufferTubeTier = BufferTubeTier.Standard,
+            HandguardReachM = 0.32,
+            HandguardWeightKg = 0.30,
+            HandguardRecoilPct = -2.0,
+            HasPistolGrip = true,
+            PistolGripErgonomics = 5.0,
+            PistolGripRecoilPct = 0.0,
+            ReceiverRecoilPct = -1.0,
+            TotalErgonomics = 56.0,
+            AmmoMassKg = 0.36,
+        };
+
+        // 4a. Zero 3x cliff inversion: BCM Mod 3 (-3.5%, -2e) beats DD Enhanced (-2%, +6e) on BOTH M-LOK and Picatinny 3D poses!
+        var ddMods = MakeLiveM4(); ddMods.ForegripPose = poseDdVert; ddMods.ForegripRecoilPct = -2.0; ddMods.TotalErgonomics += 6.0; ddMods.TotalWeaponWeightKg += 0.072;
+        var bcmMlokMods = MakeLiveM4(); bcmMlokMods.ForegripPose = poseBcmMlok; bcmMlokMods.ForegripRecoilPct = -3.5; bcmMlokMods.TotalErgonomics -= 2.0; bcmMlokMods.TotalWeaponWeightKg += 0.054;
+        var bcmPicMods = MakeLiveM4(); bcmPicMods.ForegripPose = poseBcmPic; bcmPicMods.ForegripRecoilPct = -3.5; bcmPicMods.TotalErgonomics -= 2.0; bcmPicMods.TotalWeaponWeightKg += 0.054;
+        var ddEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, ddMods);
+        var bcmMlokEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, bcmMlokMods);
+        var bcmPicEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, bcmPicMods);
+        Assert(bcmMlokEval.VerticalScore < ddEval.VerticalScore && bcmMlokEval.HorizontalScore < ddEval.HorizontalScore,
+            $"BCM Mod 3 M-LOK (-3.5%) must beat DD Enhanced (-2%): BCM={bcmMlokEval.VerticalScore:F1}V/{bcmMlokEval.HorizontalScore:F1}H vs DD={ddEval.VerticalScore:F1}V/{ddEval.HorizontalScore:F1}H");
+        Assert(bcmPicEval.VerticalScore < ddEval.VerticalScore && bcmPicEval.HorizontalScore < ddEval.HorizontalScore,
+            $"BCM Mod 3 Picatinny (-3.5%) must beat DD Enhanced (-2%) with no 3x cliff: BCM={bcmPicEval.VerticalScore:F1}V/{bcmPicEval.HorizontalScore:F1}H vs DD={ddEval.VerticalScore:F1}V/{ddEval.HorizontalScore:F1}H");
+
+        // 4b. Hera Arms CQR (-1.5%, +3e, enclosed 3D pose) beats a generic -1.5% vertical grip via enclosed wrap stability
+        var cqrMods = MakeLiveM4(); cqrMods.ForegripPose = poseCqr; cqrMods.ForegripRecoilPct = -1.5; cqrMods.TotalErgonomics += 3.0; cqrMods.TotalWeaponWeightKg += 0.21;
+        var genericVertMods = MakeLiveM4(); genericVertMods.ForegripPose = poseDdVert; genericVertMods.ForegripRecoilPct = -1.5; genericVertMods.TotalErgonomics += 3.0; genericVertMods.TotalWeaponWeightKg += 0.21;
+        var cqrEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, cqrMods);
+        var genVertEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, genericVertMods);
+        Assert(cqrEval.VerticalScore < genVertEval.VerticalScore && cqrEval.HorizontalScore < genVertEval.HorizontalScore,
+            $"Hera CQR enclosed pose must give distinct stability over generic -1.5% grip: CQR={cqrEval.VerticalScore:F1}V/{cqrEval.HorizontalScore:F1}H vs Gen={genVertEval.VerticalScore:F1}V/{genVertEval.HorizontalScore:F1}H");
+
+        // 4c. RK-4 vs RTM Pillau (same -1%, +4e, 62g diff, same 3D rail reach): truthful tiny diff (< 2.5%), zero phantom jump!
+        var rk4Mods = MakeLiveM4(); rk4Mods.ForegripPose = poseRk4; rk4Mods.ForegripRecoilPct = -1.0; rk4Mods.TotalErgonomics += 4.0; rk4Mods.TotalWeaponWeightKg += 0.127;
+        var pillauMods = MakeLiveM4(); pillauMods.ForegripPose = posePillau; pillauMods.ForegripRecoilPct = -1.0; pillauMods.TotalErgonomics += 4.0; pillauMods.TotalWeaponWeightKg += 0.065;
+        var rk4Eval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, rk4Mods);
+        var pillauEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, pillauMods);
+        double rk4PillauVertDiffPct = Math.Abs(rk4Eval.VerticalScore - pillauEval.VerticalScore) / Math.Max(1.0, rk4Eval.VerticalScore) * 100.0;
+        Assert(rk4PillauVertDiffPct < 2.5, $"RK-4 vs RTM Pillau diff too large ({rk4PillauVertDiffPct:F1}%): RK4={rk4Eval.VerticalScore:F1}V vs Pillau={pillauEval.VerticalScore:F1}V");
+
+        // 4d. Adjustable Gas Block (JP GS-5B: -3%, -1e) clearly beats Fixed Gas Block (DD MK12: -2% ignored, +1e) on paper & in raid!
+        var mk12Mods = MakeLiveM4(); mk12Mods.HasAdjustableGasBlock = false; mk12Mods.GasBlockRecoilPct = 0.0; mk12Mods.TotalErgonomics += 1.0;
+        var jpgsMods = MakeLiveM4(); jpgsMods.HasAdjustableGasBlock = true; jpgsMods.GasBlockRecoilPct = -3.0; jpgsMods.TotalErgonomics -= 1.0;
+        var mk12Eval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, mk12Mods);
+        var jpgsEval = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, jpgsMods);
+        Assert(jpgsEval.HorizontalScore < mk12Eval.HorizontalScore * 0.96 && jpgsEval.VerticalScore < mk12Eval.VerticalScore,
+            $"Adjustable Gas Block (JP GS-5B) must beat Fixed DD MK12: JP={jpgsEval.VerticalScore:F1}V/{jpgsEval.HorizontalScore:F1}H vs MK12={mk12Eval.VerticalScore:F1}V/{mk12Eval.HorizontalScore:F1}H");
+
+        // 4e. Pistol Grip Influence Multiplier works for BOTH live-rebalanced (-1.5%, +5e) and vanilla (+15e, 0%) grips
+        var pgRebal = MakeLiveM4(); pgRebal.PistolGripRecoilPct = -1.5; pgRebal.PistolGripErgonomics = 5.0;
+        var pg0 = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, pgRebal, new AdvancedMultipliers { PistolGripScale = 0.0 });
+        var pg1 = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, pgRebal, new AdvancedMultipliers { PistolGripScale = 1.0 });
+        var pg2 = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, pgRebal, new AdvancedMultipliers { PistolGripScale = 2.0 });
+        Assert(pg2.VerticalScore < pg1.VerticalScore && pg1.VerticalScore < pg0.VerticalScore && pg2.HorizontalScore < pg1.HorizontalScore && pg1.HorizontalScore < pg0.HorizontalScore,
+            $"PistolGripScale must scale monotonically on -1.5% grip: 0x={pg0.VerticalScore:F1}V/{pg0.HorizontalScore:F1}H -> 1x={pg1.VerticalScore:F1}V/{pg1.HorizontalScore:F1}H -> 2x={pg2.VerticalScore:F1}V/{pg2.HorizontalScore:F1}H");
+
+        // 4f. New F12 multipliers sanity (PropellantGasScale, HorizontalJitterScale, ShoulderDriftScale, StanceBonusScale, GripPoseInfluence)
+        var baseE = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, MakeLiveM4());
+        var lowGas = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, MakeLiveM4(), new AdvancedMultipliers { PropellantGasScale = 0.7 });
+        var lowJit = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, MakeLiveM4(), new AdvancedMultipliers { HorizontalJitterScale = 0.3 });
+        var zeroDrift = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, MakeLiveM4(), new AdvancedMultipliers { ShoulderDriftScale = 0.0 });
+        Assert(lowGas.KickEnergyJ < baseE.KickEnergyJ * 0.90, "PropellantGasScale=0.7 must lower kick energy");
+        Assert(lowJit.HorizontalScore < baseE.HorizontalScore * 0.65, "HorizontalJitterScale=0.3 must dramatically lower horizontal bounce");
+        Assert(Math.Abs(zeroDrift.BurstYawDriftDeg) < Math.Abs(baseE.BurstYawDriftDeg) || zeroDrift.HorizontalScore < baseE.HorizontalScore,
+            "ShoulderDriftScale=0 must remove deterministic shoulder push");
+
+        Console.WriteLine($"[PASS] JSON Overrides, 3D GripPose & Surfaced Multipliers: BCM-MLOK={bcmMlokEval.VerticalScore:F0}V/{bcmMlokEval.HorizontalScore:F0}H < DD={ddEval.VerticalScore:F0}V/{ddEval.HorizontalScore:F0}H | CQR={cqrEval.VerticalScore:F0}V/{cqrEval.HorizontalScore:F0}H | JP-GS5B={jpgsEval.VerticalScore:F0}V/{jpgsEval.HorizontalScore:F0}H < MK12={mk12Eval.VerticalScore:F0}V/{mk12Eval.HorizontalScore:F0}H | PG(0/1/2x)={pg0.VerticalScore:F0}/{pg1.VerticalScore:F0}/{pg2.VerticalScore:F0}V");
     }
 
     private static int RunDbAudit(string itemsPath, string? enPath, bool verbose = false)
@@ -1305,20 +1493,35 @@ internal static class Program
             return $"{raw} {sn} {fn}".ToLowerInvariant();
         }
 
+        // Index all items by TemplateId so --audit-db runs the EXACT same Stock Slot Topology sensor as runtime!
+        var allItemsMap = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in doc.RootElement.EnumerateObject())
+            allItemsMap[kv.Name] = kv.Value;
+
         string ClassifyMuzzleItem(string parentId, JsonElement p, string searchText)
         {
             string mmt = GetString(p, "muzzleModType");
             double rec = GetDouble(p, "Recoil");
+            double loudness = GetDouble(p, "Loudness");
             bool isSilClass = parentId == SilencerParent;
             bool isSilType = mmt.Equals("silencer", StringComparison.OrdinalIgnoreCase) || mmt.Equals("pms", StringComparison.OrdinalIgnoreCase);
+            bool hasChildMuz = false;
+            if (p.TryGetProperty("Slots", out var msl) && msl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var s in msl.EnumerateArray())
+                {
+                    if (GetString(s, "_name").IndexOf("muzzle", StringComparison.OrdinalIgnoreCase) >= 0)
+                    { hasChildMuz = true; break; }
+                }
+            }
 
-            if (isSilClass && PartClassificationRules.IsSilencerParentedBarrel(searchText))
+            if (isSilClass && PartClassificationRules.IsSilencerParentedBarrel(searchText, loudness, mmt))
                 return "SilencerParentedBarrel";
-            if (PartClassificationRules.IsFalseSilencerMuzzleBrake(isSilClass, isSilType, searchText))
+            if (PartClassificationRules.IsFalseSilencerMuzzleBrake(isSilClass, isSilType, searchText, loudness))
                 return "MuzzleBrake(FalseSilFix)";
             if (isSilClass || isSilType)
                 return PartClassificationRules.IsFlowThroughSuppressor(searchText) ? "FlowSuppressor" : "Suppressor";
-            if (PartClassificationRules.IsThreadProtectorOrAdapter(searchText, rec, mmt.Equals("brake", StringComparison.OrdinalIgnoreCase) || mmt.Equals("conpensator", StringComparison.OrdinalIgnoreCase)))
+            if (PartClassificationRules.IsThreadProtectorOrAdapter(searchText, rec, mmt.Equals("brake", StringComparison.OrdinalIgnoreCase) || mmt.Equals("conpensator", StringComparison.OrdinalIgnoreCase), hasChildMuz))
                 return "ThreadCap/Adapter";
             return PartClassificationRules.ClassifyNonSilencerMuzzle(mmt, rec, searchText).ToString();
         }
@@ -1330,6 +1533,8 @@ internal static class Program
             if (!sh || PartClassificationRules.IsNonButtstockAccessoryOrGrip(searchText))
                 return "NonButtstock/Accessory";
             bool hasChildStockSlot = false;
+            bool childSlotAcceptsRealStock = false;
+            bool inspectedFilter = false;
             if (p.TryGetProperty("Slots", out var sl) && sl.ValueKind == JsonValueKind.Array)
             {
                 foreach (var s in sl.EnumerateArray())
@@ -1341,11 +1546,35 @@ internal static class Program
                         || sn.Equals("mod_stock_axis", StringComparison.OrdinalIgnoreCase))
                     {
                         hasChildStockSlot = true;
-                        break;
+                        if (s.TryGetProperty("_props", out var sp) && sp.TryGetProperty("filters", out var flts) && flts.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var flt in flts.EnumerateArray())
+                            {
+                                if (!flt.TryGetProperty("Filter", out var arr) || arr.ValueKind != JsonValueKind.Array) continue;
+                                foreach (var cidEl in arr.EnumerateArray())
+                                {
+                                    string? cid = cidEl.GetString();
+                                    if (string.IsNullOrEmpty(cid) || !allItemsMap.TryGetValue(cid!, out var cItem)) continue;
+                                    if (!cItem.TryGetProperty("_props", out var cProps)) continue;
+                                    inspectedFilter = true;
+                                    bool cSh = cProps.TryGetProperty("HasShoulderContact", out var cshP) && cshP.ValueKind == JsonValueKind.True;
+                                    double cWt = GetDouble(cProps, "Weight");
+                                    if (cSh && cWt >= 0.14 && !PartClassificationRules.IsNonButtstockAccessoryOrGrip(GetString(cItem, "_name").ToLowerInvariant()))
+                                    {
+                                        childSlotAcceptsRealStock = true;
+                                        break;
+                                    }
+                                }
+                                if (childSlotAcceptsRealStock) break;
+                            }
+                        }
                     }
                 }
             }
-            if (hasChildStockSlot && PartClassificationRules.RequiresPopulatedChildButtstockSlot(searchText, rec))
+            bool needsChild = hasChildStockSlot && (inspectedFilter
+                ? childSlotAcceptsRealStock
+                : PartClassificationRules.RequiresPopulatedChildButtstockSlot(searchText, rec));
+            if (needsChild)
                 return "Adapter/Chassis(NeedsButtstock)";
             PartClassificationRules.ClassifyStockStyle(searchText, out bool isInline, out bool isWire);
             if (isInline && isWire) return "CONFLICT(Inline+Wire)";

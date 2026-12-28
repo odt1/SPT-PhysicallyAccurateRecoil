@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Comfort.Common;
 using EFT;
 using EFT.Animations;
 using EFT.InventoryLogic;
@@ -189,13 +190,14 @@ internal static class EftWeaponSynthesizer
             Durability = SafeMath.FiniteClamp(weapon.Repairable?.Durability ?? 100f, 30.0, 100.0, 100.0),
         };
 
-        // Gather installed mods safely
+        // Gather installed mods safely (respecting JSON ignoreMod overrides)
         List<Mod> allMods = new List<Mod>(24);
         try
         {
             foreach (Mod m in weapon.Mods)
             {
-                if (m != null) allMods.Add(m);
+                if (m != null && !PartClassificationRules.IsIgnoredByOverride(m.TemplateId.ToString()))
+                    allMods.Add(m);
             }
         }
         catch
@@ -226,7 +228,8 @@ internal static class EftWeaponSynthesizer
                 }
                 break;
             }
-            if (pseudoBarrelMod == null && m is Silencer silBar && PartClassificationRules.IsSilencerParentedBarrel(GetCanonicalSearchText(silBar.Template)))
+            if (pseudoBarrelMod == null && m is Silencer silBar && silBar.Template is MuzzleModTemplate silBarTpl
+                && PartClassificationRules.IsSilencerParentedBarrel(GetCanonicalSearchText(silBarTpl), silBarTpl.Loudness, silBarTpl.muzzleModType.ToString()))
             {
                 pseudoBarrelMod = silBar;
             }
@@ -346,13 +349,20 @@ internal static class EftWeaponSynthesizer
         }
         else if (outermostMuzzle != null && bestMuzzlePriority > 0 && outermostMuzzle.Template is MuzzleModTemplate mmt)
         {
+            string mTplId = mmt._id.ToString();
             string mSearch = GetCanonicalSearchText(mmt);
+            PartRuleRegistry.Current.TryGetPartOverride(mTplId, out PartOverrideEntry? mOvr);
+            bool hasMuzzleOverride = mOvr != null && mOvr.MuzzleType.HasValue;
+
+            bool isSilModType = mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms;
             bool falseSilencerBrake = PartClassificationRules.IsFalseSilencerMuzzleBrake(
                 outermostMuzzle is Silencer,
-                mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms,
-                mSearch);
-            bool isTrueSilencer = !falseSilencerBrake
-                && (outermostMuzzle is Silencer || mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms);
+                isSilModType,
+                mSearch,
+                mmt.Loudness);
+            bool isTrueSilencer = hasMuzzleOverride
+                ? (mOvr!.MuzzleType == MuzzleType.Suppressor || mOvr.MuzzleType == MuzzleType.FlowSuppressor)
+                : (!falseSilencerBrake && (outermostMuzzle is Silencer || isSilModType));
 
             bool hasSealedInner = muzzleModCount > 1 && isTrueSilencer;
             mods.MuzzleSealedAdapterPresent = hasSealedInner;
@@ -365,7 +375,9 @@ internal static class EftWeaponSynthesizer
 
             if (isTrueSilencer)
             {
-                bool isFlow = PartClassificationRules.IsFlowThroughSuppressor(mSearch);
+                bool isFlow = hasMuzzleOverride
+                    ? mOvr!.MuzzleType == MuzzleType.FlowSuppressor
+                    : PartClassificationRules.IsFlowThroughSuppressor(mSearch);
                 mods.MuzzleType = isFlow ? MuzzleType.FlowSuppressor : MuzzleType.Suppressor;
                 double bpFromDb = SafeMath.Clamp((dburn - 1.08) * 0.52 + (heat - 1.02) * 0.70, 0.06, 0.55);
                 mods.MuzzleBackpressure = isFlow ? Math.Min(bpFromDb, 0.14) : Math.Max(0.24, bpFromDb);
@@ -376,17 +388,19 @@ internal static class EftWeaponSynthesizer
                 mods.MuzzleType = PartClassificationRules.ClassifyNonSilencerMuzzle(
                     mmt.muzzleModType.ToString(),
                     mmt.Recoil,
-                    mSearch);
+                    mSearch,
+                    mTplId);
                 muzzleLabel = mods.MuzzleType switch
                 {
                     MuzzleType.BlastDiffuser => "BlastDiffuser",
                     MuzzleType.MuzzleBrake => "MuzzleBrake",
                     MuzzleType.Compensator => "Compensator",
+                    MuzzleType.Bare => "Bare",
                     _ => "FlashHider",
                 };
             }
 
-            muzzleDetail = $"{mName}{innerName} (type={mmt.muzzleModType} rec={mmt.Recoil:0.#}% wt={totalMuzzleTreeWeight:F2}kg burn={dburn:F2} heat={heat:F2})";
+            muzzleDetail = $"{mName}{innerName} (type={mmt.muzzleModType} loud={mmt.Loudness} rec={mmt.Recoil:0.#}% wt={totalMuzzleTreeWeight:F2}kg burn={dburn:F2} heat={heat:F2})";
         }
         else if (barrelIsPortedComp && barrelMod?.Template is BarrelTemplate portedBt)
         {
@@ -444,9 +458,12 @@ internal static class EftWeaponSynthesizer
                 pieceWt = Math.Min(pieceWt, 0.85);
             stockWeight += pieceWt;
 
+            string pieceTplId = m.TemplateId.ToString();
             string pieceSearch = GetCanonicalSearchText(m.Template);
             double pieceRec = SafeMath.FiniteClamp(m.Template?.Recoil ?? 0.0, -50.0, 20.0, 0.0);
-            bool isRubberPad = isStockButtpad || PartClassificationRules.IsRubberButtpad(pieceSearch);
+            // Rubber buttpad sensor: JSON override / token rule OR pure slot topology (child mod_stock* mounted on a real buttstock, excluding cheek rests)
+            bool isTopologyButtpad = IsMountedAsButtpadOnRealButtstock(m, pieceSearch);
+            bool isRubberPad = isStockButtpad || isTopologyButtpad || PartClassificationRules.IsRubberButtpad(pieceSearch, pieceTplId);
             if (isRubberPad)
             {
                 hasButtpad = true;
@@ -464,18 +481,18 @@ internal static class EftWeaponSynthesizer
             }
             else if (m is Stock st)
             {
-                bool isRealButt = IsRealShoulderButtstock(st);
+                bool isRealButt = !isRubberPad && IsRealShoulderButtstock(st);
                 if (isRealButt)
                     hasRealButtstock = true;
 
-                BufferTubeTier btTier = PartClassificationRules.ClassifyBufferTubeTier(pieceSearch, pieceRec);
+                BufferTubeTier btTier = PartClassificationRules.ClassifyBufferTubeTier(pieceSearch, pieceRec, pieceTplId);
                 if (btTier > bufferTubeTier)
                 {
                     bufferTubeTier = btTier;
                     bufferTubeRecoil = SafeMath.Clamp(pieceRec, -10.0, 5.0);
                 }
 
-                PartClassificationRules.ClassifyStockStyle(pieceSearch, out bool isInlineStyle, out bool isWireStyle);
+                PartClassificationRules.ClassifyStockStyle(pieceSearch, out bool isInlineStyle, out bool isWireStyle, pieceTplId);
                 if (isRealButt)
                 {
                     if (isWireStyle)
@@ -575,11 +592,13 @@ internal static class EftWeaponSynthesizer
         Foregrip? foregripMod = null;
         Handguard? handguardMod = null;
         PistolGrip? pistolGripMod = null;
-        ForegripStyle foregripStyle = ForegripStyle.None;
+        ForegripPoseMetrics foregripPose = ForegripPoseMetrics.None;
+        bool hasForegripPoseOverride = false;
         double foregripRec = 0.0;
         double handguardWt = 0.0;
         double handguardRec = 0.0;
         double receiverRec = 0.0;
+        bool hasAdjGasBlock = false;
         double gasBlockRec = 0.0;
         string fgDetail = "None";
         string hgDetail = "None";
@@ -589,14 +608,28 @@ internal static class EftWeaponSynthesizer
         {
             if (m is Foregrip fg)
             {
+                string fgTplId = fg.TemplateId.ToString();
                 string fgSearch = GetCanonicalSearchText(fg.Template);
                 if (PartClassificationRules.IsCarryHandleNotForegrip(fgSearch))
                     continue;
                 foregripMod = fg;
-                foregripStyle = PartClassificationRules.ClassifyForegripStyle(fgSearch);
                 foregripRec += SafeMath.FiniteClamp(fg.Template?.Recoil ?? 0.0, -15.0, 10.0, 0.0);
-                if (fg.Template != null)
-                    fgDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(fg.Template)} ({foregripStyle}, rec={fg.Template.Recoil:0.#}% ergo={fg.Template.Ergonomics:+0;-0;0})";
+
+                // Precedence: 1) explicit JSON partOverride, 2) cached 3D GripPose (or live 3D below), 3) smooth prior
+                if (PartRuleRegistry.Current.TryGetPartOverride(fgTplId, out PartOverrideEntry fgOvr)
+                    && (fgOvr.ForegripAngledBias.HasValue || fgOvr.ForegripCant45.HasValue || fgOvr.ForegripEnclosed.HasValue))
+                {
+                    hasForegripPoseOverride = true;
+                    foregripPose = PartClassificationRules.EvaluateForegripPrior(fgTplId, fgSearch, fg.Template?.Ergonomics ?? 0.0, fg.Template?.Recoil ?? 0.0);
+                }
+                else if (GripPoseAnalyzer.TryGetCached(fgTplId, out ForegripPoseMetrics cachedPose))
+                {
+                    foregripPose = cachedPose;
+                }
+                else
+                {
+                    foregripPose = PartClassificationRules.EvaluateForegripPrior(fgTplId, fgSearch, fg.Template?.Ergonomics ?? 0.0, fg.Template?.Recoil ?? 0.0);
+                }
             }
             else if (m is Handguard hg)
             {
@@ -620,11 +653,13 @@ internal static class EftWeaponSynthesizer
             }
             else if (m is Gasblock gb)
             {
+                string gbTplId = gb.TemplateId.ToString();
                 double gbWt = SafeMath.FiniteClamp(gb.Template?.Weight ?? 0.10, 0.01, 2.0, 0.10);
                 bool hasHandguardRailSlots = HasHandguardComboSlots(gb.Slots);
-                bool isAdj = PartClassificationRules.IsGenuineAdjustableGasBlock(gbWt, hasHandguardRailSlots, GetCanonicalSearchText(gb.Template));
+                bool isAdj = PartClassificationRules.IsGenuineAdjustableGasBlock(gbWt, hasHandguardRailSlots, GetCanonicalSearchText(gb.Template), gbTplId);
                 if (isAdj)
                 {
+                    hasAdjGasBlock = true;
                     gasBlockRec += SafeMath.FiniteClamp(gb.Template?.Recoil ?? 0.0, -10.0, 5.0, 0.0);
                 }
                 else if (hasHandguardRailSlots && gb.Template != null)
@@ -638,7 +673,8 @@ internal static class EftWeaponSynthesizer
             }
         }
 
-        mods.ForegripStyle = foregripStyle;
+        mods.ForegripPose = foregripPose;
+        mods.ForegripStyle = foregripMod != null ? foregripPose.ToDisplayStyle() : ForegripStyle.None;
         mods.ForegripRecoilPct = foregripRec;
         mods.HandguardWeightKg = SafeMath.Clamp(handguardWt, 0.0, 3.0);
         mods.HandguardRecoilPct = SafeMath.Clamp(handguardRec, -12.0, 10.0);
@@ -649,6 +685,7 @@ internal static class EftWeaponSynthesizer
             mods.PistolGripErgonomics = SafeMath.FiniteClamp(pistolGripMod.Template.Ergonomics, -10.0, 30.0, 5.0);
             mods.PistolGripRecoilPct = SafeMath.FiniteClamp(pistolGripMod.Template.Recoil, -10.0, 10.0, 0.0);
         }
+        mods.HasAdjustableGasBlock = hasAdjGasBlock;
         mods.GasBlockRecoilPct = gasBlockRec;
 
         string stockNames = stockSubtreeMods.Count > 0
@@ -718,7 +755,7 @@ internal static class EftWeaponSynthesizer
 
                 if (ccv != null)
                 {
-                    if (pistolGripMod != null && TryFindModBone(ccv, pistolGripMod, weapon, isCompareClone, out Transform? pgBone)
+                    if (pistolGripMod != null && TryFindModBone(ccv, pistolGripMod, weapon, isCompareClone, out Transform? pgBone, out _)
                         && pgBone != null && TryGetRigidTransformRelativeTo(pgBone, weaponTf, out pistolGripRigidPos, out _))
                     {
                         hasPistolGripBone = true;
@@ -728,7 +765,7 @@ internal static class EftWeaponSynthesizer
                     {
                         for (int i = 0; i < allMods.Count; i++)
                         {
-                            if (TryFindModBone(ccv, allMods[i], weapon, isCompareClone, out Transform? anyBone)
+                            if (TryFindModBone(ccv, allMods[i], weapon, isCompareClone, out Transform? anyBone, out _)
                                 && anyBone != null && anyBone.IsChildOf(weaponTf))
                             {
                                 hasLiveModBone = true;
@@ -748,6 +785,10 @@ internal static class EftWeaponSynthesizer
                     Vector3 upLocal = fireportRigidRot * Vector3.forward;
                     if (upLocal.sqrMagnitude < 1e-4f) upLocal = new Vector3(0f, 0f, 1f);
                     else upLocal.Normalize();
+
+                    Vector3 rightLocal = Vector3.Cross(upLocal, fwdLocal);
+                    if (rightLocal.sqrMagnitude < 1e-4f) rightLocal = fireportRigidRot * Vector3.right;
+                    else rightLocal.Normalize();
 
                     bool unstockedPistol = arch.IsPistol && !hasEffectiveStock;
                     double fpDot = Vector3.Dot(fireportRigidPos, fwdLocal);
@@ -836,11 +877,23 @@ internal static class EftWeaponSynthesizer
 
                         if (ccv != null)
                         {
-                            // A. Live Foregrip rigid reach measured directly from PistolGrip (or weapon_root fallback)
-                            if (foregripMod != null && TryFindModBone(ccv, foregripMod, weapon, isCompareClone, out Transform? gripBone)
+                            // A. Live Foregrip rigid reach + 3D GripPose measurement!
+                            //    When hovering a DIFFERENT foregrip (or onto an empty mod_foregrip slot), gripBone still
+                            //    gives the exact 3D rail position so compare reach never snaps to template fallback!
+                            if (foregripMod != null && TryFindModBone(ccv, foregripMod, weapon, isCompareClone, out Transform? gripBone, out bool gripSameItem)
                                 && gripBone != null
                                 && TryGetRigidTransformRelativeTo(gripBone, weaponTf, out Vector3 gripRigidPos, out _))
                             {
+                                if (gripSameItem && !hasForegripPoseOverride
+                                    && GripPoseAnalyzer.TryMeasureFromBone(
+                                        gripBone, weaponTf, rightLocal, upLocal, fwdLocal,
+                                        foregripMod.TemplateId.ToString(), out ForegripPoseMetrics livePose))
+                                {
+                                    foregripPose = livePose;
+                                    mods.ForegripPose = livePose;
+                                    mods.ForegripStyle = livePose.ToDisplayStyle();
+                                }
+
                                 double gripAheadM;
                                 if (hasPistolGripBone)
                                 {
@@ -858,12 +911,15 @@ internal static class EftWeaponSynthesizer
                                     double maxReach = Math.Max(0.22, Math.Min(0.46, measuredMuzzleDist - 0.10));
                                     double liveReachM = SafeMath.Clamp(gripAheadM, 0.14, maxReach);
                                     mods.HandguardReachM = liveReachM;
-                                    // Check both foregrip bone AND parent mod_mount rail ancestors (WeaponCustomizer moves mounts too!)
-                                    usedWcGrip = TryGetAnyAncestorWcDelta(gripBone, weaponTf, out Vector3 gripWcLocal);
+                                    // Check WC delta on foregripBone only when it belongs to the same item; always include parent rail mounts!
+                                    Transform? wcStart = gripSameItem ? gripBone : gripBone.parent;
+                                    Vector3 gripWc = Vector3.zero;
+                                    usedWcGrip = wcStart != null && TryGetAnyAncestorWcDelta(wcStart, weaponTf, out gripWc);
                                     mods.HasCustomForegripReach = usedWcGrip;
+                                    string poseTag = foregripPose.IsMeasured3D ? $"3D-Pose(b={foregripPose.AngledBias:+0.00;-0.00})" : "Prior";
                                     gripGeoInfo = usedWcGrip
-                                        ? $"handSpan={gripAheadM * 100:F1}cm (WC d={gripWcLocal.magnitude * 100:F1}cm)"
-                                        : $"handSpan={gripAheadM * 100:F1}cm";
+                                        ? $"handSpan={gripAheadM * 100:F1}cm {poseTag} (WC d={gripWc.magnitude * 100:F1}cm)"
+                                        : $"handSpan={gripAheadM * 100:F1}cm {poseTag}";
                                     if (usedWcGrip)
                                         geoSource += "+WC-Grip";
                                 }
@@ -875,8 +931,8 @@ internal static class EftWeaponSynthesizer
                                 Vector3 totalStockRigidDelta = Vector3.zero;
                                 for (int i = 0; i < stockSubtreeMods.Count; i++)
                                 {
-                                    if (TryFindModBone(ccv, stockSubtreeMods[i], weapon, isCompareClone, out Transform? stockBone)
-                                        && stockBone != null && stockBone.parent != null
+                                    if (TryFindModBone(ccv, stockSubtreeMods[i], weapon, isCompareClone, out Transform? stockBone, out bool stockSameItem)
+                                        && stockSameItem && stockBone != null && stockBone.parent != null
                                         && WeaponCustomizerBridge.TryGetLocalDelta(stockBone, out Vector3 localDeltaInParent)
                                         && TryGetRigidTransformRelativeTo(stockBone.parent, weaponTf, out _, out Quaternion parentRigidRot))
                                     {
@@ -944,6 +1000,13 @@ internal static class EftWeaponSynthesizer
             mods.AmmoMassKg = 0.0;
         }
 
+        if (foregripMod?.Template != null)
+        {
+            string poseSrc = foregripPose.IsMeasured3D ? "3D" : "Prior";
+            fgDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(foregripMod.Template)} ({mods.ForegripStyle}/{poseSrc} b={foregripPose.AngledBias:+0.00;-0.00} c={foregripPose.Cant45Score:0.0} e={foregripPose.EnclosedScore:0.0}, rec={foregripMod.Template.Recoil:0.#}% ergo={foregripMod.Template.Ergonomics:+0;-0;0})";
+            gripHgGbDetail = $"FG={fgDetail} | HG={hgDetail} | GB={gbDetail}";
+        }
+
         string stockItemName = !hasEffectiveStock
             ? (isFolded ? "Folded" : (arch.IsPistol ? "No Stock (Handgun)" : "No Stock"))
             : (stockSubtreeMods.Count > 0 ? stockNames : "Integral Stock");
@@ -962,7 +1025,7 @@ internal static class EftWeaponSynthesizer
             muzzleItemName: muzzleItemName,
             stockItemName: stockItemName,
             foregripItemName: foregripItemName,
-            hasAdjustableGasBlock: gasBlockRec < -0.1,
+            hasAdjustableGasBlock: hasAdjGasBlock,
             muzzleWeightGrams: (int)Math.Round(totalMuzzleTreeWeight * 1000.0),
             barrelDetail: barrelDetail,
             muzzleDetail: muzzleDetail,
@@ -976,7 +1039,7 @@ internal static class EftWeaponSynthesizer
     /// Walks localPosition/localRotation from <paramref name="child"/> up to <paramref name="ancestor"/>
     /// strictly ignoring all intermediate localScale transforms (100% immune to EFT RibcageScaleCurrent FOV compression).
     /// </summary>
-    private static bool TryGetRigidTransformRelativeTo(
+    internal static bool TryGetRigidTransformRelativeTo(
         Transform? child,
         Transform? ancestor,
         out Vector3 rigidLocalPos,
@@ -1084,14 +1147,27 @@ internal static class EftWeaponSynthesizer
     {
         if (mm.Template is MuzzleModTemplate mmt)
         {
+            string mTplId = mmt._id.ToString();
+            if (PartRuleRegistry.Current.TryGetPartOverride(mTplId, out PartOverrideEntry ovr) && ovr.MuzzleType.HasValue)
+            {
+                return ovr.MuzzleType.Value switch
+                {
+                    MuzzleType.Suppressor or MuzzleType.FlowSuppressor => 4,
+                    MuzzleType.BlastDiffuser => 3,
+                    MuzzleType.MuzzleBrake or MuzzleType.Compensator => 2,
+                    MuzzleType.FlashHider => 1,
+                    _ => 0,
+                };
+            }
+
             string search = GetCanonicalSearchText(mmt);
             bool isSilModType = mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms;
-            bool falseSilBrake = PartClassificationRules.IsFalseSilencerMuzzleBrake(mm is Silencer, isSilModType, search);
+            bool falseSilBrake = PartClassificationRules.IsFalseSilencerMuzzleBrake(mm is Silencer, isSilModType, search, mmt.Loudness);
             if (!falseSilBrake && (mm is Silencer || isSilModType))
                 return 4;
 
             bool isBrakeOrComp = falseSilBrake || mmt.muzzleModType == EMuzzleType.brake || mmt.muzzleModType == EMuzzleType.conpensator;
-            if (PartClassificationRules.IsThreadProtectorOrAdapter(search, mmt.Recoil, isBrakeOrComp))
+            if (PartClassificationRules.IsThreadProtectorOrAdapter(search, mmt.Recoil, isBrakeOrComp, HasChildMuzzleSlot(mm.Slots)))
                 return 0;
 
             if (PartClassificationRules.IsBlastDiffuserShroud(search))
@@ -1102,23 +1178,116 @@ internal static class EftWeaponSynthesizer
         return mm is Silencer ? 4 : 0;
     }
 
-    private static bool IsRealShoulderButtstock(Stock st)
+    internal static bool HasChildMuzzleSlot(Slot[]? slots)
+    {
+        if (slots == null) return false;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            string sid = slots[i]?.ID ?? string.Empty;
+            if (sid.IndexOf("muzzle", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsButtstockChildSlotName(string? sid)
+    {
+        if (string.IsNullOrEmpty(sid)) return false;
+        return sid!.Equals("mod_stock", StringComparison.OrdinalIgnoreCase)
+            || sid.Equals("mod_stock_000", StringComparison.OrdinalIgnoreCase)
+            || sid.Equals("mod_stock_001", StringComparison.OrdinalIgnoreCase)
+            || sid.Equals("mod_stock_axis", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Pure slot-topology sensor: checks if a Stock has an empty child `mod_stock*` slot whose EFT
+    /// ItemFilter accepts real shoulder buttstocks (HasShoulderContact=true &amp;&amp; Weight &gt;= 0.14 kg).
+    /// Separates 100% of buffer tubes, stock adapters, and stripped chassis from complete buttstocks
+    /// that only carry an optional rubber buttpad or cheek rest slot - with zero string matching!
+    /// </summary>
+    internal static bool RequiresPopulatedChildButtstockSlotForItem(Stock st)
     {
         ModTemplate? tpl = st.Template;
-        if (tpl == null || !tpl.HasShoulderContact)
+        if (tpl == null) return false;
+        Slot[]? slots = st.Slots;
+        if (slots == null || slots.Length == 0) return false;
+
+        ItemFactory? factory = Singleton<ItemFactory>.Instantiated ? Singleton<ItemFactory>.Instance : null;
+        var templates = factory?.ItemTemplates;
+        bool inspectedAnyFilter = false;
+
+        for (int i = 0; i < slots.Length; i++)
+        {
+            Slot? slot = slots[i];
+            if (slot == null || !IsButtstockChildSlotName(slot.ID))
+                continue;
+
+            if (templates != null && slot.Filters != null)
+            {
+                for (int f = 0; f < slot.Filters.Length; f++)
+                {
+                    MongoID[]? filter = slot.Filters[f]?.Filter;
+                    if (filter == null) continue;
+                    for (int k = 0; k < filter.Length; k++)
+                    {
+                        if (!templates.TryGetValue(filter[k], out ItemTemplate? childTpl) || childTpl == null)
+                            continue;
+                        inspectedAnyFilter = true;
+                        if (childTpl is ModTemplate cmt
+                            && cmt.HasShoulderContact
+                            && cmt.Weight >= 0.14f
+                            && !PartClassificationRules.IsNonButtstockAccessoryOrGrip(GetCanonicalSearchText(cmt), cmt._id.ToString()))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (inspectedAnyFilter)
+            return false;
+
+        // Fallback only if ItemFactory templates were unavailable
+        return PartClassificationRules.RequiresPopulatedChildButtstockSlot(GetCanonicalSearchText(tpl), tpl.Recoil);
+    }
+
+    internal static bool IsRealShoulderButtstock(Stock st)
+    {
+        ModTemplate? tpl = st.Template;
+        if (tpl == null)
+            return false;
+
+        string tplId = tpl._id.ToString();
+        if (PartRuleRegistry.Current.TryGetPartOverride(tplId, out PartOverrideEntry ovr) && ovr.IsRealButtstock.HasValue)
+            return ovr.IsRealButtstock.Value;
+
+        if (!tpl.HasShoulderContact)
             return false;
 
         string search = GetCanonicalSearchText(tpl);
-        if (PartClassificationRules.IsNonButtstockAccessoryOrGrip(search))
+        if (PartClassificationRules.IsNonButtstockAccessoryOrGrip(search, tplId))
             return false;
 
-        if (PartClassificationRules.RequiresPopulatedChildButtstockSlot(search, tpl.Recoil)
-            && HasEmptyButtstockChildSlot(st.Slots))
-        {
+        if (HasEmptyButtstockChildSlot(st.Slots) && RequiresPopulatedChildButtstockSlotForItem(st))
             return false;
-        }
 
         return true;
+    }
+
+    private static bool IsMountedAsButtpadOnRealButtstock(Mod m, string pieceSearch)
+    {
+        if (m.CurrentAddress?.Container is not Slot parentSlot)
+            return false;
+        if (!IsButtstockChildSlotName(parentSlot.ID))
+            return false;
+        if (parentSlot.ParentItem is not Stock parentSt)
+            return false;
+        if (PartClassificationRules.IsCheekRestOrPouch(pieceSearch))
+            return false;
+        // If parent Stock is already a complete shoulder buttstock (not an adapter/tube/chassis),
+        // any non-cheek-rest child attached in its mod_stock* slot is a rubber buttpad / shoulder pad!
+        return !RequiresPopulatedChildButtstockSlotForItem(parentSt) && IsRealShoulderButtstock(parentSt);
     }
 
     internal static bool HasEmptyButtstockChildSlot(Slot[]? slots)
@@ -1128,12 +1297,7 @@ internal static class EftWeaponSynthesizer
         for (int i = 0; i < slots.Length; i++)
         {
             Slot? slot = slots[i];
-            string sid = slot?.ID ?? string.Empty;
-            bool isButtstockChildSlot = sid.Equals("mod_stock", StringComparison.OrdinalIgnoreCase)
-                || sid.Equals("mod_stock_000", StringComparison.OrdinalIgnoreCase)
-                || sid.Equals("mod_stock_001", StringComparison.OrdinalIgnoreCase)
-                || sid.Equals("mod_stock_axis", StringComparison.OrdinalIgnoreCase);
-            if (isButtstockChildSlot && slot!.ContainedItem == null)
+            if (slot != null && IsButtstockChildSlotName(slot.ID) && slot.ContainedItem == null)
                 return true;
         }
         return false;
@@ -1247,9 +1411,11 @@ internal static class EftWeaponSynthesizer
         Mod mod,
         Weapon rootWeapon,
         bool allowSlotPathMatch,
-        out Transform? bone)
+        out Transform? bone,
+        out bool matchedSameItem)
     {
         bone = null;
+        matchedSameItem = false;
         try
         {
             // Direct dictionary lookup avoids ContainerCollectionView.GetViewForSlot() Debug.Log spam & LINQ allocs!
@@ -1259,25 +1425,47 @@ internal static class EftWeaponSynthesizer
                     && sv != null && sv.Bone != null)
                 {
                     bone = sv.Bone;
+                    matchedSameItem = true;
                     return true;
                 }
 
-                // Compare-clone path match: match identical TemplateId at identical slot path on the live 3D preview CCV
+                // Compare-clone path match:
+                // 1) Prefer exact TemplateId match at identical slot path (same item -> WC delta + GripPose valid).
+                // 2) For foregrip/pistol_grip/stock sockets, ALSO accept the live slot bone even when hovering
+                //    a different item or into an empty slot so 3D reach never jumps to template fallback!
                 if (allowSlotPathMatch && !string.IsNullOrEmpty(parentSlot.ID))
                 {
                     string targetPath = BuildSlotPath(parentSlot, rootWeapon);
+                    bool allowSocketFallback = parentSlot.ID.IndexOf("foregrip", StringComparison.OrdinalIgnoreCase) >= 0
+                        || parentSlot.ID.IndexOf("pistol_grip", StringComparison.OrdinalIgnoreCase) >= 0
+                        || parentSlot.ID.IndexOf("stock", StringComparison.OrdinalIgnoreCase) >= 0;
+                    Transform? socketFallback = null;
+
                     foreach (var kv in ccv.ContainerBones)
                     {
                         if (kv.Key is Slot ccvSlot
                             && string.Equals(ccvSlot.ID, parentSlot.ID, StringComparison.Ordinal)
-                            && ccvSlot.ContainedItem != null
-                            && ccvSlot.ContainedItem.TemplateId == mod.TemplateId
                             && kv.Value != null && kv.Value.Bone != null
                             && string.Equals(BuildSlotPath(ccvSlot, null), targetPath, StringComparison.Ordinal))
                         {
-                            bone = kv.Value.Bone;
-                            return true;
+                            if (ccvSlot.ContainedItem != null && ccvSlot.ContainedItem.TemplateId == mod.TemplateId)
+                            {
+                                bone = kv.Value.Bone;
+                                matchedSameItem = true;
+                                return true;
+                            }
+                            if (allowSocketFallback && socketFallback == null)
+                            {
+                                socketFallback = kv.Value.Bone;
+                            }
                         }
+                    }
+
+                    if (socketFallback != null)
+                    {
+                        bone = socketFallback;
+                        matchedSameItem = false;
+                        return true;
                     }
                 }
             }

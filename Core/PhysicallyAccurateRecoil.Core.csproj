@@ -6,4 +6,8 @@
     <RootNamespace>PhysicallyAccurateRecoil.Core</RootNamespace>
     <AssemblyName>ODT-PhysicallyAccurateRecoil.Core</AssemblyName>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Rules\00-base.json" />
+  </ItemGroup>
 </Project>

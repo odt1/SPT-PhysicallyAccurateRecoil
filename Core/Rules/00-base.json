@@ -1,0 +1,268 @@
+{
+  "schemaVersion": 1,
+  "description": "Built-in default classification rules and third-party weapon compat for ODT-PhysicallyAccurateRecoil. Do not edit if you want clean mod updates - drop your own extension file (e.g. 50-my-mod.json or 99-user.json) into this overrides/ folder instead. Files merge in sorted filename order with zero conflicts.",
+
+  "rules": {
+    "flowThroughSuppressors": [
+      "slx68", "slx556", "slx-68", "slx-556",
+      "wafflemaker",
+      "hux", "huxwrx", "oss", "hx-qd", "hx_qd",
+      "flow 556", "flow 762", "flow_556", "flow_762", "flow-through", "flowthrough",
+      "print-x", "print_x", "rbs", "ventum", "velos"
+    ],
+
+    "blastDiffusers": [
+      "blast mitigation", "blast_mitigation",
+      "blast regulator", "blast_regulator",
+      "blast diffuser", "blast_diffuser",
+      "blast shield", "blast_shield",
+      "blast jacket", "blast_jacket",
+      "blast diverter", "blast_diverter",
+      "concussion reduction", "concussion_reduction",
+      "ferfrans_crd", "ferfrans crd",
+      "surefire warden", "surefire_warden", "warden",
+      "pws_cqb", "pws cqb",
+      "troy_claymore", "troy claymore",
+      "noveske", "kx3",
+      "oppressor", "opressor",
+      "linear comp", "linear_comp",
+      "whistle pig", "whistle_pig"
+    ],
+
+    "blastDiffuserExactTokens": [
+      "bmd", "crd"
+    ],
+
+    "explicitBrakes": [
+      "gk-02", "gk_02", "gk02",
+      "jp tactical", "jptactical", "jp_tactical", "jp_enterprises_tactical",
+      "jailbrake", "jail_break",
+      "muzzle_brake",
+      "monster claw", "monster_claw", "monster_caw",
+      "m4-72", "m4_72", "witt machine", "witt_machine",
+      "rrd-4c", "rrd_4c", "rrd4c",
+      "lan-tac", "lantac",
+      "allen engineering spr", "allen_engineering_spr", "three port", "weighted muzzle brake",
+      "svt40_toz_std",
+      "dtk1", "dtk-1", "dtk_1", "dtk_ar", "dtk_jet"
+    ],
+
+    "explicitCompensators": [
+      "warcomp",
+      "gatelok_hammer", "hammer_comp",
+      "carlson_tac_comp",
+      "2a_x3_titanium",
+      "dtk_tt", "дтк-тт",
+      "carbine compensator"
+    ],
+
+    "flashHiders": [
+      "flash hider", "flashhider", "flash_hider",
+      "flash suppressor", "flash_suppressor", "flash_supressor",
+      "flash eliminator", "flash_eliminator",
+      "birdcage",
+      "3-prong", "3_prong", "4-prong", "4_prong",
+      "sf3p", "sf4p", "clutch-lok", "clutch_lok",
+      "phantom", "vortex_dc", "vortex flash",
+      "asr_flash", "asr flash", "hk_blitz", "blitz 556",
+      "kac_qd_compensator", "kac_qdc_flash",
+      "hk_prolonged", "adar_2_15_std", "dt_mdr_std", "kel_tec_rfb_std",
+      "mp7_hk_a1_std", "mpx_sig_mpx_a2", "p90_fn_p90_std",
+      "m60_usord_e3_std", "m60_usord_e6_std",
+      "g36_hk_incomplete", "glock_double_diamond",
+      "ak_izhmash_akml",
+      "aks74u_izhmash_std",
+      "ak74_izhmash_ak102_std", "ak74_izhmash_ak104_std", "ak74_izhmash_ak105_std",
+      "rpk16_izhmash_rpk16_std",
+      "svd_izhmash_svd_s_std",
+      "sv-98_izhmash_std",
+      "pk_zid_pkm_std", "pk_zid_pkm_long",
+      "pp-19-01_izhmash_vityaz_std", "saiga_9_izhmash_saiga_9_std",
+      "qbz191_norinco_191_std",
+      "пламегас"
+    ],
+
+    "flashHiderExactTokens": [
+      "a2", "3p", "4p", "51t", "fh"
+    ],
+
+    "threadProtectorsAndAdapters": [
+      "thread protector", "thread_protector", "_protector_",
+      "thread adapter", "thread_adapter",
+      "muzzle_brake_adapter", "brake_adapter",
+      "muzzle_adapter", "dtk_adapter",
+      "suppressor adapter", "silencer adapter",
+      "supressor_adapter", "supressor_mount", "suppressor_adapter",
+      "direct_thread", "direct_mount", "piston_adapter",
+      "lug_adapter", "qd_muzzle_base", "bmd_adapter",
+      "salvo_adaper", "salvo_adapter",
+      "muzzle cap", "thread cap", "thread_spacer",
+      "retaining_nut", "hanguard_retainer", "handguard_retainer",
+      "hand_stop",
+      "threaded_gas_lock",
+      "pp-91-01_zmz_std",
+      "saiga12_izhmash_saiga12_std", "vpo_209_366tkm",
+      "vented_barrel_shroud", "barrel_shroud", "barrel shroud",
+      "choke", "aa12_muzzle_device", "remington_tactical_12",
+      "переходник", "втулка предохранительная"
+    ],
+
+    "adjustableGasBlocks": [
+      "adj", "adjustable", "jpgs", "jp gs", "jp_gs", "jp enterprises", "gas system-5", "gas system-6",
+      "gs-5", "gs-6", "gs5", "gs6",
+      "mcx", "spear", "svds", "svd_s", "свдс", "hk417", "417", "g28", "scar", "sa58", "sa-58", "fal",
+      "superlative", "riflespeed", "switchblock", "regulator", "регулят", "slr sentry"
+    ],
+
+    "adjustableGasBlockExclusions": [
+      "m110", "mk12", "lo-pro", "low-profile", "low profile"
+    ],
+
+    "inlineOrPrecisionStocks": [
+      "tube", "ar15", "ar-15", "m4", "buffer",
+      "pt-1", "pt_1", "pt-3", "pt_3", "pt2", "zhukov", "akts", "lpt", "me4",
+      "ab arms", "ab_arms", "abarms", "lynx arms", "lynx_arms", "lynxarms",
+      "pro 700", "pro_700", "aics", "m12b", "t-5000", "t5000", "axmc", "ax_butt", "trg", "dvl", "m200",
+      "remington msr", "mdt srs", "mcmillan", "hk417", "masada", "evo acr", "advanced combat stock",
+      "prs", "archangel", "s.a.s.s", "sass", "m14alcs",
+      "ak_evo", "ak-evo", "ak evo", "uas_ak", "uas-ak", "uas_sks", "cqr47", "opfor", "aa47",
+      "stock_417", "stock_mk16", "stock_g36", "stock_mpx", "stock_vector", "stock_aa12", "stock_m60"
+    ],
+
+    "pistolBraces": [
+      "brace", "sba3"
+    ],
+
+    "wireOrFoldingStocks": [
+      "wire", "triangle", "akms", "aks74", "aks-74", "skeleton", "framestock", "kocherga",
+      "vityaz", "pp-19", "pp_19", "sig tfs", "tfs", "sig_telescoping", "mpx_mcx_early_type", "thin_folding",
+      "9a-91", "9a91", "sr-2m", "sr2m", "sr-2p", "sr2mp", "as val", "as_val", "stock_val_",
+      "ks23_std_metal", "ks-23m wire", "mp7_hk_", "mp9_bt_", "mp5_hk_a3",
+      "uzi_iwi_type_5", "uzi_iwi_type_6", "uzi_pro_iwi_pro_buttstock", "folding"
+    ],
+
+    "rigidPrecisionFoldingStocks": [
+      "pro 700", "pro_700", "t-5000", "t5000", "axmc", "trg", "dvl", "m200",
+      "scar", "mk16", "spear", "acr", "masada", "grot", "carmel", "arfx",
+      "remington msr", "polymer folding", "an-94 polymer", "xm8 polymer",
+      "zhukov", "pt-1", "pt_1", "pt-3", "pt_3", "uas", "sa58_ds_arms_para_folding", "vector_kriss_gen_2"
+    ],
+
+    "nonButtstockAccessories": [
+      "sling_adapter", "sling adapter",
+      "sawn_off", "sawed-off", "sawed_off",
+      "_cheek", "cheek rest", "cheek_rest", "cheek pad", "cheek_pad", "_cheeck",
+      "butt_pad", "buttpad", "butt pad",
+      "recoil pad", "recoil_pad",
+      "butt_extension",
+      "end cap", "end_cap", "endcap", "backplate",
+      "raptor_grip",
+      "ammo holder", "pouch"
+    ],
+
+    "combinedPistolGripButtstocks": [
+      "hera_arms_cqr", "cqr47", "synthetic_stock",
+      "urbino", "buttstock", "thumbhole"
+    ],
+
+    "rubberButtpads": [
+      "butt_pad", "buttpad", "butt pad",
+      "recoil_pad", "recoil pad",
+      "recoil reducing", "recoil-reducing",
+      "butt_extension", "6g15u", "st_ef74"
+    ],
+
+    "hydraulicBufferTubes": [
+      "hydraulic", "crosshair", "kynshot"
+    ],
+
+    "enhancedBufferTubes": [
+      "enhanced", "advanced_receiver_extension",
+      "rtm_atp", "ak12_stock_tube",
+      "caa_akts", "agr_870_stock_tube"
+    ],
+
+    "standardBufferTubes": [
+      "buffer_tube", "buffer tube",
+      "stock_tube", "a2_tube", "m4_akms_p",
+      "receiver_extension",
+      "mil_spec_tube", "com_spec_std",
+      "low_profile_tube", "caa_akts"
+    ],
+
+    "stockAdaptersRequiringButtstockFallback": [
+      "chassis", "chasiss", "uas_sks", "sks_railed", "ov_sv98", "m14alcs", "mod_x_gen",
+      "buffer tube", "buffer_tube", "stock_tube",
+      "mil_spec_tube", "com_spec_std", "low_profile_tube",
+      "receiver_extension", "caa_akts",
+      "stock adapter", "stock_adapter", "tube adapter",
+      "sfs_adapter", "m4_akms", "1913_adapter",
+      "ris_adapter", "non_folding_adapter", "rail_adapter",
+      "side_folder", "lynxarms",
+      "aluminium body", "aluminum body", "t5000_se_chassis",
+      "knuckle", "hinge", "pt lock", "_lock"
+    ],
+
+    "carryHandles": [
+      "carry handle", "carry_handle"
+    ],
+
+    // Fallback priors for foregrips ONLY before their 3D GripPose prefab is loaded (once loaded, real 3D bone angles drive bias/cant/enclosed automatically!)
+    "canted45Foregrips": [
+      "b25u", "b-25u", "canted", "45_deg", "45deg", "offset_grip"
+    ],
+
+    "enclosedForegrips": [
+      "hera_arms_cqr", "cqr_grip", "cqr foregrip", "thumbhole_grip"
+    ],
+
+    "angledForegrips": [
+      "_afg", " afg", "se_5", "se-5", "cobra", "fortis_shift",
+      "angled", "handstop", "hand_stop", "hand stop",
+      "base_pad", "pad_std", "padded handguard"
+    ],
+
+    "stubbyHybridForegrips": [
+      "stubby", "bcm_mod_3", "zenit_rk_6", "rk-6", "zenit_rk_4", "rk-4",
+      "zenit_rk_0", "rk-0", "pillau", "skeletonized"
+    ]
+  },
+
+  "partOverrides": {},
+
+  "weapons": {
+    // Built-in third-party mod weapon compat (WTT-Armory & WTT-ContentBackport).
+    // Mod authors can add their own custom weapons in separate overrides/*.json files!
+    "693742e7eab3af9d89349410": { "name": "Barrett M107A1", "action": "ShortStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 1.65, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 150.0, "riflingTwistM": 0.381, "defaultStock": "Inline", "refBarrelIn": 29.0, "hasIntegralStock": true },
+    "6945dc69fe52c2415de357f7": { "name": "Barrett XM109", "action": "ShortStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 1.65, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 150.0, "riflingTwistM": 0.381, "defaultStock": "Inline", "refBarrelIn": 25.0, "hasIntegralStock": true },
+    "6761b213607f9a6f79017d23": { "name": "Serbu Super Shorty", "action": "BoltAction", "boreOffsetMm": 23.0, "bcgMassKg": 0.0, "isSmoothbore": true, "defaultStock": "FoldedOrNone", "refBarrelIn": 6.5 },
+    "66839591f4d0cba7b041b2af": { "name": "Patriot M4A1", "action": "DirectImpingement", "boreOffsetMm": 19.0, "bcgMassKg": 0.43, "bcgHeightOffsetMm": 0.0, "bcgTravelMm": 95.0, "riflingTwistM": 0.178, "defaultStock": "FoldedOrNone", "refBarrelIn": 7.5 },
+    "669fca7f9ed4916116c76d5e": { "name": "Browning Auto-5", "action": "LongStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 0.58, "bcgHeightOffsetMm": 7.0, "bcgTravelMm": 125.0, "isSmoothbore": true, "defaultStock": "DropComb", "refBarrelIn": 18.5 },
+    "6840ebf5b8687ba34f8dfbca": { "name": "Browning Auto-5 Custom", "action": "LongStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 0.58, "bcgHeightOffsetMm": 7.0, "bcgTravelMm": 125.0, "isSmoothbore": true, "defaultStock": "DropComb", "refBarrelIn": 18.5 },
+    "678fe4a4906c7bd23722c71f": { "name": "AN-94", "action": "LongStrokePiston", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.0, "allowExternalHyperburstScale": true },
+    "679a6a534f3d279c99b135b9": { "name": "AN-94-K", "action": "LongStrokePiston", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.0, "allowExternalHyperburstScale": true },
+    "0cb4a36dd2e587b46e813dbe": { "name": "AEK-971", "action": "BalancedAction", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.5 },
+    "686093d590c3dce07984c38a": { "name": "AEK-973", "action": "BalancedAction", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.5 },
+    "695ab544a219218449041700": { "name": "AK-107", "action": "BalancedAction", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.5 },
+    "69555be939fb0a1a6f0ad12e": { "name": "A-545", "action": "BalancedAction", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.5 },
+    "68c16b9ab6b75a8a480520a6": { "name": "NL545 DI", "action": "DirectImpingement", "boreOffsetMm": 19.0, "bcgMassKg": 0.43, "bcgHeightOffsetMm": 0.0, "bcgTravelMm": 95.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 16.0 },
+    "68c2940aecc41cc5490bd40e": { "name": "NL545 GP", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.40, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 16.0 },
+    "6a15ae2ae5267ba21c07f98f": { "name": "HK 416A5 RAL 8000", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.40, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 16.0 },
+    "689166b6c2d6fa42e7044756": { "name": "AK-308", "action": "LongStrokePiston", "boreOffsetMm": 21.0, "bcgMassKg": 0.51, "bcgHeightOffsetMm": 6.0, "bcgTravelMm": 115.0, "riflingTwistM": 0.240, "defaultStock": "Inline", "refBarrelIn": 16.3 },
+    "6871284e9a353bb50606f3ed": { "name": "AS VAL MOD.4", "action": "LongStrokePiston", "boreOffsetMm": 17.0, "bcgMassKg": 0.34, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 85.0, "riflingTwistM": 0.210, "defaultStock": "WireOrFolding", "refBarrelIn": 7.9, "isIntegrallySuppressed": true },
+    "6a78b7f8c2016eb33e0027cd": { "name": "FN P90 Scourge", "action": "StraightBlowback", "boreOffsetMm": 16.0, "bcgMassKg": 0.34, "bcgHeightOffsetMm": 2.0, "bcgTravelMm": 80.0, "riflingTwistM": 0.229, "defaultStock": "Inline", "refBarrelIn": 10.4, "isBullpup": true },
+    "690ebacfc047a9a9f1a98782": { "name": "Colt RO991 9x19", "action": "StraightBlowback", "boreOffsetMm": 18.0, "bcgMassKg": 0.54, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 88.0, "riflingTwistM": 0.250, "defaultStock": "Inline", "refBarrelIn": 10.5 },
+    "67f425638b8cbfdc0cd1b5f2": { "name": "IWI Tavor X95 9x19", "action": "StraightBlowback", "boreOffsetMm": 18.0, "bcgMassKg": 0.54, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 88.0, "riflingTwistM": 0.250, "defaultStock": "Inline", "refBarrelIn": 13.0, "isBullpup": true },
+    "66a47e98c486ec9d1af3a4da": { "name": "IWI Tavor X95 5.56", "action": "LongStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.47, "bcgHeightOffsetMm": 6.0, "bcgTravelMm": 112.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.5, "isBullpup": true },
+    "66a544c956621d3364f6085e": { "name": "IWI Tavor X95 5.56 FDE", "action": "LongStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.47, "bcgHeightOffsetMm": 6.0, "bcgTravelMm": 112.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.5, "isBullpup": true },
+    "66a545898022784400d6c836": { "name": "IWI Tavor X95 5.56 OD", "action": "LongStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.47, "bcgHeightOffsetMm": 6.0, "bcgTravelMm": 112.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.5, "isBullpup": true },
+    "6962f22fddc6698c6309b620": { "name": "FN F2000", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.40, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 16.0, "isBullpup": true },
+    "6969867592a994a633084f70": { "name": "FN F2000 FDE", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.40, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 16.0, "isBullpup": true },
+    "69f9ebbcaae020b0db02f65d": { "name": "Norinco QBZ-191", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.40, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 14.5 },
+    "68e0002a0d6a4dab56810fbd": { "name": "Valmet M78 7.62x51", "action": "LongStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 0.72, "bcgHeightOffsetMm": 7.0, "bcgTravelMm": 130.0, "riflingTwistM": 0.240, "defaultStock": "DropComb", "refBarrelIn": 22.0 },
+    "68d40fb07130ef271f60991f": { "name": "PMM-12", "action": "StraightBlowback", "boreOffsetMm": 24.0, "bcgMassKg": 0.26, "bcgHeightOffsetMm": 3.0, "bcgTravelMm": 48.0, "riflingTwistM": 0.240, "defaultStock": "FoldedOrNone", "refBarrelIn": 3.8 },
+    "679f2453d1970258c1df3fce": { "name": "Hi-Point C-9", "action": "StraightBlowback", "boreOffsetMm": 24.0, "bcgMassKg": 0.26, "bcgHeightOffsetMm": 3.0, "bcgTravelMm": 48.0, "riflingTwistM": 0.240, "defaultStock": "FoldedOrNone", "refBarrelIn": 3.8 }
+  },
+
+  "calibers": {}
+}

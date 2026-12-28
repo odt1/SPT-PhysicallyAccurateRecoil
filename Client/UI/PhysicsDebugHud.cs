@@ -275,10 +275,14 @@ internal static class PhysicsDebugHud
         string gripTag = s.ActiveForegripStyle switch
         {
             ForegripStyle.Canted45 => "45d ",
+            ForegripStyle.Enclosed => "Encl ",
             ForegripStyle.Angled => "Ang ",
+            ForegripStyle.Hybrid => "Hyb ",
             ForegripStyle.Vertical => "Vert ",
             _ => "",
         };
+        if (s.ActiveForegripPose.IsMeasured3D && !string.IsNullOrEmpty(gripTag))
+            gripTag = gripTag.TrimEnd() + "* ";
         _cachedCtrlText = unstockedPistol
             ? $"{controlCombined:F2}x (handgun hold, ergo {ergoPct:+0;-0;0}%)"
             : $"{s.HandLeverage:F2}V/{s.HandLeverageYaw:F2}H ({gripTag}{s.EffectiveHandguardReachM * 100:F0}cm, ergo {ergoPct:+0;-0;0}%)";
@@ -768,9 +772,23 @@ internal static class PhysicsDebugHud
             || Math.Abs(m.SuppressorBackpressureScale - d.SuppressorBackpressureScale) > 1e-3
             || Math.Abs(m.StockCouplingScale - d.StockCouplingScale) > 1e-3
             || Math.Abs(m.ForegripLeverageScale - d.ForegripLeverageScale) > 1e-3
+            || Math.Abs(m.GripPoseInfluence - d.GripPoseInfluence) > 1e-3
+            || Math.Abs(m.PistolGripScale - d.PistolGripScale) > 1e-3
+            || Math.Abs(m.HandguardInfluenceScale - d.HandguardInfluenceScale) > 1e-3
+            || Math.Abs(m.UpperReceiverScale - d.UpperReceiverScale) > 1e-3
+            || Math.Abs(m.ButtpadCushionScale - d.ButtpadCushionScale) > 1e-3
+            || Math.Abs(m.BufferTubeScale - d.BufferTubeScale) > 1e-3
             || Math.Abs(m.WeaponCustomizerInfluence - d.WeaponCustomizerInfluence) > 1e-3
             || Math.Abs(m.PartParityScale - d.PartParityScale) > 1e-3
             || Math.Abs(m.VisualKickBackGain - d.VisualKickBackGain) > 1e-3
+            || Math.Abs(m.PropellantGasScale - d.PropellantGasScale) > 1e-3
+            || Math.Abs(m.HorizontalJitterScale - d.HorizontalJitterScale) > 1e-3
+            || Math.Abs(m.ShoulderDriftScale - d.ShoulderDriftScale) > 1e-3
+            || Math.Abs(m.BcgChatterScale - d.BcgChatterScale) > 1e-3
+            || Math.Abs(m.InertiaClimbResist - d.InertiaClimbResist) > 1e-3
+            || Math.Abs(m.StanceBonusScale - d.StanceBonusScale) > 1e-3
+            || Math.Abs(m.HipfirePenaltyScale - d.HipfirePenaltyScale) > 1e-3
+            || Math.Abs(m.MovementPenaltyScale - d.MovementPenaltyScale) > 1e-3
             || Math.Abs(m.ErgoInfluenceHalfSpan - d.ErgoInfluenceHalfSpan) > 1e-4
             || Math.Abs(m.MuzzleBrakeMaxGasCut - d.MuzzleBrakeMaxGasCut) > 1e-3
             || Math.Abs(m.CompensatorMaxPortFrac - d.CompensatorMaxPortFrac) > 1e-4
@@ -814,6 +832,14 @@ internal static class PhysicsDebugHud
         AddIf(Math.Abs(m.CompensatorScale - d.CompensatorScale) > 1e-3, $"Cmp {m.CompensatorScale:0.##}x");
         AddIf(Math.Abs(m.StockCouplingScale - d.StockCouplingScale) > 1e-3, $"Stk {m.StockCouplingScale:0.##}x");
         AddIf(Math.Abs(m.ForegripLeverageScale - d.ForegripLeverageScale) > 1e-3, $"Grp {m.ForegripLeverageScale:0.##}x");
+        AddIf(Math.Abs(m.GripPoseInfluence - d.GripPoseInfluence) > 1e-3, $"Pose {m.GripPoseInfluence:0.##}x");
+        AddIf(Math.Abs(m.PistolGripScale - d.PistolGripScale) > 1e-3, $"PG {m.PistolGripScale:0.##}x");
+        AddIf(Math.Abs(m.HandguardInfluenceScale - d.HandguardInfluenceScale) > 1e-3, $"HG {m.HandguardInfluenceScale:0.##}x");
+        AddIf(Math.Abs(m.UpperReceiverScale - d.UpperReceiverScale) > 1e-3, $"Upr {m.UpperReceiverScale:0.##}x");
+        AddIf(Math.Abs(m.ButtpadCushionScale - d.ButtpadCushionScale) > 1e-3, $"Pad {m.ButtpadCushionScale:0.##}x");
+        AddIf(Math.Abs(m.BufferTubeScale - d.BufferTubeScale) > 1e-3, $"Buf {m.BufferTubeScale:0.##}x");
+        AddIf(Math.Abs(m.HorizontalJitterScale - d.HorizontalJitterScale) > 1e-3, $"Jit {m.HorizontalJitterScale:0.##}x");
+        AddIf(Math.Abs(m.ShoulderDriftScale - d.ShoulderDriftScale) > 1e-3, $"Drf {m.ShoulderDriftScale:0.##}x");
 
         if (string.IsNullOrEmpty(parts))
             parts = "Custom tuning curves";

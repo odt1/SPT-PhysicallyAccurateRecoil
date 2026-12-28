@@ -13,4 +13,9 @@
   <ItemGroup>
     <ProjectReference Include="..\Core\PhysicallyAccurateRecoil.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\Core\Rules\00-base.json" Link="overrides\00-base.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\Core\Rules\README.txt" Link="overrides\README.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

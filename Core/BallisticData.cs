@@ -245,6 +245,10 @@ public static class BallisticCatalog
     {
         if (!string.IsNullOrEmpty(caliber))
         {
+            // Check JSON override/extension calibers first so mod authors can add or tune any caliber cleanly.
+            if (PartRuleRegistry.Current.TryGetCaliberOverride(caliber, out spec))
+                return true;
+
             for (int i = 0; i < Calibers.Length; i++)
             {
                 ref readonly CaliberSpec c = ref Calibers[i];
