@@ -67,6 +67,7 @@ internal static class RecoilSettings
     public static ConfigEntry<float> InertiaClimbResist = null!;
     public static ConfigEntry<float> StandingBalanceScale = null!;
     public static ConfigEntry<float> BoreComShiftScale = null!;
+    public static ConfigEntry<float> SupportArmBiomechScale = null!;
     public static ConfigEntry<float> FiringStaminaSoftFloor = null!;
     public static ConfigEntry<float> StanceBonusScale = null!;
     public static ConfigEntry<float> HipfirePenaltyScale = null!;
@@ -311,6 +312,10 @@ internal static class RecoilSettings
         BoreComShiftScale = config.Bind(secTune, "Bore-to-CoM Force Shift Scale", 1.0f, new ConfigDescription(
             "[Physics Scale] Scales true 3D bore-centered force effects: above/below-bore CoM shift (keel stability vs top-heavy flip trim) and asymmetric side-rail CoM yaw pull (bolting heavy lights on one side pulls yaw; balancing L+R cancels it).",
             new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 193, IsAdvanced = true }));
+
+        SupportArmBiomechScale = config.Bind(secTune, "Support-Arm Elbow & Reach Biomechanics", 1.0f, new ConfigDescription(
+            "[Physics Scale] Models the real EFT PMC left-arm geometry (29.7 cm upper arm + 32.1 cm forearm-to-palm, 66.8 cm max straight-arm reach from buttstock). Tucked grips (~90 deg) save bicep stamina and lift slightly faster; optimal/extended (~118-152 deg) maximize recoil control and pan braking; over-extending past practical PMC reach (>66.8 cm via long rail or extended stock) loses leverage/damping and spikes deltoid fatigue. Set 0 to disable.",
+            new AcceptableValueRange<float>(0.0f, 2.0f), new ConfigurationManagerAttributes { Order = 191, IsAdvanced = true }));
 
         FiringStaminaSoftFloor = config.Bind(secTune, "Firing Stamina Soft Floor", 0.10f, new ConfigDescription(
             "[Gameplay Guard] Minimum arm stamina reserve protected from Dynamic Firing Stamina Drain so spraying a mag fatigues your arms and loosens recoil control without abruptly kicking you out of ADS mid-burst. Holding ADS past empty still drops ADS normally.",
@@ -588,6 +593,7 @@ internal static class RecoilSettings
         Watch(InertiaClimbResist);
         Watch(StandingBalanceScale);
         Watch(BoreComShiftScale);
+        Watch(SupportArmBiomechScale);
         Watch(FiringStaminaSoftFloor);
         Watch(StanceBonusScale);
         Watch(HipfirePenaltyScale);
@@ -661,6 +667,7 @@ internal static class RecoilSettings
         sim.Multipliers.InertiaClimbResist = InertiaClimbResist.Value;
         sim.Multipliers.StandingBalanceScale = StandingBalanceScale.Value;
         sim.Multipliers.BoreComShiftScale = BoreComShiftScale.Value;
+        sim.Multipliers.SupportArmBiomechScale = SupportArmBiomechScale.Value;
         sim.Multipliers.StanceBonusScale = StanceBonusScale.Value;
         sim.Multipliers.HipfirePenaltyScale = HipfirePenaltyScale.Value;
         sim.Multipliers.MovementPenaltyScale = MovementPenaltyScale.Value;
@@ -718,6 +725,7 @@ internal static class RecoilSettings
             InertiaClimbResist = InertiaClimbResist.Value,
             StandingBalanceScale = StandingBalanceScale.Value,
             BoreComShiftScale = BoreComShiftScale.Value,
+            SupportArmBiomechScale = SupportArmBiomechScale.Value,
             StanceBonusScale = StanceBonusScale.Value,
             HipfirePenaltyScale = HipfirePenaltyScale.Value,
             MovementPenaltyScale = MovementPenaltyScale.Value,

@@ -97,11 +97,13 @@ public static class WeaponHandlingModel
 
         // ADS Speed multiplier: light carbines/pistols get a subtle crispness boost; heavy 8-12 kg rifles/LMGs
         // and stacked-optic towers genuinely take longer to hoist onto target even if raw Ergo is 40+.
+        // Support-arm biomechanics gently rewards compact/tucked holds and penalizes over-extended hoisting.
         double excess = Math.Max(0.0, handlingEffort - 1.0);
         double lightBonus = Math.Max(0.0, 1.0 - handlingEffort) * 0.14 * inertiaScale;
+        double armAdsMult = 1.0 + (s.SupportArm.AdsSpeedMult - 1.0) * (0.45 + 0.55 * gravSupport);
         double adsSpeedMult = SafeMath.Clamp(
-            (1.0 + lightBonus) / (1.0 + 0.28 * excess * inertiaScale),
-            0.38, 1.25);
+            ((1.0 + lightBonus) / (1.0 + 0.28 * excess * inertiaScale)) * armAdsMult,
+            0.36, 1.25);
 
         // 3D Mass Swinging & Roll Sway (scales MotionReact.SwayFactors X/Y/Z and SwaySpring damping/freq).
         // Kept well-damped on standard carbines so gunplay stays crisp, while heavy front barrels, 12 kg MGs,
@@ -121,12 +123,14 @@ public static class WeaponHandlingModel
         double iyDelta = Math.Max(-0.55, (s.YawInertia / 0.60) - 1.0);
         double irExcess = Math.Max(0.0, (s.RollInertia / 0.024) - 1.0);
 
+        double armPanMult = 1.0 + (s.SupportArm.PanSwayMult - 1.0) * swingPosture;
+        double armPitchMult = 1.0 + (s.SupportArm.PanSwayMult - 1.0) * 0.50 * swingPosture;
         double swayPitchMult = SafeMath.Clamp(
-            1.0 + (ipDelta * 0.22 + s.RailClutterLoad * 0.18) * swingScale * swingPosture,
-            0.78, 1.95);
+            (1.0 + (ipDelta * 0.22 + s.RailClutterLoad * 0.18) * swingScale * swingPosture) * armPitchMult,
+            0.76, 2.00);
         double swayYawMult = SafeMath.Clamp(
-            1.0 + (iyDelta * 0.24 + s.RailClutterLoad * 0.24) * swingScale * swingPosture,
-            0.78, 2.05);
+            (1.0 + (iyDelta * 0.24 + s.RailClutterLoad * 0.24) * swingScale * swingPosture) * armPanMult,
+            0.76, 2.15);
         double swayRollMult = SafeMath.Clamp(
             1.0 + (s.TopHeavyLoad * 0.95 + irExcess * 0.24 + s.RailClutterLoad * 0.30 - s.KeelStabilityBonus) * swingScale * swingPosture,
             0.72, 2.60);
@@ -180,12 +184,12 @@ public static class WeaponHandlingModel
         //   Unmodded 11.5kg PKM  (45.4 Nm) -> 2.667/s (30.0 s!)
         double rawDrain = 0.38 + 2.287 * Math.Pow(effTorqueNm / 45.4, 1.35);
 
-        // Subtle comfort polish from Ergonomics (+-8%) so ergonomic grips/buttstock fit still help slightly
-        // without letting an 8 kg rifle cheat gravity.
+        // Subtle comfort polish from Ergonomics (+-8%) and left support-arm elbow angle efficiency
+        // (tucked ~90 deg bicep stack holds longer; extended/straight-locked arm fatigues deltoid faster).
         double ergoNorm = SafeMath.FiniteClamp(rawErgonomics, 0.0, 100.0, 50.0) / 100.0;
         double ergoComfortMult = 1.08 - 0.16 * ergoNorm;
 
-        return SafeMath.Clamp(rawDrain * ergoComfortMult * scale, 0.15, 12.0);
+        return SafeMath.Clamp(rawDrain * ergoComfortMult * s.SupportArm.StaminaHoldMult * scale, 0.15, 12.0);
     }
 
     /// <summary>

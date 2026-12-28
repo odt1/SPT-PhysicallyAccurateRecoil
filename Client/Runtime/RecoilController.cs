@@ -924,6 +924,7 @@ internal static class RecoilController
                 $"  [Rig ] Stock: {diag.StockDetail} [coup={s.StockCoupling * 100:F0}%, h={s.BoreOffsetM * 1000:F1}mm] | {diag.ForegripHandguardGasDetail}");
             Plugin.Log.LogInfo(
                 $"  [Geo ] {diag.GeometrySource}: {diag.RigidGeoDetail} | bbl={mods.BarrelLengthIn:F1}\" L_muz={s.MuzzleDistM * 100:F1}cm reach={s.EffectiveHandguardReachM * 100:F1}cm ({s.HandLeverage:F2}x) | " +
+                $"Arm={s.SupportArm.ElbowAngleDeg:F0}d({s.SupportArm.Zone},Z={s.SupportArm.ShoulderToHandZM * 100:F1}cm,lev={s.SupportArm.LeverageEfficiency:F2}x,stm={s.SupportArm.StaminaHoldMult:F2}x) | " +
                 $"CoM[{comSrc}]=({s.ComXMeters * 100:+0.0;-0.0;0.0},{s.ComYMeters * 100:+0.0;-0.0;0.0},{s.ComZMeters * 100:F1})cm TopH={s.TopHeavyLoad * 100:F0}% Keel={s.KeelStabilityBonus * 100:F0}% AsymY={s.AsymYawLeverM * 1000:+0.0;-0.0;0.0}mm | " +
                 $"Bal={s.StandingCantileverNm:F1}Nm (ov={s.StandingOverload * 100:F0}% clt={s.RailClutterLoad * 100:F0}%) | " +
                 $"Hndl: ADS={he.AdsSpeedMult:F2}x Sway=({he.SwayPitchMult:F2},{he.SwayYawMult:F2},{he.SwayRollMult:F2})x Hold={estHoldS:F0}s | " +

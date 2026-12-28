@@ -277,7 +277,7 @@
         </select>
       </div>
       <div class="ctrl-row"><label>Support Reach</label>
-        <input id="rngReach" type="range" min="16" max="38" step="1" value="28" />
+        <input id="rngReach" type="range" min="16" max="46" step="1" value="28" />
         <span id="valReach" class="val">28 cm</span>
       </div>
       <div class="ctrl-row"><label>Gas Block / Buffer</label>
@@ -386,6 +386,7 @@
       <label class="leg"><input type="checkbox" id="chkParts" checked /><span class="sw" style="background:var(--above)"></span>Part Masses</label>
       <label class="leg"><input type="checkbox" id="chkCom" checked /><span class="sw" style="background:var(--com)"></span>3D CoM &amp; Lever h</label>
       <label class="leg"><input type="checkbox" id="chkKeel" checked /><span class="sw" style="background:var(--keel)"></span>Keel / Hands</label>
+      <label class="leg"><input type="checkbox" id="chkArm" checked /><span class="sw" style="background:#38bdf8"></span>PMC Left Arm IK</label>
       <label class="leg"><input type="checkbox" id="chkSide" checked /><span class="sw" style="background:var(--side)"></span>Side Pull</label>
     </div>
   </div>
@@ -401,6 +402,8 @@
         <div class="card"><div class="k">Handling / ADS</div><div class="v" id="mAds">-</div><div class="s" id="mAdsSub">-</div></div>
         <div class="card"><div class="k">Arm Stamina Hold</div><div class="v" id="mHold">-</div><div class="s" id="mHoldSub">-</div></div>
         <div class="card"><div class="k">Walk Thrust Drag</div><div class="v" id="mDrag">-</div><div class="s" id="mDragSub">-</div></div>
+        <div class="card"><div class="k">Support Arm IK</div><div class="v" id="mArm">-</div><div class="s" id="mArmSub">-</div></div>
+        <div class="card"><div class="k">Elbow Trade-Off</div><div class="v" id="mArmEff">-</div><div class="s" id="mArmEffSub">-</div></div>
       </div>
     </div>
 
@@ -702,23 +705,56 @@
     }
 
     const stockCoup = hasStock ? (stk === 'inline' ? 0.90 : 0.86) : 0.05;
-    const reachFac = clamp((reachM + (pr.bullpup ? 0.05 : 0)) / 0.28, 0.82, 1.25);
+    const reachFac = clamp((reachM + (pr.bullpup ? 0.05 : 0)) / 0.28, 0.85, 1.15);
+
+    // Exact EFT PMC skeleton.bundle Support-Arm Biomechanics (29.65 cm upper arm + 32.10 cm forearm-to-palm)
+    const PMC_L1 = 0.2965, PMC_L2 = 0.3210, PMC_MAX = PMC_L1 + PMC_L2;
+    const PMC_SH_LAT = 0.2650, PMC_SH_FWD = 0.1100;
+    const handDropM = grp === 'vertical' ? 0.065 : (grp === 'angled' ? 0.032 : 0.045);
+    let arm = {
+      active: false, zone: 'Unstocked', elbowDeg: 118, zHand: 0.56, d: 0.52, ext: 0.85, overM: 0,
+      levEff: 1.0, dampEff: 1.0, stamMult: 1.0, adsMult: 1.0, panSway: 1.0,
+      L1: PMC_L1, L2: PMC_L2, shLat: PMC_SH_LAT, shFwd: PMC_SH_FWD, handDropM, maxZ: PMC_SH_FWD + Math.sqrt(PMC_MAX * PMC_MAX - PMC_SH_LAT * PMC_SH_LAT)
+    };
+    if (hasStock) {
+      const shToPg = pr.bullpup ? 0.33 : 0.28;
+      const zHand = clamp(shToPg + reachM, 0.32, 0.95);
+      const dz = Math.max(0.05, zHand - PMC_SH_FWD);
+      const d = Math.sqrt(PMC_SH_LAT * PMC_SH_LAT + dz * dz + handDropM * handDropM);
+      const ext = d / PMC_MAX;
+      const cosE = clamp((PMC_L1 * PMC_L1 + PMC_L2 * PMC_L2 - d * d) / (2 * PMC_L1 * PMC_L2), -1, 1);
+      const elbowDeg = Math.acos(cosE) * 57.2958;
+      const overM = Math.max(0, d - PMC_MAX);
+      const zone = (ext >= 1.005 || elbowDeg >= 166) ? 'OverExtended'
+        : (elbowDeg >= 136 ? 'Extended' : (elbowDeg >= 112 ? 'Optimal' : (elbowDeg >= 98 ? 'Compact' : 'Tucked')));
+      const sweetPeak = 1.0 + 0.010 * Math.exp(-Math.pow((elbowDeg - 138) / 18, 2));
+      const hyperDrop = Math.min(0.26, Math.max(0, ext - 0.975) * 1.65 + overM * 1.40);
+      const levEff = clamp(sweetPeak - hyperDrop, 0.74, 1.02);
+      const dampEff = clamp(1.0 - Math.max(0, elbowDeg - 152) * 0.0055 - overM * 0.85, 0.80, 1.0);
+      const extDelta = ext - 0.86;
+      const stamMult = clamp(extDelta <= 0 ? (1.0 + extDelta * 0.75) : (1.0 + extDelta * 1.45 + Math.max(0, ext - 0.97) * 2.20), 0.86, 1.48);
+      const adsArm = ext <= 0.92 ? clamp(1.0 + (0.86 - ext) * 0.22, 0.98, 1.05) : clamp(1.0 - (ext - 0.92) * 0.85 - overM * 0.80, 0.84, 1.0);
+      const panSway = clamp(elbowDeg < 115 ? (1.0 + (115 - elbowDeg) * 0.0022) : (elbowDeg <= 154 ? (1.0 - Math.sin(((elbowDeg - 115) / 39) * Math.PI) * 0.075) : (1.0 + (elbowDeg - 154) * 0.0055 + overM * 1.10)), 0.91, 1.20);
+      arm = { active: true, zone, elbowDeg, zHand, d, ext, overM, levEff, dampEff, stamMult, adsMult: adsArm, panSway, L1: PMC_L1, L2: PMC_L2, shLat: PMC_SH_LAT, shFwd: PMC_SH_FWD, handDropM, maxZ: arm.maxZ };
+    }
+
     const grpPitch = grp === 'vertical' ? 1.18 : (grp === 'canted' ? 1.12 : (grp === 'angled' ? 1.07 : 1.0));
     const grpYaw = grp === 'angled' ? 1.18 : (grp === 'canted' ? 1.16 : (grp === 'vertical' ? 1.06 : 1.0));
-    const handLevP = reachFac * grpPitch;
-    const handLevY = reachFac * grpYaw;
+    const handLevP = reachFac * grpPitch * arm.levEff;
+    const handLevY = reachFac * grpYaw * arm.levEff;
 
-    // Handling & Stamina (exact WeaponHandlingModel formulas)
+    // Handling & Stamina (exact WeaponHandlingModel formulas + SupportArmBiomechanics)
     const gravSup = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.65 : (stance === 'bipod' ? 0.25 : 0.35));
     const effortRaw = (iPitch / 0.55) * 0.46 + (balNm / 13) * 0.36 + (M / 3.8) * 0.18 + topHeavy * (0.35 + 0.65 * gravSup) * 0.62 + railClutter * (0.30 + 0.70 * gravSup) * 0.38;
     const handlingEffort = effortRaw > 1 ? 1 + (effortRaw - 1) * (0.45 + 0.55 * gravSup) : effortRaw;
-    const adsMult = clamp((1 + Math.max(0, 1 - handlingEffort) * 0.14) / (1 + 0.28 * Math.max(0, handlingEffort - 1)), 0.38, 1.25);
+    const armAdsBlend = 1.0 + (arm.adsMult - 1.0) * (0.45 + 0.55 * gravSup);
+    const adsMult = clamp(((1 + Math.max(0, 1 - handlingEffort) * 0.14) / (1 + 0.28 * Math.max(0, handlingEffort - 1))) * armAdsBlend, 0.36, 1.25);
     const swingPost = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.80 : (stance === 'bipod' ? 0.28 : 0.45));
     const rollSway = clamp(1 + (topHeavy * 0.95 + Math.max(0, iRoll / 0.024 - 1) * 0.24 + railClutter * 0.30 - keelBonus) * swingPost, 0.72, 2.60);
 
     const effTorqueNm = Math.max(2.5, balNm) + topHeavy * 14 + railClutter * 8;
     const ergoComf = 1.08 - 0.16 * (pr.rawErgo / 100);
-    const holdDrainStand = (0.38 + 2.287 * Math.pow(effTorqueNm / 45.4, 1.35)) * ergoComf;
+    const holdDrainStand = (0.38 + 2.287 * Math.pow(effTorqueNm / 45.4, 1.35)) * ergoComf * arm.stamMult;
     const stanceHoldMult = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.75 : (stance === 'bipod' ? 0.20 : 0.15));
     const holdSec = 80 / Math.max(0.12, holdDrainStand * stanceHoldMult);
 
@@ -738,7 +774,7 @@
       boreOffsetM, iPitch, iYaw, iRoll, balNm, standingOverload, railClutter,
       topHeavy, keelBonus, asymYawLeverM,
       pBullet, pGasRaw, pGasEff, pTot, gasFrac, brakeCutPct, compTorque, E_r,
-      pBcg, bcgTime, bcgLever, stockCoup, handLevP, handLevY,
+      pBcg, bcgTime, bcgLever, stockCoup, handLevP, handLevY, arm,
       adsMult, rollSway, holdDrainStand: holdDrainStand * stanceHoldMult, holdSec, fireDrain,
       vanHoldDrain, avgThrustN, walkDragPct
     };
@@ -888,12 +924,13 @@
       const iP = r.iPitch + (0.04 + 0.14 * r.stockCoup);
       const iY = r.iYaw + (0.04 + 0.13 * r.stockCoup);
       const iR = r.iRoll + 0.015;
+      const armDamp = 1.0 + (r.arm.dampEff - 1.0) * (r.stance === 'bipod' ? 0.5 : 1.0);
       const kZ = (1150 + 2250 * r.stockCoup) * kM;
-      const cZ = 2 * 0.76 * Math.sqrt(kZ * mEff);
+      const cZ = 2 * 0.76 * Math.sqrt(kZ * mEff) * armDamp;
       const kP = (26 + 50 * r.stockCoup) * r.handLevP * kM;
-      const cP = 2 * 0.68 * Math.sqrt(kP * iP);
+      const cP = 2 * 0.68 * Math.sqrt(kP * iP) * armDamp;
       const kY = (24 + 46 * r.stockCoup) * r.handLevY * kM;
-      const cY = 2 * 0.70 * Math.sqrt(kY * iY);
+      const cY = 2 * 0.70 * Math.sqrt(kY * iY) * armDamp;
       const kR = 8.0 * r.handLevY * kM;
       const cR = 2 * 0.60 * Math.sqrt(kR * iR);
 
@@ -1252,6 +1289,7 @@
       const showParts = document.getElementById('chkParts').checked;
       const showCom = document.getElementById('chkCom').checked;
       const showKeel = document.getElementById('chkKeel').checked;
+      const showArm = document.getElementById('chkArm').checked;
       const showSide = document.getElementById('chkSide').checked;
 
       // Bore axis
@@ -1285,9 +1323,84 @@
       // Hand reach span
       if (showKeel) {
         const pPg = proj(xform([0, -0.06, r.rCore - 0.05]));
-        const pFg = proj(xform([0, -0.04, r.rCore + r.reachM]));
-        ctx.strokeStyle = '#3de08a'; ctx.lineWidth = 2.2;
+        const pFg = proj(xform([r.grp === 'canted' ? -0.032 : 0, -r.arm.handDropM, r.rCore + r.reachM]));
+        ctx.strokeStyle = r.arm.zone === 'OverExtended' ? '#fa614d' : '#3de08a'; ctx.lineWidth = 2.2;
         ctx.beginPath(); ctx.moveTo(pPg.x, pPg.y); ctx.lineTo(pFg.x, pFg.y); ctx.stroke();
+      }
+
+      // Live 3D PMC Left Support-Arm Stick Triangle (Left Shoulder -> Left Elbow -> Support Hand)
+      if (showArm && r.arm.active) {
+        const a = r.arm;
+        const shToPg = r.pr.bullpup ? 0.33 : 0.28;
+        const shZ = (r.rCore - shToPg) + a.shFwd;
+        const shL = [-a.shLat, 0.0, shZ];
+        const shR = [0.0, pivY, 0.0];
+        const handW = xform([r.grp === 'canted' ? -0.032 : 0.0, -a.handDropM, r.rCore + r.reachM]);
+        const vx = handW[0] - shL[0], vy = handW[1] - shL[1], vz = handW[2] - shL[2];
+        const dist = Math.max(0.05, Math.hypot(vx, vy, vz));
+        const ux = vx / dist, uy = vy / dist, uz = vz / dist;
+
+        const armCol = a.zone === 'OverExtended' ? '#fa614d'
+          : (a.zone === 'Extended' ? '#fbbf24' : (a.zone === 'Optimal' ? '#3de08a' : '#38bdf8'));
+
+        let elbowW, wristMaxW = null;
+        if (dist >= a.L1 + a.L2 - 1e-4) {
+          elbowW = [shL[0] + ux * a.L1, shL[1] + uy * a.L1, shL[2] + uz * a.L1];
+          wristMaxW = [shL[0] + ux * (a.L1 + a.L2), shL[1] + uy * (a.L1 + a.L2), shL[2] + uz * (a.L1 + a.L2)];
+        } else {
+          const along = (a.L1 * a.L1 - a.L2 * a.L2 + dist * dist) / (2 * dist);
+          const perpH = Math.sqrt(Math.max(0, a.L1 * a.L1 - along * along));
+          // Natural human left-arm elbow drops down and slightly outward-left
+          let px = -0.38, py = -0.92, pz = -0.10;
+          const dotP = px * ux + py * uy + pz * uz;
+          px -= dotP * ux; py -= dotP * uy; pz -= dotP * uz;
+          const pLen = Math.max(1e-4, Math.hypot(px, py, pz));
+          px /= pLen; py /= pLen; pz /= pLen;
+          elbowW = [shL[0] + ux * along + px * perpH, shL[1] + uy * along + py * perpH, shL[2] + uz * along + pz * perpH];
+        }
+
+        const pShL = proj(shL), pShR = proj(shR), pElb = proj(elbowW), pHand = proj(handW);
+
+        // Subtle torso shoulder span line (LUpperarm <-> RUpperarm)
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(pShL.x, pShL.y); ctx.lineTo(pShR.x, pShR.y); ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Upper arm (29.7 cm) + Forearm (32.1 cm)
+        ctx.strokeStyle = armCol;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(pShL.x, pShL.y);
+        ctx.lineTo(pElb.x, pElb.y);
+        if (wristMaxW) {
+          const pMax = proj(wristMaxW);
+          ctx.lineTo(pMax.x, pMax.y);
+          ctx.stroke();
+          // Red dashed over-extension gap past 61.8 cm straight grip limit!
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = '#ff4d4d';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath(); ctx.moveTo(pMax.x, pMax.y); ctx.lineTo(pHand.x, pHand.y); ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          ctx.lineTo(pHand.x, pHand.y);
+          ctx.stroke();
+        }
+
+        // Shoulder, Elbow, and Hand joints
+        for (const [pt, rad, fill] of [[pShL, 4.5, '#94a3b8'], [pElb, 5.2, armCol], [pHand, 4.8, armCol]]) {
+          ctx.beginPath(); ctx.arc(pt.x, pt.y, rad, 0, Math.PI * 2);
+          ctx.fillStyle = fill; ctx.fill();
+          ctx.strokeStyle = '#090d16'; ctx.lineWidth = 1.4; ctx.stroke();
+        }
+        ctx.fillStyle = armCol;
+        ctx.font = '700 10px sans-serif';
+        const elbTxt = a.zone === 'OverExtended'
+          ? `Elbow 180° OVER +${(a.overM * 100).toFixed(1)}cm!`
+          : `Elbow ${a.elbowDeg.toFixed(0)}° (${a.zone})`;
+        ctx.fillText(elbTxt, pElb.x - 42, pElb.y + 15);
       }
 
       // 3D CoM + Gravity Cantilever + Top-Heavy Roll Arc + Bore-to-Shoulder Lever h
@@ -1444,9 +1557,23 @@
     document.getElementById('mHoldSub').textContent = `Fire drain -${r.fireDrain.toFixed(2)}/rd (soft floor 10%)`;
     document.getElementById('mDrag').textContent = `${r.avgThrustN.toFixed(0)} N`;
     document.getElementById('mDragSub').textContent = `Fwd walk drag -${(r.walkDragPct*100).toFixed(0)}%`;
+    const a = r.arm;
+    const armCls = a.zone === 'OverExtended' ? 'bad' : (a.zone === 'Optimal' || a.zone === 'Tucked' ? 'good' : 'warn');
+    document.getElementById('mArm').innerHTML = a.active
+      ? `<span class="${armCls}">${a.elbowDeg.toFixed(0)}° ${a.zone}</span>`
+      : 'Unstocked';
+    document.getElementById('mArmSub').textContent = a.active
+      ? `Z ${(a.zHand * 100).toFixed(1)} / ${(a.maxZ * 100).toFixed(1)} cm${a.overM > 0.001 ? ` (+${(a.overM * 100).toFixed(1)}cm OVER)` : ''}`
+      : 'Two-hand pistol/folded hold';
+    document.getElementById('mArmEff').textContent = a.active
+      ? `Ctrl ${a.levEff.toFixed(2)}x | Stam ${a.stamMult.toFixed(2)}x`
+      : '1.00x Neutral';
+    document.getElementById('mArmEffSub').textContent = a.active
+      ? `Damp ${a.dampEff.toFixed(2)}x | ADS ${(a.adsMult * 100).toFixed(0)}% | Pan ${a.panSway.toFixed(2)}x`
+      : 'PMC skeleton: 29.7+32.1 cm';
 
     els.diff.innerHTML = `<b>${r.pr.name}</b><br/>${r.pr.note}<ul>` +
-      `<li><b>PAR vs Vanilla:</b> Vanilla ignores 3D CoM, top-heavy roll (${r.rollSway.toFixed(2)}x), BCG slam (${r.pBcg.toFixed(1)} N*s), and uses flat sqrt(weight) stamina.</li>` +
+      `<li><b>PAR vs Vanilla:</b> Vanilla ignores 3D CoM, top-heavy roll (${r.rollSway.toFixed(2)}x), BCG slam (${r.pBcg.toFixed(1)} N*s), left-arm elbow IK (${a.active ? a.elbowDeg.toFixed(0) + '° ' + a.zone : 'unstocked'}), and uses flat sqrt(weight) stamina.</li>` +
       `<li><b>Hip-Fire Laser:</b> PAR keeps hipfire honest (no 6x magic beam buff!).</li></ul>`;
   }
 

@@ -39,6 +39,7 @@ public static class PhysicsSynthesizer
         double bcgChatterScale = strictSandboxParity ? 1.0 : SafeMath.FiniteClamp(mult.BcgChatterScale, 0.0, 2.5, 1.0);
         double balanceScale = strictSandboxParity ? 0.0 : SafeMath.FiniteClamp(mult.StandingBalanceScale, 0.0, 2.0, 1.0);
         double boreComScale = strictSandboxParity ? 0.0 : SafeMath.FiniteClamp(mult.BoreComShiftScale, 0.0, 2.0, 1.0);
+        double supportArmScale = strictSandboxParity ? 0.0 : SafeMath.FiniteClamp(mult.SupportArmBiomechScale, 0.0, 2.0, 1.0);
         double wcInfluence = SafeMath.FiniteClamp(mult.WeaponCustomizerInfluence, 0.0, 1.5, 1.0);
         double parity = strictSandboxParity
             ? 0.0
@@ -683,12 +684,31 @@ public static class PhysicsSynthesizer
                 : activePose.ToDisplayStyle();
         }
 
-        double maxPhysicalReach = Math.Max(0.24, Math.Min(0.52, muzzleDistM - 0.05));
+        double maxReachCeiling = mods.HasCustomForegripReach ? 0.56 : 0.52;
+        double maxPhysicalReach = Math.Max(0.24, Math.Min(maxReachCeiling, muzzleDistM - 0.05));
         double effReachM = SafeMath.FiniteClamp(mods.HandguardReachM, 0.14, maxPhysicalReach, 0.28);
         if (!strictSandboxParity && mods.HasCustomForegripReach && Math.Abs(wcInfluence - 1.0) > 1e-6)
         {
             effReachM = SafeMath.Clamp(0.28 + (effReachM - 0.28) * wcInfluence, 0.14, maxPhysicalReach);
         }
+
+        // 7B. Left Support-Arm Biomechanics (PMC skeleton.bundle elbow triangle & practical reach limit)
+        double handDropBelowBoreM = activeForegripStyle switch
+        {
+            ForegripStyle.Vertical or ForegripStyle.Enclosed => 0.065,
+            ForegripStyle.Angled => 0.032,
+            _ => 0.045,
+        };
+        SupportArmEvaluation supportArm = strictSandboxParity
+            ? SupportArmEvaluation.Neutral
+            : SupportArmBiomechanics.Evaluate(
+                handguardReachM: effReachM,
+                stockAxialDeltaM: stockAxialDeltaM,
+                hasStock: hasStock,
+                isPistol: spec.IsPistol,
+                isBullpup: spec.IsBullpup,
+                handDropBelowBoreM: handDropBelowBoreM,
+                biomechScale: supportArmScale);
 
         // Tunable BSG stat bleed-in for pistol grip (trigger-hand control), handguard rigidity, and upper receiver/slide.
         // Scales linearly with PartParityScale and each slot's dedicated F12 multiplier (strictly 0.0 in Pure Sim / strictSandboxParity!).
@@ -828,8 +848,8 @@ public static class PhysicsSynthesizer
 
             double furnitureStability = 1.0 + hgRigidity + pgControl + recControl + cycleSmoothBonus;
             double furnitureStabilityYaw = 1.0 + (hgRigidity + pgControl + recControl + cycleSmoothBonus) * 0.45;
-            handLeverage = reachFactor * fgPitchMult * furnitureStability;
-            handLeverageYaw = reachFactor * fgYawMult * furnitureStabilityYaw;
+            handLeverage = reachFactor * fgPitchMult * furnitureStability * supportArm.LeverageEfficiency;
+            handLeverageYaw = reachFactor * fgYawMult * furnitureStabilityYaw * supportArm.LeverageEfficiency;
             gripYawJitterMult *= SafeMath.Clamp(fgYawJit * (1.0 - hgYawJitCut - pgYawJitCut - recYawJitCut), 0.76, 1.15);
         }
         handLeverage = SafeMath.Clamp(handLeverage * gripScale, 0.35, 2.40);
@@ -1002,7 +1022,8 @@ public static class PhysicsSynthesizer
             topHeavyLoad: topHeavyLoad,
             keelStabilityBonus: keelStabilityBonus,
             asymYawLeverM: asymYawLeverM,
-            usedMeasured3DMass: usedMeasured3DMass
+            usedMeasured3DMass: usedMeasured3DMass,
+            supportArm: supportArm
         );
     }
 }

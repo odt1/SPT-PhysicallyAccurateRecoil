@@ -1145,13 +1145,13 @@ internal static class EftWeaponSynthesizer
 
                                 if (gripAheadM >= 0.08 && gripAheadM <= 0.65)
                                 {
-                                    double maxReach = Math.Max(0.22, Math.Min(0.46, measuredMuzzleDist - 0.10));
-                                    double liveReachM = SafeMath.Clamp(gripAheadM, 0.14, maxReach);
-                                    mods.HandguardReachM = liveReachM;
                                     // Check WC delta on foregripBone only when it belongs to the same item; always include parent rail mounts!
                                     Transform? wcStart = gripSameItem ? gripBone : gripBone.parent;
                                     Vector3 gripWc = Vector3.zero;
                                     usedWcGrip = wcStart != null && TryGetAnyAncestorWcDelta(wcStart, weaponTf, out gripWc);
+                                    double maxReach = Math.Max(0.22, Math.Min(usedWcGrip ? 0.54 : 0.48, measuredMuzzleDist - 0.06));
+                                    double liveReachM = SafeMath.Clamp(gripAheadM, 0.14, maxReach);
+                                    mods.HandguardReachM = liveReachM;
                                     mods.HasCustomForegripReach = usedWcGrip;
                                     string poseTag = foregripPose.IsMeasured3D ? $"3D-Pose(b={foregripPose.AngledBias:+0.00;-0.00})" : "Prior";
                                     gripGeoInfo = usedWcGrip

@@ -445,7 +445,10 @@ internal static class Program
         // 16. NEW: True 3D Mass Points, Bore-Centered Forces, Physics Handling/Sway, Arm Stamina, & Directional Walk
         Run3DRigHandlingStaminaAndWalkTests();
 
-        // 17. Real Assembly-CSharp.dll Harmony target & parameter-name verification
+        // 17. NEW: PMC skeleton.bundle Support-Arm Elbow Angle & Practical Reach Biomechanics
+        RunSupportArmBiomechanicsTests();
+
+        // 18. Real Assembly-CSharp.dll Harmony target & parameter-name verification
         VerifyHarmonyTargets();
 
         Console.WriteLine($"\nALL {_passed} CORE + PHYSICS + CLASSIFIER + HARMONY ASSERTIONS PASSED!");
@@ -2454,5 +2457,114 @@ internal static class Program
         Assert(dragPkm > dragM4 * 1.5 && dragPkm <= 0.55, $"PKM 135N thrust slows forward walk much more than M4: {dragPkm * 100:F1}%");
 
         Console.WriteLine($"[PASS] 3D CoM/Bore/Handling/Stamina/Walk verified: PKM Hold={pkmHoldS:F1}s (fire -{pkmFireStand:F2}/rd), M4 Hold={m4HoldS:F1}s, M700-Tower ADS={hTowerStand.AdsSpeedMult:F2}x Roll={hTowerStand.SwayRollMult:F2}x Hold={towerHoldS:F1}s, WalkBack/Fwd={climbBack:F1}d/{climbFwd:F1}d, PKM ThrustDrag={dragPkm * 100:F0}%!");
+    }
+
+    private static void RunSupportArmBiomechanicsTests()
+    {
+        // A. Exact EFT PMC skeleton.bundle geometry invariants
+        AssertNear(SupportArmBiomechanics.PmcUpperArmM, 0.2965, 1e-6, "PMC LUpperarm->LForearm1");
+        AssertNear(SupportArmBiomechanics.PmcForearmGripM, 0.3210, 1e-6, "PMC LForearm1->GripCenter");
+        Assert(SupportArmBiomechanics.MaxPracticalButtstockToGripZM > 0.660 && SupportArmBiomechanics.MaxPracticalButtstockToGripZM < 0.675,
+            $"PMC max practical straight-arm buttstock-to-grip Z must be ~66.8cm: got {SupportArmBiomechanics.MaxPracticalButtstockToGripZM * 100:F1}cm");
+
+        // B. Neutral guards: unstocked, pistol, scale=0, and strictSandboxParity
+        var unstocked = SupportArmBiomechanics.Evaluate(0.35, 0.0, hasStock: false, isPistol: false, isBullpup: false);
+        var pistol = SupportArmBiomechanics.Evaluate(0.20, 0.0, hasStock: false, isPistol: true, isBullpup: false);
+        var disabled = SupportArmBiomechanics.Evaluate(0.44, 0.0, hasStock: true, isPistol: false, isBullpup: false, biomechScale: 0.0);
+        foreach (var ev in new[] { unstocked, pistol, disabled })
+        {
+            Assert(ev.Zone == SupportArmZone.Unstocked, "Neutral guard zone must be Unstocked");
+            AssertNear(ev.LeverageEfficiency, 1.0, 1e-12, "Neutral LeverageEfficiency");
+            AssertNear(ev.DampingEfficiency, 1.0, 1e-12, "Neutral DampingEfficiency");
+            AssertNear(ev.StaminaHoldMult, 1.0, 1e-12, "Neutral StaminaHoldMult");
+            AssertNear(ev.AdsSpeedMult, 1.0, 1e-12, "Neutral AdsSpeedMult");
+            AssertNear(ev.PanSwayMult, 1.0, 1e-12, "Neutral PanSwayMult");
+        }
+
+        // C. Real EFT weapon holds across the full elbow angle spectrum
+        var pkmBare = SupportArmBiomechanics.Evaluate(0.184, 0.0, hasStock: true, isPistol: false, isBullpup: false);
+        var m4Opt = SupportArmBiomechanics.Evaluate(0.280, 0.0, hasStock: true, isPistol: false, isBullpup: false);
+        var pkpExt = SupportArmBiomechanics.Evaluate(0.350, 0.0, hasStock: true, isPistol: false, isBullpup: false);
+        var wcOver = SupportArmBiomechanics.Evaluate(0.420, 0.0, hasStock: true, isPistol: false, isBullpup: false);
+
+        Assert(pkmBare.Zone == SupportArmZone.Tucked && pkmBare.ElbowAngleDeg > 88.0 && pkmBare.ElbowAngleDeg < 95.0,
+            $"Unmodded PKM 18.4cm must be Tucked (~91 deg): got {pkmBare.ElbowAngleDeg:F1}d ({pkmBare.Zone})");
+        Assert(m4Opt.Zone == SupportArmZone.Optimal && m4Opt.ElbowAngleDeg > 112.0 && m4Opt.ElbowAngleDeg < 122.0,
+            $"M4 28cm must be Optimal (~116 deg): got {m4Opt.ElbowAngleDeg:F1}d ({m4Opt.Zone})");
+        Assert(pkpExt.Zone == SupportArmZone.Extended && pkpExt.ElbowAngleDeg > 138.0 && pkpExt.ElbowAngleDeg < 146.0,
+            $"Kitted PKP 35cm must be Extended (~142 deg): got {pkpExt.ElbowAngleDeg:F1}d ({pkpExt.Zone})");
+        Assert(wcOver.Zone == SupportArmZone.OverExtended && wcOver.ElbowAngleDeg > 179.0 && wcOver.OverExtensionM > 0.025,
+            $"WC 42cm forward slide must lock OverExtended (180 deg): got {wcOver.ElbowAngleDeg:F1}d over={wcOver.OverExtensionM * 100:F1}cm");
+
+        // Inverted-U trade-offs:
+        // - Tucked bicep stack saves standing ADS stamina & lifts slightly faster than Extended
+        Assert(pkmBare.StaminaHoldMult < 0.92 && pkmBare.AdsSpeedMult > pkpExt.AdsSpeedMult,
+            $"Tucked PKM must save stamina ({pkmBare.StaminaHoldMult:F2}x) and ADS faster ({pkmBare.AdsSpeedMult:F2}x vs {pkpExt.AdsSpeedMult:F2}x)");
+        // - Extended (142 deg) has peak leverage & crisper pan braking than Tucked, at modest deltoid cost
+        Assert(pkpExt.LeverageEfficiency > pkmBare.LeverageEfficiency && pkpExt.PanSwayMult < pkmBare.PanSwayMult,
+            $"Extended 35cm must have peak leverage ({pkpExt.LeverageEfficiency:F3}) and crisper pan ({pkpExt.PanSwayMult:F3} vs {pkmBare.PanSwayMult:F3})");
+        Assert(pkpExt.StaminaHoldMult > 1.10 && pkpExt.StaminaHoldMult < 1.20,
+            $"Extended 35cm modest deltoid cost (1.10..1.20x): got {pkpExt.StaminaHoldMult:F2}x");
+        // - Over-Extended (42 cm) loses leverage, softens damping, spikes stamina drain, and wobbles pan sway
+        Assert(wcOver.LeverageEfficiency < 0.90 && wcOver.LeverageEfficiency < pkpExt.LeverageEfficiency * 0.90,
+            $"Over-extended 42cm must lose recoil leverage: {wcOver.LeverageEfficiency:F3} vs {pkpExt.LeverageEfficiency:F3}");
+        Assert(wcOver.DampingEfficiency < 0.86, $"Over-extended arm must soften shoulder damping: {wcOver.DampingEfficiency:F3}");
+        Assert(wcOver.StaminaHoldMult > 1.32, $"Over-extended arm must spike deltoid fatigue: {wcOver.StaminaHoldMult:F2}x");
+        Assert(wcOver.PanSwayMult > 1.12, $"Over-extended arm must worsen pan tremor: {wcOver.PanSwayMult:F2}x");
+
+        // D. Stock Length-of-Pull (WeaponCustomizer StockAxialDeltaM) coupling
+        var extStockOver = SupportArmBiomechanics.Evaluate(0.350, stockAxialDeltaM: 0.06, hasStock: true, isPistol: false, isBullpup: false);
+        var colStockOk = SupportArmBiomechanics.Evaluate(0.400, stockAxialDeltaM: -0.04, hasStock: true, isPistol: false, isBullpup: false);
+        Assert(extStockOver.Zone == SupportArmZone.OverExtended,
+            $"Extending stock +6cm on a 35cm grip must push into OverExtended: got {extStockOver.ElbowAngleDeg:F1}d ({extStockOver.Zone})");
+        Assert(colStockOk.Zone == SupportArmZone.Extended,
+            $"Collapsing stock -4cm on a 40cm grip must pull back into Extended: got {colStockOk.ElbowAngleDeg:F1}d ({colStockOk.Zone})");
+
+        // E. End-to-end PhysicsSynthesizer + RecoilSimulator + WeaponHandlingModel integration
+        var (arSpec, arAmmo, arOptMods) = MakeM4A1();
+        arOptMods.BarrelLengthIn = 20.0;
+        arOptMods.PresetBarrelLengthIn = 20.0;
+        arOptMods.HandguardReachM = 0.35;
+        arOptMods.HasCustomForegripReach = true;
+
+        var (_, _, arOverMods) = MakeM4A1();
+        arOverMods.BarrelLengthIn = 20.0;
+        arOverMods.PresetBarrelLengthIn = 20.0;
+        arOverMods.HandguardReachM = 0.44;
+        arOverMods.HasCustomForegripReach = true;
+
+        var sOpt = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arOptMods, AdvancedMultipliers.Identity, false);
+        var sOver = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arOverMods, AdvancedMultipliers.Identity, false);
+        var sParity = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arOverMods, AdvancedMultipliers.Identity, strictSandboxParity: true);
+
+        Assert(sParity.SupportArm.Zone == SupportArmZone.Unstocked && Math.Abs(sParity.SupportArm.LeverageEfficiency - 1.0) < 1e-12,
+            "strictSandboxParity must keep SupportArm strictly neutral");
+        Assert(sOpt.SupportArm.Zone == SupportArmZone.Extended && sOver.SupportArm.Zone == SupportArmZone.OverExtended,
+            $"Synthesizer must classify 35cm={sOpt.SupportArm.Zone} vs 44cm={sOver.SupportArm.Zone}");
+        Assert(sOver.HandLeverage < sOpt.HandLeverage,
+            $"Over-extended 44cm ({sOver.HandLeverage:F3}x) must have lower effective leverage than 35cm ({sOpt.HandLeverage:F3}x)");
+
+        double RunBurstClimb(WeaponModInput m)
+        {
+            var sim = new RecoilSimulator(arSpec, arAmmo, m, seed: 42, strictSandboxParity: false);
+            for (int i = 0; i < 15; i++)
+            {
+                sim.FireShot();
+                for (int t = 0; t < 4; t++) sim.Step(0.01875, isTriggerHeld: true);
+            }
+            for (int t = 0; t < 40; t++) sim.Step(0.02, isTriggerHeld: false);
+            return sim.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+        }
+        double climbOpt = RunBurstClimb(arOptMods);
+        double climbOver = RunBurstClimb(arOverMods);
+        Assert(climbOver > climbOpt * 1.08,
+            $"Hyper-extended 44cm arm must climb noticeably more than 35cm sweet spot: {climbOver:F2}d vs {climbOpt:F2}d");
+
+        double holdOpt = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in sOpt, 52.0, false, 1.0);
+        double holdOver = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in sOver, 52.0, false, 1.0);
+        Assert(holdOver < holdOpt * 0.85,
+            $"Hyper-extended 44cm arm must drain standing ADS stamina noticeably faster: {holdOver:F1}s vs {holdOpt:F1}s");
+
+        Console.WriteLine($"[PASS] Support-Arm Biomechanics (PMC skeleton.bundle): PKM={pkmBare.ElbowAngleDeg:F0}d({pkmBare.StaminaHoldMult:F2}x stm) M4={m4Opt.ElbowAngleDeg:F0}d PKP={pkpExt.ElbowAngleDeg:F0}d({pkpExt.LeverageEfficiency:F2}x lev) WC44={sOver.SupportArm.ElbowAngleDeg:F0}d(+{sOver.SupportArm.OverExtensionM * 100:F1}cm OVER -> climb {climbOpt:F1}->{climbOver:F1}d, hold {holdOpt:F0}->{holdOver:F0}s)!");
     }
 }

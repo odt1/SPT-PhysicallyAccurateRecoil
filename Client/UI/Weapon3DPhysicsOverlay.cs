@@ -209,7 +209,18 @@ internal static class Weapon3DPhysicsOverlay
             : "Bolt Action (No BCG)";
         _comLabel = $"3D CoM ({s.ComXMeters * 100:+0.0;-0.0;0}, {s.ComYMeters * 100:+0.0;-0.0;0}cm) | Bal {s.StandingCantileverNm:F0}Nm";
         _leverLabel = $"h = {s.BoreOffsetM * 1000:F1}mm ({s.StockCoupling * 100:0}% lock)";
-        _handLabel = $"Reach {s.EffectiveHandguardReachM * 100:F0}cm ({d.SupportHandTag}, {s.HandLeverage:F2}x)";
+        if (s.SupportArm.Zone == SupportArmZone.OverExtended)
+        {
+            _handLabel = $"Reach {s.EffectiveHandguardReachM * 100:F0}cm | Elbow {s.SupportArm.ElbowAngleDeg:F0}d OVER +{s.SupportArm.OverExtensionM * 100:F1}cm! ({s.HandLeverage:F2}x)";
+        }
+        else if (s.SupportArm.Zone != SupportArmZone.Unstocked)
+        {
+            _handLabel = $"Reach {s.EffectiveHandguardReachM * 100:F0}cm | Elbow {s.SupportArm.ElbowAngleDeg:F0}d {s.SupportArm.Zone} ({s.HandLeverage:F2}x)";
+        }
+        else
+        {
+            _handLabel = $"Reach {s.EffectiveHandguardReachM * 100:F0}cm ({d.SupportHandTag}, {s.HandLeverage:F2}x)";
+        }
         _asymLabel = Math.Abs(s.AsymYawLeverM) > 0.001
             ? $"Side Pull {(s.AsymYawLeverM < 0 ? "L" : "R")} {Math.Abs(s.AsymYawLeverM) * 1000:F1}mm"
             : string.Empty;
@@ -334,11 +345,12 @@ internal static class Weapon3DPhysicsOverlay
         // 3. Firing-Hand <-> Support-Hand Reach Line (tracks WeaponCustomizer slides live!)
         if (d.HasHands && Project(d.FiringHandLocal, out Vector2 pRightH) && Project(d.SupportHandLocal, out Vector2 pLeftH))
         {
-            DrawLine(pRightH, pLeftH, 2.2f * uiScale, ColHands);
-            DrawDot(pRightH, 4.5f * uiScale, ColHands);
-            DrawDot(pLeftH, 5.5f * uiScale, ColHands);
+            Color handCol = s.SupportArm.Zone == SupportArmZone.OverExtended ? ColTopHeavy : ColHands;
+            DrawLine(pRightH, pLeftH, 2.2f * uiScale, handCol);
+            DrawDot(pRightH, 4.5f * uiScale, handCol);
+            DrawDot(pLeftH, 5.5f * uiScale, handCol);
             Vector2 midH = (pRightH + pLeftH) * 0.5f + new Vector2(0f, 14f * uiScale);
-            DrawTag(midH, _handLabel, ColHands, uiScale);
+            DrawTag(midH, _handLabel, handCol, uiScale);
         }
 
         // 4. Reciprocating BCG Mass Stroke (animated pulse along real BCG axis!)

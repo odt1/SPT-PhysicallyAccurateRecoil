@@ -408,6 +408,7 @@ public sealed class AdvancedMultipliers
     public double InertiaClimbResist { get; set; } = 1.0;
     public double StandingBalanceScale { get; set; } = 1.0;
     public double BoreComShiftScale { get; set; } = 1.0;
+    public double SupportArmBiomechScale { get; set; } = 1.0;
     public double StanceBonusScale { get; set; } = 1.0;
     public double HipfirePenaltyScale { get; set; } = 1.0;
     public double MovementPenaltyScale { get; set; } = 1.0;
@@ -478,6 +479,7 @@ public readonly struct WeaponPhysicsSnapshot
     public readonly double KeelStabilityBonus;
     public readonly double AsymYawLeverM;
     public readonly bool UsedMeasured3DMass;
+    public readonly SupportArmEvaluation SupportArm;
     public readonly double ErgoFactor;
     public readonly double CheekShockFactor;
     public readonly double BlastConcussion;
@@ -552,7 +554,8 @@ public readonly struct WeaponPhysicsSnapshot
         double topHeavyLoad = 0.0,
         double keelStabilityBonus = 0.0,
         double asymYawLeverM = 0.0,
-        bool usedMeasured3DMass = false)
+        bool usedMeasured3DMass = false,
+        SupportArmEvaluation supportArm = default)
     {
         WeaponMassKg = weaponMassKg;
         PitchInertia = pitchInertia;
@@ -595,6 +598,7 @@ public readonly struct WeaponPhysicsSnapshot
         KeelStabilityBonus = keelStabilityBonus;
         AsymYawLeverM = asymYawLeverM;
         UsedMeasured3DMass = usedMeasured3DMass;
+        SupportArm = supportArm.ElbowAngleDeg > 0.0 ? supportArm : SupportArmEvaluation.Neutral;
         ErgoFactor = ergoFactor;
         CheekShockFactor = cheekShockFactor;
         BlastConcussion = blastConcussion;

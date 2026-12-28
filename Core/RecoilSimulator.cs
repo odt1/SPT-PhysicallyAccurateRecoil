@@ -1110,17 +1110,20 @@ public sealed class RecoilSimulator
         double iY = s.YawInertia + armYawInertia * mM;
         double iR = s.RollInertia + 0.015 * mM;
 
+        double armDamp = StrictSandboxParity
+            ? 1.0
+            : (1.0 + (s.SupportArm.DampingEfficiency - 1.0) * (Operator.Stance == Stance.BipodLoaded ? 0.5 : 1.0));
         double kZ = kZ0 * (1.0 + Math.Min(12.0, 3200.0 * _z * _z));
-        double cZ = 2.0 * 0.76 * Math.Sqrt(kZ0 * mEff) * cM * (1.0 + s.ButtpadDampingBonus);
+        double cZ = 2.0 * 0.76 * Math.Sqrt(kZ0 * mEff) * cM * (1.0 + s.ButtpadDampingBonus) * armDamp;
 
         double ergoDampBoost = StrictSandboxParity
             ? (0.88 + 0.12 * effErgoFactor)
             : (0.94 + 0.12 * (effErgo / 100.0));
         double kP = kP0 * (1.0 + Math.Min(15.0, 18.0 * _pitch * _pitch));
-        double cP = 2.0 * 0.68 * Math.Sqrt(kP0 * iP) * cM * ergoDampBoost;
+        double cP = 2.0 * 0.68 * Math.Sqrt(kP0 * iP) * cM * ergoDampBoost * armDamp;
 
         double kY = kY0 * (1.0 + Math.Min(15.0, 20.0 * _yaw * _yaw));
-        double cY = 2.0 * 0.70 * Math.Sqrt(kY0 * iY) * cM * (StrictSandboxParity ? 1.0 : ergoDampBoost);
+        double cY = 2.0 * 0.70 * Math.Sqrt(kY0 * iY) * cM * (StrictSandboxParity ? 1.0 : ergoDampBoost) * armDamp;
 
         double kR0 = 8.0 * ctrlYaw;
         double cR = 2.0 * 0.65 * Math.Sqrt(kR0 * iR) * cM;

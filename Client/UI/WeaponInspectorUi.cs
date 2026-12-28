@@ -1002,6 +1002,17 @@ internal static class WeaponInspectorUi
             ? $", {FormatForegripStyleShort(s.ActiveForegripStyle)}{(s.ActiveForegripPose.IsMeasured3D ? " 3D" : "")}"
             : string.Empty;
         sb.Append($"- Foregrip: <b>{d.ForegripItemName}</b> (<b>{s.HandLeverage:0.00}x</b> V / <b>{s.HandLeverageYaw:0.00}x</b> H at <b>{s.EffectiveHandguardReachM * 100.0:0} cm</b> reach{gripStyleNote})\n");
+        if (s.SupportArm.Zone != SupportArmZone.Unstocked)
+        {
+            SupportArmEvaluation arm = s.SupportArm;
+            double maxCm = SupportArmBiomechanics.MaxPracticalButtstockToGripZM * 100.0;
+            string armTone = arm.Zone == SupportArmZone.OverExtended ? HexWorse
+                : (arm.Zone == SupportArmZone.Optimal || arm.Zone == SupportArmZone.Extended ? HexGood : HexAccent);
+            sb.Append($"- Support arm: <color={armTone}><b>{arm.ElbowAngleDeg:0} deg ({arm.Zone})</b></color> ({arm.ShoulderToHandZM * 100.0:0.0}/{maxCm:0.0} cm max)");
+            if (arm.Zone == SupportArmZone.OverExtended)
+                sb.Append($" <color={HexWorse}>[+{arm.OverExtensionM * 100.0:0.0} cm over PMC reach - leverage & damping drop!]</color>");
+            sb.Append('\n');
+        }
         if (s.HasButtpad || s.ActiveBufferTubeTier >= BufferTubeTier.Enhanced)
         {
             sb.Append("- Stock tuning: ");
@@ -1107,6 +1118,24 @@ internal static class WeaponInspectorUi
             if (shotDrain > 0.02)
                 sb.Append($" | Fire drain: -{shotDrain:F2}/rd (minimal mounted/bipod)");
             sb.Append('\n');
+        }
+
+        if (s.SupportArm.Zone != SupportArmZone.Unstocked)
+        {
+            SupportArmEvaluation arm = s.SupportArm;
+            double maxCm = SupportArmBiomechanics.MaxPracticalButtstockToGripZM * 100.0;
+            string armTone = arm.Zone == SupportArmZone.OverExtended ? HexWorse
+                : (arm.Zone == SupportArmZone.Optimal || arm.Zone == SupportArmZone.Tucked ? HexGood : HexAccent);
+            string armSummary = arm.Zone switch
+            {
+                SupportArmZone.Tucked => $"bicep stack ({arm.StaminaHoldMult:0.00}x drain, {arm.AdsSpeedMult * 100.0:0}% ADS)",
+                SupportArmZone.Compact => $"compact ({arm.StaminaHoldMult:0.00}x drain, {arm.AdsSpeedMult * 100.0:0}% ADS)",
+                SupportArmZone.Optimal => $"balanced sweet spot ({arm.PanSwayMult:0.00}x pan sway)",
+                SupportArmZone.Extended => $"crisp braking ({arm.PanSwayMult:0.00}x pan, {arm.StaminaHoldMult:0.00}x drain)",
+                SupportArmZone.OverExtended => $"OVER +{arm.OverExtensionM * 100.0:0.0} cm! ({arm.StaminaHoldMult:0.00}x drain, {arm.LeverageEfficiency:0.00}x ctrl)",
+                _ => string.Empty,
+            };
+            sb.Append($"- <b>Support Arm:</b> <color={armTone}>{arm.ElbowAngleDeg:0} deg {arm.Zone}</color> ({arm.ShoulderToHandZM * 100.0:0.0}/{maxCm:0.0} cm) - {armSummary}\n");
         }
 
         if (Math.Abs(s.AsymYawLeverM) > 0.001)
