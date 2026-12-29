@@ -1141,7 +1141,7 @@ internal static partial class RecoilController
             Simulator.FireShot(shotScale);
             _liveWeaponDrawSettled = true;
             ApplyDynamicFiringStaminaDrain(shotScale);
-            _burstShots++;
+            _burstShots += isDuplet ? 2 : 1;
             _burstIdleTimer = 0.0;
             BurstVersion++;
             _consecutiveErrors = 0;

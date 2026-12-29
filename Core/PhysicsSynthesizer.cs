@@ -11,7 +11,7 @@ namespace PhysicallyAccurateRecoil.Core;
 public static class PhysicsSynthesizer
 {
     public const double DefaultErgoInfluenceHalfSpan = 0.04;
-    private const double MuzzleBrakeMaxGasCut = 0.78;
+    private const double MuzzleBrakeMaxGasCut = 0.82;
     private const double CompensatorMaxPortFrac = 0.014;
     private const double SuppressorMaxGasCut = 0.55;
     private const double StockBaseQuality = 0.79;
@@ -398,10 +398,21 @@ public static class PhysicsSynthesizer
                 // cancellation than compact 90-deg carbine side-baffle brakes.
                 double amrBrakeBlend = SupportArmBiomechanics.SmoothStep01((pGasRaw - 8.0) / 8.0)
                     * SupportArmBiomechanics.SmoothStep01((muzzleWt - 0.16) / 0.16);
-                double effBrakeMaxCut = MuzzleBrakeMaxGasCut + 0.22 * amrBrakeBlend;
-                double brakeFloor = Math.Min(0.28 + 0.10 * amrBrakeBlend, effBrakeMaxCut);
-                brakeGasEff = brakeFloor + (effBrakeMaxCut - brakeFloor) * (1.0 - Math.Exp(-muzzleMag / 0.078));
-                compPortFrac = Math.Min(CompensatorMaxPortFrac * 0.50, muzzleMag * 0.07);
+                double effBrakeMaxCut = MuzzleBrakeMaxGasCut + 0.18 * amrBrakeBlend;
+                // Smooth Hill ramp cleanly separates modest OEM/WWII slotted brakes (-5%..-7%: ~25-40% gas cut,
+                // e.g. AK-74 / SVT-40 / AVT-40) from modern multi-baffle competition tank brakes (-10%..-14%:
+                // ~59-72% gas cut, e.g. DTK-1 / JP Tactical / RRD-4C), while massive AMR brakes keep high
+                // swept-baffle efficiency via amrBrakeBlend.
+                double brakeFloor = Math.Min(0.12 + 0.26 * amrBrakeBlend, effBrakeMaxCut);
+                double brakeRatio = Math.Max(0.0, muzzleMag) / 0.082;
+                double brakePow = Math.Pow(brakeRatio, 3.6);
+                double brakeHill = brakePow / (1.0 + brakePow);
+                double amrCurve = 1.0 - Math.Exp(-muzzleMag / 0.078);
+                double effBrakeCurve = brakeHill + (amrCurve - brakeHill) * amrBrakeBlend;
+                brakeGasEff = brakeFloor + (effBrakeMaxCut - brakeFloor) * effBrakeCurve;
+                // Pure side-baffle brakes vent symmetrically left/right with minimal vertical jetting compared to
+                // dedicated top-port Compensators, avoiding phantom anti-climb downforce on long WWII rifles.
+                compPortFrac = Math.Min(CompensatorMaxPortFrac * 0.22, muzzleMag * 0.025);
                 blastConcussion *= 1.45;
                 break;
             case MuzzleType.Compensator:

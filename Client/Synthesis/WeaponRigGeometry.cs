@@ -27,6 +27,44 @@ internal static partial class EftWeaponSynthesizer
     private static readonly List<(double Fwd, double YRel, bool ValidVerticalSlice)> ButtpadStockCornersBuffer = new(64);
     private static readonly List<(double Fwd, double YRel, bool ValidVerticalSlice)> ButtpadDedicatedCornersBuffer = new(32);
     private static readonly List<MeshFilter> OwnMeshFilterBuffer = new(16);
+    private static readonly HashSet<Transform> ButtpadSlotSocketBonesBuffer = new();
+    private static readonly HashSet<Transform> MassLoopSlotSocketBonesBuffer = new();
+    private static readonly HashSet<Transform> OverlaySlotSocketBonesBuffer = new();
+
+    /// <summary>
+    /// Populates <paramref name="target"/> with every real child <see cref="Slot"/> socket transform registered in
+    /// <paramref name="ccv"/> so own-mesh walkers stop strictly at nested attachment slots (e.g. <c>mod_pistol_grip</c>)
+    /// while traversing BSG's internal animation/mesh nodes that also start with <c>mod_</c> (such as Benelli M3's
+    /// <c>mod_stock_position</c>, RPD's <c>mod_cover_part_000</c>, and VPO-101's <c>mod_barrel_vpo101_std_LOD0</c>).
+    /// </summary>
+    internal static HashSet<Transform>? CollectSlotSocketBones(ContainerCollectionView? ccv, HashSet<Transform> target)
+    {
+        target.Clear();
+        if (ccv == null || ccv.ContainerBones == null)
+            return null;
+        try
+        {
+            foreach (var kv in ccv.ContainerBones)
+            {
+                if (kv.Key is Slot && kv.Value != null && kv.Value.Bone != null)
+                    target.Add(kv.Value.Bone);
+            }
+        }
+        catch { }
+        return target.Count > 0 ? target : null;
+    }
+
+    private static bool IsNestedAttachmentSocket(Transform ch, Transform rootModBone, HashSet<Transform>? slotSocketBones)
+    {
+        if (ReferenceEquals(ch, rootModBone))
+            return false;
+        if (slotSocketBones != null)
+            return slotSocketBones.Contains(ch);
+        string nm = ch.name;
+        return nm.StartsWith("mod_", StringComparison.OrdinalIgnoreCase)
+            && !nm.EndsWith("_position", StringComparison.OrdinalIgnoreCase)
+            && nm.IndexOf("LOD", StringComparison.OrdinalIgnoreCase) < 0;
+    }
 
     /// <summary>
     /// Walks localPosition/localRotation/localScale from <paramref name="child"/> strictly below
@@ -86,7 +124,12 @@ internal static partial class EftWeaponSynthesizer
         return cur == ancestor;
     }
 
-    private static void CollectOwnActiveMeshFilters(Transform? t, List<MeshFilter> output, int depth)
+    private static void CollectOwnActiveMeshFilters(
+        Transform? t,
+        Transform rootModBone,
+        HashSet<Transform>? slotSocketBones,
+        List<MeshFilter> output,
+        int depth)
     {
         if (t == null || !t.gameObject.activeInHierarchy || depth > 8)
             return;
@@ -99,10 +142,10 @@ internal static partial class EftWeaponSynthesizer
         for (int i = 0; i < count; i++)
         {
             Transform ch = t.GetChild(i);
-            // Do not cross into child attachment sockets (mod_*)
-            if (ch.name.StartsWith("mod_", StringComparison.OrdinalIgnoreCase))
+            // Stop strictly at nested attachment Slot sockets (never at internal mod_*_position animation bones!)
+            if (IsNestedAttachmentSocket(ch, rootModBone, slotSocketBones))
                 continue;
-            CollectOwnActiveMeshFilters(ch, output, depth + 1);
+            CollectOwnActiveMeshFilters(ch, rootModBone, slotSocketBones, output, depth + 1);
         }
     }
 
@@ -134,6 +177,7 @@ internal static partial class EftWeaponSynthesizer
         {
             ButtpadStockCornersBuffer.Clear();
             ButtpadDedicatedCornersBuffer.Clear();
+            HashSet<Transform>? slotSocketBones = CollectSlotSocketBones(ccv, ButtpadSlotSocketBonesBuffer);
             double stockMinFwd = double.PositiveInfinity;
             double dedicatedMinFwd = double.PositiveInfinity;
 
@@ -147,7 +191,7 @@ internal static partial class EftWeaponSynthesizer
                 }
 
                 OwnMeshFilterBuffer.Clear();
-                CollectOwnActiveMeshFilters(stockBone, OwnMeshFilterBuffer, 0);
+                CollectOwnActiveMeshFilters(stockBone, stockBone, slotSocketBones, OwnMeshFilterBuffer, 0);
                 if (OwnMeshFilterBuffer.Count == 0)
                     continue;
 
@@ -278,6 +322,7 @@ internal static partial class EftWeaponSynthesizer
             ButtpadStockCornersBuffer.Clear();
             ButtpadDedicatedCornersBuffer.Clear();
             OwnMeshFilterBuffer.Clear();
+            ButtpadSlotSocketBonesBuffer.Clear();
         }
     }
 
@@ -286,8 +331,12 @@ internal static partial class EftWeaponSynthesizer
     /// (stopping at nested <c>mod_*</c> child sockets so sub-attachments don't pull the parent's centroid)
     /// in rigid <paramref name="weaponTf"/> local meter coordinates, propagating intermediate prefab scales.
     /// </summary>
-    internal static bool TryGetModOwnMeshCenterRigid(Transform modBone, Transform weaponTf, out Vector3 rigidCenter)
-        => TryGetModOwnMeshCenterRigid(modBone, weaponTf, Vector3.zero, out rigidCenter, out _);
+    internal static bool TryGetModOwnMeshCenterRigid(
+        Transform modBone,
+        Transform weaponTf,
+        out Vector3 rigidCenter,
+        HashSet<Transform>? slotSocketBones = null)
+        => TryGetModOwnMeshCenterRigid(modBone, weaponTf, Vector3.zero, out rigidCenter, out _, slotSocketBones);
 
     /// <summary>
     /// Overload that also measures the combined axial AABB span along <paramref name="fwdLocal"/> (meters),
@@ -300,7 +349,8 @@ internal static partial class EftWeaponSynthesizer
         Transform weaponTf,
         Vector3 fwdLocal,
         out Vector3 rigidCenter,
-        out double axialSpanM)
+        out double axialSpanM,
+        HashSet<Transform>? slotSocketBones = null)
     {
         rigidCenter = Vector3.zero;
         axialSpanM = 0.0;
@@ -389,8 +439,8 @@ internal static partial class EftWeaponSynthesizer
             for (int i = 0; i < count; i++)
             {
                 Transform ch = t.GetChild(i);
-                // Do not cross into child attachment sockets (mod_*)
-                if (ch.name.StartsWith("mod_", StringComparison.OrdinalIgnoreCase))
+                // Stop strictly at nested attachment Slot sockets (never at internal mod_*_position animation bones!)
+                if (IsNestedAttachmentSocket(ch, modBone, slotSocketBones))
                     continue;
                 WalkOwn(ch, depth + 1);
             }

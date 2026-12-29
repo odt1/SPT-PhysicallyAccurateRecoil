@@ -889,7 +889,7 @@
     const vGas = 1080 + 400 * clamp((pr.velMps - 320) / 530, 0, 1);
     const pGasRaw = (pr.powderG / 1000) * vGas;
     let gasCut = 0.03, compFrac = 0, bp = 0;
-    if (muz === 'brake') { gasCut = 0.80; compFrac = 0.006; }
+    if (muz === 'brake') { gasCut = 0.68; compFrac = 0.0025; }
     else if (muz === 'comp') { gasCut = 0.52; compFrac = 0.015; }
     else if (muz === 'supp') { gasCut = 0.40; bp = 0.35; }
     else if (muz === 'flow') { gasCut = 0.28; bp = 0.09; }

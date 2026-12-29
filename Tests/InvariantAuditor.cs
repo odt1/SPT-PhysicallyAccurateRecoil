@@ -1360,6 +1360,74 @@ internal static class InvariantAuditor
                 $"h_Tpl={sTpl.BoreOffsetM * 1000:F1}mm | h(50mm)={s50.BoreOffsetM * 1000:F1}mm (dh={jump50Mm:F1}mm <=1.5mm) | h(74mm)={s74.BoreOffsetM * 1000:F1}mm (dh={jump74Mm:F1}mm <=5.0mm)");
         }
 
+        // 47. MuzzleBrake Factory vs Competition Tier Separation & AVT-40 Full-Auto Authenticity
+        {
+            var avtSpec = new WeaponArchetype { Name = "AVT-40", Action = ActionType.ShortStrokePiston, Rpm = 750, BoreOffsetInlineM = 0.021, BcgMassKg = 0.52, BcgHeightOffsetM = 0.007, BcgTravelM = 0.115, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.DropComb };
+            var t46m = new AmmoPhysicsInput { Name = "T-46M", Caliber = "Caliber762x54R", BulletMassGrams = 9.6, InitialSpeedMps = 800.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.92 };
+            var lps = new AmmoPhysicsInput { Name = "LPS", Caliber = "Caliber762x54R", BulletMassGrams = 9.6, InitialSpeedMps = 865.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.92 };
+            WeaponModInput MakeAvt(double brakeRec) => new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.59, AmmoMassKg = 0.35,
+                BarrelLengthIn = 24.6, PresetBarrelLengthIn = 24.6, RefBarrelLengthIn = 24.6, BarrelWeightKg = 1.33,
+                MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = brakeRec, MuzzleWeightKg = 0.07,
+                StockType = StockType.DropComb, StockRecoilPct = -18.0, StockWeightKg = 0.85,
+                MeasuredLopM = 0.322, MeasuredMuzzleDistM = 1.166, HandguardReachM = 0.316, TotalErgonomics = 26,
+                Mass3D = new MassDistribution3D(6, 2.70, 0, -0.10, 1.52, 0.003, 0.005, 1.14, 0, -0.07, 0.44, 0.40, 0, 0.5, 0, false, 0, -0.015, true, 0, 0, 0)
+            };
+
+            var sOem = PhysicsSynthesizer.Synthesize(avtSpec, t46m, MakeAvt(-7.0));
+            var sComp = PhysicsSynthesizer.Synthesize(avtSpec, t46m, MakeAvt(-12.0));
+            double RunAvt15(AmmoPhysicsInput am)
+            {
+                var sim = new RecoilSimulator(avtSpec, am, MakeAvt(-7.0), seed: 47);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = true;
+                int steps = Math.Max(1, (int)Math.Round((60.0 / 750.0) / (1.0 / 240.0)));
+                double camP = 0.0;
+                for (int s = 0; s < 15; s++)
+                {
+                    sim.FireShot();
+                    for (int k = 0; k < steps; k++) camP += sim.Step(1.0 / 240.0, s < 14).DeltaCamPitchDeg;
+                }
+                for (int k = 0; k < 240; k++) camP += sim.Step(1.0 / 240.0, false).DeltaCamPitchDeg;
+                return camP / 15.0;
+            }
+            double t46PerRd = RunAvt15(t46m);
+            double lpsPerRd = RunAvt15(lps);
+            bool ok = sOem.BrakeReductionPct >= 10.0 && sOem.BrakeReductionPct <= 15.5
+                && sComp.BrakeReductionPct >= sOem.BrakeReductionPct + 6.0
+                && sOem.CompTorqueNms <= 0.012
+                && t46PerRd >= 1.25 && lpsPerRd >= 1.50;
+            Record("MuzzleBrake Factory vs Competition Tiers & AVT-40 Full-Auto Authenticity", ok,
+                $"SVT(-7%)=-{sOem.BrakeReductionPct:F1}% (comp={sOem.CompTorqueNms:F4}) vs Comp(-12%)=-{sComp.BrakeReductionPct:F1}% | AVT-40 15rd Stand: T-46M={t46PerRd:F2}d/rd (>=1.25), LPS={lpsPerRd:F2}d/rd (>=1.50)");
+        }
+
+        // 48. Heavy AMR Normal Scope TopHeavy Bound (AK-50 14.5kg + 1.34kg ATACR must not hit 100% TopH)
+        {
+            var ak50Spec = new WeaponArchetype { Name = "AK-50", Action = ActionType.LongStrokePiston, Rpm = 30, BoreOffsetInlineM = 0.020, BcgMassKg = 1.40, BcgHeightOffsetM = 0.008, BcgTravelM = 0.145, RefBarrelLengthIn = 24.0, DefaultStockType = StockType.Inline, HasIntegralStock = true };
+            var mk211 = new AmmoPhysicsInput { Name = "Mk211", Caliber = "Caliber127x99", BulletMassGrams = 44.0, InitialSpeedMps = 905.0, CartridgeWeightKg = 0.115, BulletDiameterMm = 12.95 };
+            double optMyy = 1.34 * 0.095 * 0.095;
+            var ak50Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 14.49, BarrelLengthIn = 24.1, PresetBarrelLengthIn = 24.1, RefBarrelLengthIn = 24.1,
+                MeasuredMuzzleDistM = 1.213, MeasuredLopM = 0.320,
+                MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -8.0, MuzzleWeightKg = 0.22,
+                StockType = StockType.Inline, StockRecoilPct = -22.0, OpticWeightKg = 1.34,
+                HandguardReachM = 0.331, TotalErgonomics = 22, AmmoMassKg = 0.55,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 7, fixedModMassKg: 6.40,
+                    sumMx: 0.0, sumMy: 1.34 * 0.095 + 1.64 * 0.035 + 0.73 * 0.030 - 0.55 * 0.09, sumMz: 6.40 * 0.56,
+                    sumMxx: 0.006, sumMyy: optMyy + 1.64 * 0.0012 + 0.73 * 0.0009, sumMzz: 6.40 * 0.44,
+                    magX: 0.0, magY: -0.09, magZ: 0.46, receiverZ: 0.41,
+                    aboveBoreMassKg: 1.34, belowBoreMassKg: 0.55, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: false, aboveBoreMy: 1.34 * 0.095, aboveBoreMyy: optMyy)
+            };
+            var sn = PhysicsSynthesizer.Synthesize(ak50Spec, mk211, ak50Mods);
+            bool ok = sn.TopHeavyLoad >= 0.20 && sn.TopHeavyLoad <= 0.60;
+            Record("Heavy AMR Single-Optic TopHeavy Bound (AK-50 14.5kg + 1.34kg ATACR)", ok,
+                $"AK-50(14.5kg, 1.34kg optic, CoM.Y={sn.ComYMeters * 100:+0.0;-0.0}cm): TopH={sn.TopHeavyLoad * 100:F0}% (expected 20..60%, never 100%!)");
+        }
+
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");
         return (strict && failed > 0) ? 1 : 0;
     }

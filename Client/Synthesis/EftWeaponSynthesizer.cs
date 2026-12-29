@@ -1322,6 +1322,7 @@ internal static partial class EftWeaponSynthesizer
                             double magX = 0.0, magY = -0.065, magZ = SafeMath.Clamp(receiverZ + (arch.IsBullpup ? -0.07 : 0.04), 0.04, measuredMuzzleDist);
                             bool hasMagBone = false;
                             double aboveBoreKg = 0.0, aboveBoreMy = 0.0, aboveBoreMyy = 0.0, belowBoreKg = 0.0, offAxisKg = 0.0, sideRailMx = 0.0;
+                            HashSet<Transform>? massSlotBones = CollectSlotSocketBones(ccv, MassLoopSlotSocketBonesBuffer);
 
                             for (int i = 0; i < allMods.Count; i++)
                             {
@@ -1343,7 +1344,7 @@ internal static partial class EftWeaponSynthesizer
                                 // item's mesh center never contaminates the hovered part's 3D mass placement.
                                 Vector3 modPos = Vector3.zero;
                                 double modSpanM = 0.0;
-                                bool usedMeshCenter = modSameItem && TryGetModOwnMeshCenterRigid(modBone, weaponTf, fwdLocal, out modPos, out modSpanM);
+                                bool usedMeshCenter = modSameItem && TryGetModOwnMeshCenterRigid(modBone, weaponTf, fwdLocal, out modPos, out modSpanM, massSlotBones);
                                 if (!usedMeshCenter && !TryGetRigidTransformRelativeTo(modBone, weaponTf, out modPos, out _))
                                     continue;
 
@@ -1426,7 +1427,14 @@ internal static partial class EftWeaponSynthesizer
                                 sumMyy += modWt * (my * my);
                                 sumMzz += modWt * (mz * mz);
 
-                                if (my > 0.025)
+                                // Gate dedicated above-bore top-heavy mass/inertia strictly on mounted above-bore gear
+                                // (optics, mounts, rail lasers/lights) so structural upper receivers (e.g. AK-50 1.64 kg
+                                // dust cover) and top gas blocks (0.73 kg) never impersonate a multi-kilogram optic tower.
+                                bool isAboveBoreGear = m is SightMod
+                                    || m is TacticalCombo
+                                    || m is Flashlight
+                                    || (m is Mount && !ReferenceEquals(m, pistolFrameCompMount) && !stockSubtreeMods.Contains(m));
+                                if (my > 0.025 && isAboveBoreGear)
                                 {
                                     aboveBoreKg += modWt;
                                     aboveBoreMy += modWt * my;
@@ -1494,6 +1502,10 @@ internal static partial class EftWeaponSynthesizer
         catch
         {
             geoSource = "Template(Fallback)";
+        }
+        finally
+        {
+            MassLoopSlotSocketBonesBuffer.Clear();
         }
 
         // 6. Live magazine / chamber ammo weight (sums exact mixed-mag cartridge weights with zero LINQ; TotalWeaponWeightKg includes it!)

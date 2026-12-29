@@ -375,6 +375,7 @@ internal static partial class EftWeaponSynthesizer
                 ? Vector3.Dot(firingHandLocal - pivotBoreLocal, fwdLocal)
                 : (float)SafeMath.Clamp(snapshot.ComZMeters * 0.75, 0.12, snapshot.MuzzleDistM * 0.70);
 
+            HashSet<Transform>? overlaySlotBones = CollectSlotSocketBones(ccv, OverlaySlotSocketBonesBuffer);
             float recZ;
             if (arch.IsBullpup)
             {
@@ -389,7 +390,7 @@ internal static partial class EftWeaponSynthesizer
                         && TryFindModBone(ccv, magMod, weapon, false, out Transform? magBone, out _) && magBone != null)
                     {
                         Vector3 magCenter;
-                        if (TryGetModOwnMeshCenterRigid(magBone, weaponTf, out magCenter)
+                        if (TryGetModOwnMeshCenterRigid(magBone, weaponTf, out magCenter, overlaySlotBones)
                             || TryGetRigidTransformRelativeTo(magBone, weaponTf, out magCenter, out _))
                         {
                             float magZ = Vector3.Dot(magCenter - pivotBoreLocal, fwdLocal);
@@ -426,7 +427,7 @@ internal static partial class EftWeaponSynthesizer
                 if (!TryFindModBone(ccv, m, weapon, false, out Transform? bone, out _) || bone == null)
                     continue;
 
-                bool usedMesh = TryGetModOwnMeshCenterRigid(bone, weaponTf, out Vector3 loc);
+                bool usedMesh = TryGetModOwnMeshCenterRigid(bone, weaponTf, out Vector3 loc, overlaySlotBones);
                 if (!usedMesh)
                     loc = weaponTf.InverseTransformPoint(bone.position);
 
@@ -511,6 +512,10 @@ internal static partial class EftWeaponSynthesizer
         catch
         {
             return null;
+        }
+        finally
+        {
+            OverlaySlotSocketBonesBuffer.Clear();
         }
     }
 }

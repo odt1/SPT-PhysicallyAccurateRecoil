@@ -63,6 +63,7 @@ internal static class RaidLogAnalyzer
         public double NetClimb;
         public double NetYaw;
         public double EndSplit;
+        public double ActiveFreeRecoilJ;
     }
 
     private sealed class WeaponSummary
@@ -105,7 +106,7 @@ internal static class RaidLogAnalyzer
         RegexOptions.Compiled);
 
     private static readonly Regex RxAmmoSwap = new(
-        @"\[AmmoSwap\]\s+(?<name>.+?)\s+->\s+(?<ammo>.+?)\s+\((?<tpl>[^,]+),\s*(?<cal>[^\)]+)\)",
+        @"\[AmmoSwap\]\s+(?<name>.+?)\s+->\s+(?<ammo>.+?)\s+\((?<tpl>[^,]+),\s*(?<cal>[^\)]+)\)(?:.*?E_r=(?<er>[\d\.]+)J)?",
         RegexOptions.Compiled);
 
     private static readonly Regex RxBurst = new(
@@ -275,7 +276,14 @@ internal static class RaidLogAnalyzer
                 string wn = mas.Groups["name"].Value.Trim();
                 string an = mas.Groups["ammo"].Value.Trim();
                 string cal = mas.Groups["cal"].Value.Trim();
-                GetOrAdd(wn).AmmoSwaps.Add($"{an} ({cal})");
+                var wsSwap = GetOrAdd(wn);
+                wsSwap.AmmoSwaps.Add($"{an} ({cal})");
+                if (mas.Groups["er"].Success)
+                {
+                    double swapEr = ParseD(mas.Groups["er"].Value);
+                    if (wsSwap.Last3DRigid != null) wsSwap.Last3DRigid.FreeRecoilJ = swapEr;
+                    else if (wsSwap.LastTemplate != null) wsSwap.LastTemplate.FreeRecoilJ = swapEr;
+                }
                 totalAmmoSwaps++;
                 continue;
             }
@@ -297,6 +305,8 @@ internal static class RaidLogAnalyzer
                 }
                 string stance = meta.Split(',')[0].Trim();
 
+                var wsBurst = GetOrAdd(wn);
+                double activeEr = (wsBurst.Last3DRigid ?? wsBurst.LastTemplate)?.FreeRecoilJ ?? 0.0;
                 var bc = new BurstCapture
                 {
                     WeaponName = wn,
@@ -313,9 +323,10 @@ internal static class RaidLogAnalyzer
                     NetClimb = ParseD(mb.Groups["cc"].Value),
                     NetYaw = ParseD(mb.Groups["cy"].Value),
                     EndSplit = ParseD(mb.Groups["es"].Value),
+                    ActiveFreeRecoilJ = activeEr,
                 };
 
-                GetOrAdd(wn).Bursts.Add(bc);
+                wsBurst.Bursts.Add(bc);
                 totalBursts++;
                 totalRounds += rds;
                 if (isAir) totalAirBursts++;
@@ -352,11 +363,14 @@ internal static class RaidLogAnalyzer
             }
             if (ws.Bursts.Count > 0)
             {
-                double maxShock = ws.Bursts.Max(b => Math.Abs(b.PeakShock));
                 double maxStamPctPerRd = ws.Bursts.Max(b => b.Rounds > 0 ? b.StamDrainPct / b.Rounds : 0.0);
                 double maxEndSplit = ws.Bursts.Max(b => Math.Abs(b.EndSplit));
-                if (rig != null && rig.FreeRecoilJ > 0.0 && rig.FreeRecoilJ < 5.0 && maxShock > 1.8)
-                    ws.Flags.Add($"LOW_E_SHOCK({maxShock:F2}d/{rig.FreeRecoilJ:F1}J)");
+                BurstCapture? badLowEShock = ws.Bursts
+                    .Where(b => b.ActiveFreeRecoilJ > 0.0 && b.ActiveFreeRecoilJ < 5.0 && Math.Abs(b.PeakShock) > 1.8)
+                    .OrderByDescending(b => Math.Abs(b.PeakShock))
+                    .FirstOrDefault();
+                if (badLowEShock != null)
+                    ws.Flags.Add($"LOW_E_SHOCK({Math.Abs(badLowEShock.PeakShock):F2}d/{badLowEShock.ActiveFreeRecoilJ:F1}J)");
                 if (maxStamPctPerRd > 4.0)
                     ws.Flags.Add($"STAM_HIGH({maxStamPctPerRd:F1}%/rd)");
                 if (maxEndSplit > 0.25)
