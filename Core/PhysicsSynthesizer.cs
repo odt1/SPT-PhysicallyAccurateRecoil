@@ -103,21 +103,16 @@ public static class PhysicsSynthesizer
             weaponMassKg = Math.Max(0.45, coreMassKg + handguardWt + bipodWt + frontAccWt + opticWt + effBarrelWt + muzzleWt + stockWt + ammoMassKg);
         }
 
-        // 2. Condition-Gated Ammo Sanitizer & Unified Muzzle Velocity
+        // 2. Condition-Gated Ammo Sanitizer & First-Principles Interior-Ballistics Muzzle Velocity
+        // Derived from cartridge baseline velocity and actual barrel length relative to the caliber's SAAMI/CIP
+        // test barrel (100% immune to arbitrary BSG/ItemPropertyBackport/mod barrel Velocity% RPG buffs & nerfs).
         SanitizedAmmoResult san = ammo.EvaluateSanitized();
         double rawAmmoVel = SafeMath.FiniteClamp(ammo.InitialSpeedMps, 40.0, 1800.0, 400.0);
         double baseAmmoVel = san.EffectiveVelocityMps > 0.0 ? san.EffectiveVelocityMps : rawAmmoVel;
-        double actualV;
-        if (mods.UseDirectLiveTotals)
-        {
-            double sf = SafeMath.FiniteClamp(mods.DirectSpeedFactor, 0.40, 1.80, 1.0);
-            actualV = SafeMath.Clamp(baseAmmoVel * sf, 60.0, 1800.0);
-        }
-        else
-        {
-            double baseVelMult = 1.0 + SafeMath.FiniteClamp(mods.BarrelVelocityPct, -50.0, 60.0, 0.0) / 100.0;
-            actualV = SafeMath.Clamp(baseAmmoVel * baseVelMult * Math.Pow(sliderRatio, 0.14), 60.0, 1800.0);
-        }
+        bool hasCalSpec = BallisticCatalog.TryGetSpec(ammo.Caliber, out CaliberSpec calSpec);
+        bool isSmoothbore = ammo.IsShotgunCaliber() || spec.IsSmoothbore;
+        double actualV = BallisticCatalog.ComputePhysicalMuzzleVelocity(
+            baseAmmoVel, barrelIn, refBarrelIn, isSmoothbore, hasCalSpec, in calSpec);
 
         // 3. Bullet + Propellant Gas Momentum (smooth C^1 gas ramps)
         double mB = san.EjectaKg;

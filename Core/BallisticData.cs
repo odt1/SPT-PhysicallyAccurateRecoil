@@ -51,6 +51,12 @@ public readonly struct CaliberSpec
     /// </summary>
     public readonly double MinPlausibleDiameterMm;
 
+    /// <summary>
+    /// Standard SAAMI/CIP test barrel length (inches) at which <see cref="DefaultVelocityMps"/> and EFT's
+    /// cartridge <c>InitialSpeed</c> are rated. Used for first-principles interior-ballistics barrel-length scaling.
+    /// </summary>
+    public readonly double TestBarrelIn;
+
     public CaliberSpec(
         string canonicalKey,
         string displayName,
@@ -65,7 +71,8 @@ public readonly struct CaliberSpec
         double maxPowderMassG,
         double energyCapMinMassG = 0.0,
         double maxProjectileMassG = 0.0,
-        double minPlausibleDiameterMm = 0.0)
+        double minPlausibleDiameterMm = 0.0,
+        double testBarrelIn = 16.0)
     {
         CanonicalKey = canonicalKey;
         DisplayName = displayName;
@@ -81,6 +88,7 @@ public readonly struct CaliberSpec
         EnergyCapMinMassG = energyCapMinMassG;
         MaxProjectileMassG = maxProjectileMassG;
         MinPlausibleDiameterMm = minPlausibleDiameterMm;
+        TestBarrelIn = testBarrelIn;
     }
 }
 
@@ -126,123 +134,182 @@ public static class BallisticCatalog
 
     public static readonly CaliberSpec[] Calibers =
     {
-        // --- Smoothbore Shotguns ---
+        // --- Smoothbore Shotguns (SAAMI/CIP standard 20" test barrel) ---
         new("Caliber12g", "12ga", new[] { "12g", "12/70", "12x70" },
             defaultBulletMassG: 32.0, defaultVelocityMps: 405.0, defaultCartridgeWeightKg: 0.050, defaultDiameterMm: 18.5,
-            isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 2.35),
+            isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 2.35, testBarrelIn: 20.0),
         new("Caliber20g", "20ga", new[] { "20g", "20/70", "20x70" },
             defaultBulletMassG: 24.0, defaultVelocityMps: 410.0, defaultCartridgeWeightKg: 0.036, defaultDiameterMm: 15.6,
-            isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 1.65),
+            isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 1.65, testBarrelIn: 20.0),
         new("Caliber23x75", "23x75mm", new[] { "23x75" },
             defaultBulletMassG: 50.0, defaultVelocityMps: 350.0, defaultCartridgeWeightKg: 0.080, defaultDiameterMm: 23.0,
-            isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 3.40),
+            isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 3.40, testBarrelIn: 20.0),
 
         // --- Heavy Payload / Anti-Materiel & Magnum Sniper (Vanilla + WTT) ---
         new("Caliber25x59", "25x59mm", new[] { "25x59" },
             defaultBulletMassG: 132.0, defaultVelocityMps: 425.0, defaultCartridgeWeightKg: 0.250, defaultDiameterMm: 25.0,
             isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 14.0,
-            maxProjectileMassG: 135.0),
+            maxProjectileMassG: 135.0, testBarrelIn: 18.0),
         new("Caliber127x99", ".50 BMG", new[] { "127x99", "50bmg" },
             defaultBulletMassG: 43.0, defaultVelocityMps: 880.0, defaultCartridgeWeightKg: 0.115, defaultDiameterMm: 12.95,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 20500.0, maxPowderMassG: 16.5),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 20500.0, maxPowderMassG: 16.5, testBarrelIn: 29.0),
         new("Caliber1036x77", ".408 CheyTac", new[] { "1036x77", "408" },
             defaultBulletMassG: 27.0, defaultVelocityMps: 974.0, defaultCartridgeWeightKg: 0.068, defaultDiameterMm: 10.36,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 13500.0, maxPowderMassG: 10.5),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 13500.0, maxPowderMassG: 10.5, testBarrelIn: 29.0),
         new("Caliber86x70", ".338 LM", new[] { "86x70", "338" },
             defaultBulletMassG: 16.2, defaultVelocityMps: 900.0, defaultCartridgeWeightKg: 0.044, defaultDiameterMm: 8.60,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 7600.0, maxPowderMassG: 6.20),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 7600.0, maxPowderMassG: 6.20, testBarrelIn: 24.0),
         new("Caliber86x63", ".338 NM", new[] { "86x63" },
             defaultBulletMassG: 19.4, defaultVelocityMps: 845.0, defaultCartridgeWeightKg: 0.042, defaultDiameterMm: 8.60,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 7400.0, maxPowderMassG: 5.90),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 7400.0, maxPowderMassG: 5.90, testBarrelIn: 24.0),
         new("Caliber762x67B", ".300 Win Mag", new[] { "762x67" },
             defaultBulletMassG: 12.3, defaultVelocityMps: 910.0, defaultCartridgeWeightKg: 0.032, defaultDiameterMm: 7.82,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 6200.0, maxPowderMassG: 5.20),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 6200.0, maxPowderMassG: 5.20, testBarrelIn: 24.0),
         new("Caliber93x64", "9.3x64mm", new[] { "93x64" },
             defaultBulletMassG: 17.0, defaultVelocityMps: 760.0, defaultCartridgeWeightKg: 0.036, defaultDiameterMm: 9.30,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 6000.0, maxPowderMassG: 4.80),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 6000.0, maxPowderMassG: 4.80, testBarrelIn: 24.0),
 
         // --- Full-Power Rifles ---
         new("Caliber792x57", "7.92x57mm", new[] { "792x57" },
             defaultBulletMassG: 12.8, defaultVelocityMps: 780.0, defaultCartridgeWeightKg: 0.026, defaultDiameterMm: 8.22,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4400.0, maxPowderMassG: 3.40),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4400.0, maxPowderMassG: 3.40, testBarrelIn: 24.0),
         new("Caliber762x54R", "7.62x54R", new[] { "762x54" },
             defaultBulletMassG: 9.8, defaultVelocityMps: 840.0, defaultCartridgeWeightKg: 0.024, defaultDiameterMm: 7.92,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4300.0, maxPowderMassG: 3.40),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4300.0, maxPowderMassG: 3.40, testBarrelIn: 24.0),
         new("Caliber762x51", "7.62x51", new[] { "762x51" },
             defaultBulletMassG: 9.5, defaultVelocityMps: 833.0, defaultCartridgeWeightKg: 0.024, defaultDiameterMm: 7.82,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4000.0, maxPowderMassG: 3.20),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4000.0, maxPowderMassG: 3.20, testBarrelIn: 20.0),
         new("Caliber784x49", ".308 ME", new[] { "784x49" },
             defaultBulletMassG: 9.75, defaultVelocityMps: 838.0, defaultCartridgeWeightKg: 0.024, defaultDiameterMm: 7.84,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 3900.0, maxPowderMassG: 3.10),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 3900.0, maxPowderMassG: 3.10, testBarrelIn: 24.0),
         new("Caliber68x51", "6.8x51", new[] { "68x51" },
             defaultBulletMassG: 8.7, defaultVelocityMps: 914.0, defaultCartridgeWeightKg: 0.022, defaultDiameterMm: 6.80,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4100.0, maxPowderMassG: 2.95),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 4100.0, maxPowderMassG: 2.95, testBarrelIn: 16.0),
         new("Caliber127x55", "12.7x55mm", new[] { "127x55" },
             defaultBulletMassG: 33.0, defaultVelocityMps: 300.0, defaultCartridgeWeightKg: 0.056, defaultDiameterMm: 12.70,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 2.30),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 2.30, testBarrelIn: 13.0),
 
         // --- Intermediate & Special Rifles ---
         new("Caliber366TKM", ".366 TKM", new[] { "366" },
             defaultBulletMassG: 13.5, defaultVelocityMps: 600.0, defaultCartridgeWeightKg: 0.022, defaultDiameterMm: 9.55,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 2450.0, maxPowderMassG: 2.00),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 2450.0, maxPowderMassG: 2.00, testBarrelIn: 20.0),
         new("Caliber762x39", "7.62x39", new[] { "762x39" },
             defaultBulletMassG: 7.9, defaultVelocityMps: 715.0, defaultCartridgeWeightKg: 0.016, defaultDiameterMm: 7.92,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 2450.0, maxPowderMassG: 1.95),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 2450.0, maxPowderMassG: 1.95, testBarrelIn: 16.3),
         new("Caliber762x35", ".300 BLK", new[] { "762x35" },
             defaultBulletMassG: 9.3, defaultVelocityMps: 605.0, defaultCartridgeWeightKg: 0.015, defaultDiameterMm: 7.82,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1950.0, maxPowderMassG: 1.45),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1950.0, maxPowderMassG: 1.45, testBarrelIn: 11.0),
         new("Caliber58x42", "5.8x42mm", new[] { "58x42" },
             defaultBulletMassG: 4.6, defaultVelocityMps: 880.0, defaultCartridgeWeightKg: 0.012, defaultDiameterMm: 5.80,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 2250.0, maxPowderMassG: 1.85),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 2250.0, maxPowderMassG: 1.85, testBarrelIn: 16.0),
         new("Caliber556x45NATO", "5.56x45", new[] { "556x45", "556" },
             defaultBulletMassG: 4.0, defaultVelocityMps: 900.0, defaultCartridgeWeightKg: 0.012, defaultDiameterMm: 5.56,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1900.0, maxPowderMassG: 1.85),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1900.0, maxPowderMassG: 1.85, testBarrelIn: 16.0),
         new("Caliber545x39", "5.45x39", new[] { "545x39", "545" },
             defaultBulletMassG: 3.4, defaultVelocityMps: 890.0, defaultCartridgeWeightKg: 0.010, defaultDiameterMm: 5.60,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1750.0, maxPowderMassG: 1.65),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1750.0, maxPowderMassG: 1.65, testBarrelIn: 16.3),
         new("Caliber9x39", "9x39mm", new[] { "9x39" },
             defaultBulletMassG: 16.0, defaultVelocityMps: 290.0, defaultCartridgeWeightKg: 0.023, defaultDiameterMm: 9.25,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1100.0, maxPowderMassG: 0.85),
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 1100.0, maxPowderMassG: 0.85, testBarrelIn: 8.0),
 
         // --- PDW / High-Velocity Small Bore ---
         new("Caliber57x28", "5.7x28mm", new[] { "57x28" },
             defaultBulletMassG: 2.0, defaultVelocityMps: 650.0, defaultCartridgeWeightKg: 0.006, defaultDiameterMm: 5.70,
-            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 660.0, maxPowderMassG: 0.58),
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 660.0, maxPowderMassG: 0.58, testBarrelIn: 10.4),
         new("Caliber46x30", "4.6x30mm", new[] { "46x30" },
             defaultBulletMassG: 2.0, defaultVelocityMps: 680.0, defaultCartridgeWeightKg: 0.007, defaultDiameterMm: 4.65,
-            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 600.0, maxPowderMassG: 0.55),
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 600.0, maxPowderMassG: 0.55, testBarrelIn: 7.1),
 
         // --- Magnum Handgun / Lever-Action ---
         new("Caliber127x33", ".50 AE", new[] { "127x33" },
             defaultBulletMassG: 19.4, defaultVelocityMps: 440.0, defaultCartridgeWeightKg: 0.032, defaultDiameterMm: 12.70,
             isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 2150.0, maxPowderMassG: 2.40,
-            energyCapMinMassG: 22.0),
+            energyCapMinMassG: 22.0, testBarrelIn: 6.0),
         new("Caliber11x33R", ".44 Mag", new[] { "11x33" },
             defaultBulletMassG: 15.55, defaultVelocityMps: 445.0, defaultCartridgeWeightKg: 0.024, defaultDiameterMm: 10.90,
             isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 2400.0, maxPowderMassG: 1.75,
-            minPlausibleDiameterMm: 10.50),
+            minPlausibleDiameterMm: 10.50, testBarrelIn: 6.5),
         new("Caliber9x33R", ".357 Mag", new[] { "9x33" },
             defaultBulletMassG: 10.2, defaultVelocityMps: 420.0, defaultCartridgeWeightKg: 0.017, defaultDiameterMm: 9.07,
-            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 1350.0, maxPowderMassG: 1.15),
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 1350.0, maxPowderMassG: 1.15, testBarrelIn: 6.0),
 
         // --- Service Pistol & SMG Calibers ---
         new("Caliber1143x23ACP", ".45 ACP", new[] { "1143x23", "1143" },
             defaultBulletMassG: 14.9, defaultVelocityMps: 270.0, defaultCartridgeWeightKg: 0.021, defaultDiameterMm: 11.43,
             isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 900.0, maxPowderMassG: 0.70,
-            minPlausibleDiameterMm: 10.00),
+            minPlausibleDiameterMm: 10.00, testBarrelIn: 5.0),
         new("Caliber9x21", "9x21mm", new[] { "9x21" },
             defaultBulletMassG: 6.7, defaultVelocityMps: 410.0, defaultCartridgeWeightKg: 0.013, defaultDiameterMm: 9.02,
-            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 800.0, maxPowderMassG: 0.65),
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 800.0, maxPowderMassG: 0.65, testBarrelIn: 4.7),
         new("Caliber762x25TT", "7.62x25 TT", new[] { "762x25" },
             defaultBulletMassG: 5.5, defaultVelocityMps: 430.0, defaultCartridgeWeightKg: 0.011, defaultDiameterMm: 7.85,
-            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 0.0, maxPowderMassG: 0.65),
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 0.0, maxPowderMassG: 0.65, testBarrelIn: 4.6),
         new("Caliber9x19PARA", "9x19mm", new[] { "9x19" },
             defaultBulletMassG: 7.5, defaultVelocityMps: 380.0, defaultCartridgeWeightKg: 0.011, defaultDiameterMm: 9.02,
-            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 750.0, maxPowderMassG: 0.55),
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 750.0, maxPowderMassG: 0.55, testBarrelIn: 4.5),
         new("Caliber9x18PM", "9x18 PM", new[] { "9x18" },
             defaultBulletMassG: 6.1, defaultVelocityMps: 315.0, defaultCartridgeWeightKg: 0.010, defaultDiameterMm: 9.27,
-            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 520.0, maxPowderMassG: 0.40),
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 520.0, maxPowderMassG: 0.40, testBarrelIn: 3.7),
     };
+
+    /// <summary>
+    /// Computes physical muzzle velocity from cartridge baseline velocity and actual barrel length using
+    /// smooth C^infinity interior-ballistics power-law scaling relative to the caliber's SAAMI/CIP test barrel.
+    /// Completely immune to arbitrary BSG/mod barrel Velocity% RPG buffs and nerfs (e.g. -19% 20" Mosin vs +10% 20" M700).
+    /// </summary>
+    public static double ComputePhysicalMuzzleVelocity(
+        double baseAmmoVelMps,
+        double barrelLengthIn,
+        double fallbackRefBarrelIn,
+        bool isSmoothbore,
+        bool hasCalSpec,
+        in CaliberSpec spec)
+    {
+        double testBarrelIn = (hasCalSpec && spec.TestBarrelIn > 1.0)
+            ? spec.TestBarrelIn
+            : SafeMath.FiniteClamp(fallbackRefBarrelIn, 3.0, 36.0, 16.0);
+        double safeBarrelIn = SafeMath.FiniteClamp(barrelLengthIn, 2.5, 36.0, testBarrelIn);
+        double ratio = safeBarrelIn / Math.Max(2.0, testBarrelIn);
+
+        bool smooth = isSmoothbore || (hasCalSpec && spec.IsSmoothbore);
+        bool pistol = hasCalSpec && spec.IsPistolCaliber;
+
+        double exp;
+        double minMult;
+        double maxMult;
+        if (smooth)
+        {
+            exp = 0.10;
+            minMult = 0.86;
+            maxMult = 1.08;
+        }
+        else if (pistol)
+        {
+            // Magnum handgun loads (.44 Mag, .357 Mag, .50 AE) use slower-burning powders that gain ~15-20%
+            // in 16-20" carbines; standard service pistol/PDW powders plateau earlier (~12-18%).
+            exp = baseAmmoVelMps >= 415.0 ? 0.16 : 0.13;
+            minMult = 0.82;
+            maxMult = 1.20;
+        }
+        else if (baseAmmoVelMps < 350.0)
+        {
+            // Subsonic rifle rounds (9x39, 12.7x55, 5.45/7.62 US, .300 Whisper) burn fast in short barrels
+            // and never magically go supersonic in longer barrels.
+            exp = 0.08;
+            minMult = 0.88;
+            maxMult = 1.08;
+        }
+        else
+        {
+            // Supersonic intermediate, full-power, and magnum rifle rounds (~18-20% power law across barrel length)
+            exp = 0.19;
+            minMult = 0.72;
+            maxMult = 1.15;
+        }
+
+        double velMult = SafeMath.Clamp(Math.Pow(ratio, exp), minMult, maxMult);
+        return SafeMath.Clamp(baseAmmoVelMps * velMult, 60.0, 1800.0);
+    }
 
     public static bool TryGetSpec(string? caliber, out CaliberSpec spec)
     {

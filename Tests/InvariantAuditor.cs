@@ -593,6 +593,31 @@ internal static class InvariantAuditor
                 $"M1894(.44XP): m={san44.SanitizedProjectileGrams:F2}g pow={san44.PowderKg * 1000:F2}g v0={san44.EffectiveVelocityMps:F0}m/s p={simM1894.Snapshot.TotalImpulseNs:F2}Ns h={hMm:F1}mm Climb={climbDeg:F2}d (subsonic untouched={!sanSub.WasSanitized})");
         }
 
+        // 25. First-Principles Barrel-Length Velocity Immunity (ItemPropertyBackport Mosin -19% vs M700 +10% regression)
+        {
+            var mosinSpec = new WeaponArchetype { Name = "Mosin20", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.022, BcgMassKg = 0.0, RefBarrelLengthIn = 20.2, DefaultStockType = StockType.DropComb };
+            var m700Spec = new WeaponArchetype { Name = "M70020", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.022, BcgMassKg = 0.0, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.DropComb };
+            var t46m = new AmmoPhysicsInput { Name = "7.62x54R T-46M", Caliber = "Caliber762x54R", BulletMassGrams = 9.60, InitialSpeedMps = 800.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.92 };
+            var m80 = new AmmoPhysicsInput { Name = "7.62x51 M80", Caliber = "Caliber762x51", BulletMassGrams = 9.50, InitialSpeedMps = 820.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 };
+
+            var mosinBadSf = new WeaponModInput { UseDirectLiveTotals = true, DirectSpeedFactor = 0.838, TotalWeaponWeightKg = 4.70, BarrelLengthIn = 20.2, PresetBarrelLengthIn = 20.2, RefBarrelLengthIn = 20.2, StockType = StockType.DropComb, StockRecoilPct = -20.0, HasButtpad = true };
+            var mosinHighSf = new WeaponModInput { UseDirectLiveTotals = true, DirectSpeedFactor = 1.450, TotalWeaponWeightKg = 4.70, BarrelLengthIn = 20.2, PresetBarrelLengthIn = 20.2, RefBarrelLengthIn = 20.2, StockType = StockType.DropComb, StockRecoilPct = -20.0, HasButtpad = true };
+            var mosinLong = new WeaponModInput { UseDirectLiveTotals = true, DirectSpeedFactor = 0.838, TotalWeaponWeightKg = 4.70, BarrelLengthIn = 28.7, PresetBarrelLengthIn = 28.7, RefBarrelLengthIn = 20.2, StockType = StockType.DropComb, StockRecoilPct = -20.0, HasButtpad = true };
+            var m700BadSf = new WeaponModInput { UseDirectLiveTotals = true, DirectSpeedFactor = 1.118, TotalWeaponWeightKg = 4.70, BarrelLengthIn = 20.0, PresetBarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0, StockType = StockType.DropComb, StockRecoilPct = -20.0, HasButtpad = true };
+
+            var sMosinLow = PhysicsSynthesizer.Synthesize(mosinSpec, t46m, mosinBadSf);
+            var sMosinHigh = PhysicsSynthesizer.Synthesize(mosinSpec, t46m, mosinHighSf);
+            var sMosinLong = PhysicsSynthesizer.Synthesize(mosinSpec, t46m, mosinLong);
+            var sM700 = PhysicsSynthesizer.Synthesize(m700Spec, m80, m700BadSf);
+
+            double sfDrift = Math.Abs(sMosinHigh.TotalImpulseNs - sMosinLow.TotalImpulseNs);
+            double pairRatio = sM700.TotalImpulseNs / Math.Max(0.01, sMosinLow.TotalImpulseNs);
+            bool monoBarrel = sMosinLong.ActualVelocityMps > sMosinLow.ActualVelocityMps + 35.0;
+            bool ok = sfDrift < 1e-9 && pairRatio >= 0.95 && pairRatio <= 1.12 && monoBarrel;
+            Record("Interior-Ballistics Velocity Immunity (Mosin vs M700)", ok,
+                $"Mosin(20.2\" SF=0.838): v={sMosinLow.ActualVelocityMps:F0}m/s p={sMosinLow.TotalImpulseNs:F2}Ns vs M700(20.0\" SF=1.118): v={sM700.ActualVelocityMps:F0}m/s p={sM700.TotalImpulseNs:F2}Ns (ratio={pairRatio:F2}x, sfDrift={sfDrift:E1}, 28.7\" v={sMosinLong.ActualVelocityMps:F0}m/s)");
+        }
+
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");
         return (strict && failed > 0) ? 1 : 0;
     }
