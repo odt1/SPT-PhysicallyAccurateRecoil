@@ -238,8 +238,7 @@ internal static class PhysicsDebugHud
 
         // Bar 2: Physically faithful single-shot Muzzle Flip tendency (conserved external angular impulse / total inertia)
         bool unstockedPistol = sim.Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
-        double pistolArmI = SafeMath.FiniteClamp(sim.Multipliers.PistolForearmInertia, 0.012, 0.140, 0.028);
-        double armPitchI = unstockedPistol ? pistolArmI : (0.04 + 0.14 * s.StockCoupling);
+        double armPitchI = unstockedPistol ? RecoilSimulator.DefaultPistolForearmInertia : (0.04 + 0.14 * s.StockCoupling);
         double vertScale = SafeMath.FiniteClamp(sim.Multipliers.VerticalClimbScale, 0.05, 3.0, 1.0);
         double flipRate = Math.Max(0.0,
             (s.TotalImpulseNs * s.BoreOffsetM - s.CompTorqueNms) * vertScale
@@ -777,44 +776,19 @@ internal static class PhysicsDebugHud
             || Math.Abs(m.CheekShockScale - d.CheekShockScale) > 1e-3
             || Math.Abs(m.BcgImpulseScale - d.BcgImpulseScale) > 1e-3
             || Math.Abs(m.MuzzleBrakeScale - d.MuzzleBrakeScale) > 1e-3
-            || Math.Abs(m.CompensatorScale - d.CompensatorScale) > 1e-3
             || Math.Abs(m.SuppressorBackpressureScale - d.SuppressorBackpressureScale) > 1e-3
             || Math.Abs(m.StockCouplingScale - d.StockCouplingScale) > 1e-3
             || Math.Abs(m.ForegripLeverageScale - d.ForegripLeverageScale) > 1e-3
             || Math.Abs(m.GripPoseInfluence - d.GripPoseInfluence) > 1e-3
-            || Math.Abs(m.PistolGripScale - d.PistolGripScale) > 1e-3
-            || Math.Abs(m.HandguardInfluenceScale - d.HandguardInfluenceScale) > 1e-3
-            || Math.Abs(m.UpperReceiverScale - d.UpperReceiverScale) > 1e-3
-            || Math.Abs(m.ButtpadCushionScale - d.ButtpadCushionScale) > 1e-3
-            || Math.Abs(m.BufferTubeScale - d.BufferTubeScale) > 1e-3
             || Math.Abs(m.WeaponCustomizerInfluence - d.WeaponCustomizerInfluence) > 1e-3
             || Math.Abs(m.PartParityScale - d.PartParityScale) > 1e-3
-            || Math.Abs(m.VisualKickBackGain - d.VisualKickBackGain) > 1e-3
-            || Math.Abs(m.PropellantGasScale - d.PropellantGasScale) > 1e-3
             || Math.Abs(m.HorizontalJitterScale - d.HorizontalJitterScale) > 1e-3
             || Math.Abs(m.ShoulderDriftScale - d.ShoulderDriftScale) > 1e-3
-            || Math.Abs(m.BcgChatterScale - d.BcgChatterScale) > 1e-3
-            || Math.Abs(m.InertiaClimbResist - d.InertiaClimbResist) > 1e-3
             || Math.Abs(m.StandingBalanceScale - d.StandingBalanceScale) > 1e-3
+            || Math.Abs(m.SupportArmBiomechScale - d.SupportArmBiomechScale) > 1e-3
             || Math.Abs(m.StanceBonusScale - d.StanceBonusScale) > 1e-3
             || Math.Abs(m.HipfirePenaltyScale - d.HipfirePenaltyScale) > 1e-3
-            || Math.Abs(m.MovementPenaltyScale - d.MovementPenaltyScale) > 1e-3
-            || Math.Abs(m.ErgoInfluenceHalfSpan - d.ErgoInfluenceHalfSpan) > 1e-4
-            || Math.Abs(m.MuzzleBrakeMaxGasCut - d.MuzzleBrakeMaxGasCut) > 1e-3
-            || Math.Abs(m.CompensatorMaxPortFrac - d.CompensatorMaxPortFrac) > 1e-4
-            || Math.Abs(m.SuppressorMaxGasCut - d.SuppressorMaxGasCut) > 1e-3
-            || Math.Abs(m.StockBaseQuality - d.StockBaseQuality) > 1e-3
-            || Math.Abs(m.StockBoreTrimGain - d.StockBoreTrimGain) > 1e-3
-            || Math.Abs(m.ForegripRecoilGain - d.ForegripRecoilGain) > 1e-3
-            || Math.Abs(m.ReachInfluenceHalfSpan - d.ReachInfluenceHalfSpan) > 1e-4
-            || Math.Abs(m.GasBlockMaxBcgCut - d.GasBlockMaxBcgCut) > 1e-3
-            || Math.Abs(m.TorsoPitchYieldRate - d.TorsoPitchYieldRate) > 1e-3
-            || Math.Abs(m.TorsoYawYieldRate - d.TorsoYawYieldRate) > 1e-3
-            || Math.Abs(m.UnanchoredYawPenalty - d.UnanchoredYawPenalty) > 1e-3
-            || Math.Abs(m.RapidFireGripShift - d.RapidFireGripShift) > 1e-3
-            || Math.Abs(m.PistolForearmInertia - d.PistolForearmInertia) > 1e-4
-            || Math.Abs(m.WcMaxStockAxialCm - d.WcMaxStockAxialCm) > 1e-3
-            || Math.Abs(m.WcMaxStockVerticalMm - d.WcMaxStockVerticalMm) > 1e-3;
+            || Math.Abs(m.MovementPenaltyScale - d.MovementPenaltyScale) > 1e-3;
     }
 
     private static string BuildF12SummaryLine(AdvancedMultipliers m, PhysicsOperatorState op, bool hasCustom)
@@ -839,21 +813,20 @@ internal static class PhysicsDebugHud
         AddIf(Math.Abs(m.CheekShockScale - d.CheekShockScale) > 1e-3, $"Punch {m.CheekShockScale:0.##}x");
         AddIf(Math.Abs(m.BcgImpulseScale - d.BcgImpulseScale) > 1e-3, $"BCG {m.BcgImpulseScale:0.##}x");
         AddIf(Math.Abs(m.MuzzleBrakeScale - d.MuzzleBrakeScale) > 1e-3, $"Brk {m.MuzzleBrakeScale:0.##}x");
-        AddIf(Math.Abs(m.CompensatorScale - d.CompensatorScale) > 1e-3, $"Cmp {m.CompensatorScale:0.##}x");
+        AddIf(Math.Abs(m.SuppressorBackpressureScale - d.SuppressorBackpressureScale) > 1e-3, $"BP {m.SuppressorBackpressureScale:0.##}x");
         AddIf(Math.Abs(m.StockCouplingScale - d.StockCouplingScale) > 1e-3, $"Stk {m.StockCouplingScale:0.##}x");
         AddIf(Math.Abs(m.ForegripLeverageScale - d.ForegripLeverageScale) > 1e-3, $"Grp {m.ForegripLeverageScale:0.##}x");
         AddIf(Math.Abs(m.GripPoseInfluence - d.GripPoseInfluence) > 1e-3, $"Pose {m.GripPoseInfluence:0.##}x");
-        AddIf(Math.Abs(m.PistolGripScale - d.PistolGripScale) > 1e-3, $"PG {m.PistolGripScale:0.##}x");
-        AddIf(Math.Abs(m.HandguardInfluenceScale - d.HandguardInfluenceScale) > 1e-3, $"HG {m.HandguardInfluenceScale:0.##}x");
-        AddIf(Math.Abs(m.UpperReceiverScale - d.UpperReceiverScale) > 1e-3, $"Upr {m.UpperReceiverScale:0.##}x");
-        AddIf(Math.Abs(m.ButtpadCushionScale - d.ButtpadCushionScale) > 1e-3, $"Pad {m.ButtpadCushionScale:0.##}x");
-        AddIf(Math.Abs(m.BufferTubeScale - d.BufferTubeScale) > 1e-3, $"Buf {m.BufferTubeScale:0.##}x");
         AddIf(Math.Abs(m.HorizontalJitterScale - d.HorizontalJitterScale) > 1e-3, $"Jit {m.HorizontalJitterScale:0.##}x");
         AddIf(Math.Abs(m.ShoulderDriftScale - d.ShoulderDriftScale) > 1e-3, $"Drf {m.ShoulderDriftScale:0.##}x");
         AddIf(Math.Abs(m.StandingBalanceScale - d.StandingBalanceScale) > 1e-3, $"Bal {m.StandingBalanceScale:0.##}x");
+        AddIf(Math.Abs(m.SupportArmBiomechScale - d.SupportArmBiomechScale) > 1e-3, $"Arm {m.SupportArmBiomechScale:0.##}x");
+        AddIf(Math.Abs(m.StanceBonusScale - d.StanceBonusScale) > 1e-3, $"Stn {m.StanceBonusScale:0.##}x");
+        AddIf(Math.Abs(m.HipfirePenaltyScale - d.HipfirePenaltyScale) > 1e-3, $"Hip {m.HipfirePenaltyScale:0.##}x");
+        AddIf(Math.Abs(m.MovementPenaltyScale - d.MovementPenaltyScale) > 1e-3, $"Mov {m.MovementPenaltyScale:0.##}x");
 
         if (string.IsNullOrEmpty(parts))
-            parts = "Custom tuning curves";
+            parts = "Custom multipliers";
 
         return Trunc("F12: " + parts, 48);
     }

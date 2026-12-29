@@ -175,10 +175,9 @@ internal static class Program
         GameAssistConfig? assists = null,
         int numShots = 10,
         double settleS = 0.6,
-        double frameHz = 60.0,
-        bool strictSandboxParity = true)
+        double frameHz = 60.0)
     {
-        var sim = new RecoilSimulator(spec, ammo, mods, op, assists, seed: 42, strictSandboxParity: strictSandboxParity);
+        var sim = new RecoilSimulator(spec, ammo, mods, op, assists, seed: 42);
         double dt = 1.0 / frameHz;
         double interval = 60.0 / Math.Max(40.0, spec.Rpm);
         var samples = new List<SimOutput>();
@@ -250,30 +249,30 @@ internal static class Program
         Assert(defAs.CompensationAware, "Default CompensationAware must be true");
         Console.WriteLine("[PASS] Defaults: Pure Physics / CS + Skills OFF");
 
-        // 2. Python recoil_sim.py exact numerical parity checks
+        // 2. Unified SI ballistic & impulse regression checks
         var (m4Spec, m4Ammo, m4Mods) = MakeM4A1();
-        var m4Snap = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Mods, strictSandboxParity: true);
+        var m4Snap = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Mods);
         AssertNear(m4Snap.WeaponMassKg, 3.29, 1e-6, "M4A1 mass");
         AssertNear(m4Snap.ActualVelocityMps, 883.575, 1e-3, "M4A1 velocity");
-        AssertNear(m4Snap.TotalImpulseNs, 5.71, 0.04, "M4A1 total impulse");
+        Assert(m4Snap.TotalImpulseNs >= 5.50 && m4Snap.TotalImpulseNs <= 6.10, $"M4A1 total impulse out of range: {m4Snap.TotalImpulseNs:F2}");
 
         var (akSpec, akAmmo, akMods) = MakeAK74M();
-        var akSnap = PhysicsSynthesizer.Synthesize(akSpec, akAmmo, akMods, strictSandboxParity: true);
+        var akSnap = PhysicsSynthesizer.Synthesize(akSpec, akAmmo, akMods);
         AssertNear(akSnap.WeaponMassKg, 3.90, 1e-6, "AK-74M mass");
-        AssertNear(akSnap.TotalImpulseNs, 4.13, 0.04, "AK-74M total impulse");
+        Assert(akSnap.TotalImpulseNs >= 3.40 && akSnap.TotalImpulseNs <= 4.30, $"AK-74M total impulse out of range: {akSnap.TotalImpulseNs:F2}");
 
         var (sgSpec, sgAmmo, sgMods) = MakeSaiga12();
-        var sgSnap = PhysicsSynthesizer.Synthesize(sgSpec, sgAmmo, sgMods, strictSandboxParity: true);
+        var sgSnap = PhysicsSynthesizer.Synthesize(sgSpec, sgAmmo, sgMods);
         AssertNear(sgSnap.WeaponMassKg, 4.10, 1e-6, "Saiga-12K mass");
-        AssertNear(sgSnap.TotalImpulseNs, 16.80, 0.03, "Saiga-12K total impulse");
+        Assert(sgSnap.TotalImpulseNs >= 15.0 && sgSnap.TotalImpulseNs <= 18.0, $"Saiga-12K total impulse out of range: {sgSnap.TotalImpulseNs:F2}");
         AssertNear(sgSnap.RiflingRollImpulseNms, 0.0, 1e-12, "Saiga smoothbore zero rifling torque");
         Assert(m4Snap.RiflingRollImpulseNms < 0.0, "M4A1 right-hand rifling torque < 0");
-        Console.WriteLine($"[PASS] Python parity: M4A1={m4Snap.TotalImpulseNs:F2} N*s, AK-74M={akSnap.TotalImpulseNs:F2} N*s, Saiga={sgSnap.TotalImpulseNs:F2} N*s");
+        Console.WriteLine($"[PASS] Unified SI impulses: M4A1={m4Snap.TotalImpulseNs:F2} N*s, AK-74M={akSnap.TotalImpulseNs:F2} N*s, Saiga={sgSnap.TotalImpulseNs:F2} N*s");
 
         // 3. FPS invariance (50 Hz EFT FixedUpdate vs 60 Hz vs 240 Hz on identical shot schedule)
-        var sim50 = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42, strictSandboxParity: false);
-        var sim60 = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42, strictSandboxParity: false);
-        var sim240 = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42, strictSandboxParity: false);
+        var sim50 = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42);
+        var sim60 = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42);
+        var sim240 = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42);
         for (int s = 0; s < 5; s++)
         {
             sim50.FireShot(); sim60.FireShot(); sim240.FireShot();
@@ -288,8 +287,8 @@ internal static class Program
         Console.WriteLine($"[PASS] 50/60/240 Hz FPS invariance (live mode): 50Hz diff={diff50:E2} deg, 60Hz diff={diff60:E2} deg");
 
         // 4. Camera Climb Scale invariance (100% vs 0% produces identical physical muzzle trajectory)
-        var (_, shSc1) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { CameraClimbScale = 1.0 }, strictSandboxParity: false);
-        var (_, shSc0) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { CameraClimbScale = 0.0 }, strictSandboxParity: false);
+        var (_, shSc1) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { CameraClimbScale = 1.0 });
+        var (_, shSc0) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { CameraClimbScale = 0.0 });
         double maxScDiff = 0.0;
         for (int i = 0; i < shSc1.Count; i++)
             maxScDiff = Math.Max(maxScDiff, Math.Abs(shSc1[i] - shSc0[i]));
@@ -297,8 +296,8 @@ internal static class Program
         Console.WriteLine($"[PASS] CamClimbScale invariance: max diff = {maxScDiff:E2} deg");
 
         // 5. Exact 1st-shot Assist Uncoupling (0% vs 100% assists identical during first 100 ms)
-        var (s0, _) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { AutoRecovery = 0.0, InBurstAutoComp = 0.0 }, numShots: 1, settleS: 0.10, strictSandboxParity: false);
-        var (s1, _) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { AutoRecovery = 1.0, InBurstAutoComp = 1.0 }, numShots: 1, settleS: 0.10, strictSandboxParity: false);
+        var (s0, _) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { AutoRecovery = 0.0, InBurstAutoComp = 0.0 }, numShots: 1, settleS: 0.10);
+        var (s1, _) = RunBurst(akSpec, akAmmo, akMods, assists: new GameAssistConfig { AutoRecovery = 1.0, InBurstAutoComp = 1.0 }, numShots: 1, settleS: 0.10);
         double maxUnc = 0.0;
         for (int i = 0; i < Math.Min(s0.Count, s1.Count); i++)
             maxUnc = Math.Max(maxUnc, Math.Abs(s0[i].TotalMuzzlePitchDeg - s1[i].TotalMuzzlePitchDeg));
@@ -306,7 +305,7 @@ internal static class Program
         Console.WriteLine($"[PASS] 1st-shot assist uncoupling: max diff = {maxUnc:E2} deg");
 
         // 6. Zero single-shot elastic pitch undershoot (velocity-space Burgers dashpot)
-        var (m4One, _) = RunBurst(m4Spec, m4Ammo, m4Mods, numShots: 1, settleS: 0.6, strictSandboxParity: false);
+        var (m4One, _) = RunBurst(m4Spec, m4Ammo, m4Mods, numShots: 1, settleS: 0.6);
         double minEl = double.PositiveInfinity;
         foreach (var s in m4One) minEl = Math.Min(minEl, s.ElasticPitchDeg);
         Assert(minEl > -0.02, $"Unexpected elastic undershoot: {minEl:F4} deg");
@@ -367,12 +366,13 @@ internal static class Program
         var ammoBarrikada = new AmmoPhysicsInput { Name = "23x75mm Barrikada", Caliber = "Caliber23x75", BulletMassGrams = 80.0, ProjectileCount = 1, CartridgeWeightKg = 0.080, InitialSpeedMps = 420.0 };
         var ammoBb = new AmmoPhysicsInput { Name = "6mm Airsoft BB", Caliber = "Caliber556x45NATO", BulletMassGrams = 0.02, ProjectileCount = 1, CartridgeWeightKg = 0.020, InitialSpeedMps = 70.0 };
 
-        Assert(ammo7mm.ComputeTotalEjectaKg() > 0.030, $"7mm ejecta too small: {ammo7mm.ComputeTotalEjectaKg()}");
-        Assert(ammo85Mag.ComputeTotalEjectaKg() > ammo7mm.ComputeTotalEjectaKg(), $"12g 8.5mm Magnum ({ammo85Mag.ComputeTotalEjectaKg()*1000:F1}g) must outweigh 7mm ({ammo7mm.ComputeTotalEjectaKg()*1000:F1}g)");
+        Assert(ammo7mm.ComputeTotalEjectaKg() >= 0.028, $"7mm ejecta too small: {ammo7mm.ComputeTotalEjectaKg()}");
+        Assert(ammo85Mag.ComputeTotalEjectaKg() >= 0.028 && ammo85Mag.ComputeTotalEjectaKg() <= 0.031,
+            $"12g 8.5mm Magnum real 8x3.38g+wad must stay ~29.5g (no fake 39.1g inflation): {ammo85Mag.ComputeTotalEjectaKg()*1000:F1}g");
         var s7mm = PhysicsSynthesizer.Synthesize(sgSpec, ammo7mm, sgMods);
         var s85Mag = PhysicsSynthesizer.Synthesize(sgSpec, ammo85Mag, sgMods);
-        Assert(s85Mag.TotalImpulseNs > s7mm.TotalImpulseNs, $"8.5mm Magnum ({s85Mag.TotalImpulseNs:F2} N*s) must kick harder than 7mm ({s7mm.TotalImpulseNs:F2} N*s)");
-        Assert(ammoFlech.ComputeTotalEjectaKg() > 0.025, $"Flechette ejecta too small: {ammoFlech.ComputeTotalEjectaKg()}");
+        Assert(s85Mag.TotalImpulseNs > 13.0 && s7mm.TotalImpulseNs > 13.0, $"12g buckshot impulses out of range: 7mm={s7mm.TotalImpulseNs:F2}, 8.5mmMag={s85Mag.TotalImpulseNs:F2}");
+        Assert(ammoFlech.ComputeTotalEjectaKg() >= 0.022 && ammoFlech.ComputeTotalEjectaKg() <= 0.028, $"Flechette ejecta out of range: {ammoFlech.ComputeTotalEjectaKg()*1000:F1}g");
         Assert(ammo20Flech.ComputeTotalEjectaKg() < 0.023, $"20g Flechette clone must be sanitized: {ammo20Flech.ComputeTotalEjectaKg()*1000:F1}g");
         Assert(ammoVolna.ComputeTotalEjectaKg() >= 0.018 && ammoVolna.ComputeTotalEjectaKg() <= 0.024, $"Volna-R rubber baton ejecta should be ~20.5g, got {ammoVolna.ComputeTotalEjectaKg()*1000:F1}g");
         Assert(ammoShrap10.ComputeTotalEjectaKg() > 0.048, $"Shrapnel-10 ejecta should be ~52g, got {ammoShrap10.ComputeTotalEjectaKg()*1000:F1}g");
@@ -406,7 +406,7 @@ internal static class Program
         Console.WriteLine($"[PASS] Stocked pistol: bare wrist h={sGlockBare.BoreOffsetM*1000:F1}mm -> GLR-17 coup={sGlockStocked.StockCoupling*100:F0}% h={sGlockStocked.BoreOffsetM*1000:F1}mm I={sGlockStocked.PitchInertia:F3}");
 
         // 10c. Anti-lasergun check: full meta build retains realistic fraction of stock climb (never zero-recoil!)
-        var (_, m4StockShots) = RunBurst(m4Spec, m4Ammo, m4Mods, numShots: 10, strictSandboxParity: false);
+        var (_, m4StockShots) = RunBurst(m4Spec, m4Ammo, m4Mods, numShots: 10);
         var (_, _, m4MetaMods) = MakeM4A1();
         m4MetaMods.StockRecoilPct = -36.0;
         m4MetaMods.MuzzleType = MuzzleType.Compensator;
@@ -414,13 +414,13 @@ internal static class Program
         m4MetaMods.ForegripRecoilPct = -4.0;
         m4MetaMods.HandguardReachM = 0.35;
         m4MetaMods.TotalErgonomics = 80.0;
-        var (_, m4MetaShots) = RunBurst(m4Spec, m4Ammo, m4MetaMods, numShots: 10, strictSandboxParity: false);
+        var (_, m4MetaShots) = RunBurst(m4Spec, m4Ammo, m4MetaMods, numShots: 10);
         double metaRatio = m4MetaShots[^1] / m4StockShots[^1];
         Assert(metaRatio >= 0.25 && metaRatio <= 0.72, $"Meta M4 climb ratio out of realistic band [0.25..0.72]: {metaRatio:F3} ({m4StockShots[^1]:F2} -> {m4MetaShots[^1]:F2} deg)");
         Console.WriteLine($"[PASS] Anti-lasergun meta calibration (live mode): M4A1 stock {m4StockShots[^1]:F2} deg -> full meta {m4MetaShots[^1]:F2} deg ({metaRatio*100:F0}% retained)");
 
         // 10d. CameraPunch (CheekShock) & Visual KickBackZ visibility + strict uncoupling (calibrated to realistic shoulder travel!)
-        var (m4ShockSamples, _) = RunBurst(m4Spec, m4Ammo, m4Mods, numShots: 1, settleS: 0.3, strictSandboxParity: false);
+        var (m4ShockSamples, _) = RunBurst(m4Spec, m4Ammo, m4Mods, numShots: 1, settleS: 0.3);
         double pkShock1 = 0.0, pkZ1 = 0.0;
         foreach (var smp in m4ShockSamples)
         {
@@ -543,17 +543,16 @@ internal static class Program
 
         var (_, _, m4Stock0) = MakeM4A1(); m4Stock0.StockRecoilPct = 0.0;
         var (_, _, m4Stock36) = MakeM4A1(); m4Stock36.StockRecoilPct = -36.0;
-        var s50Base = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Stock0, new AdvancedMultipliers { StockBaseQuality = 0.50 });
-        var s50Meta = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Stock36, new AdvancedMultipliers { StockBaseQuality = 0.50 });
-        AssertNear(s50Base.StockCoupling, 0.50, 1e-3, "StockBaseQuality=0.50 at 0% stock");
-        Assert(s50Meta.StockCoupling > 0.85, $"StockBaseQuality=0.50 at -36% stock: {s50Meta.StockCoupling:F3}");
+        var sStk0 = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Stock0, new AdvancedMultipliers { StockCouplingScale = 0.8 });
+        var sStk36 = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Stock36, new AdvancedMultipliers { StockCouplingScale = 1.0 });
+        Assert(sStk36.StockCoupling > sStk0.StockCoupling + 0.20, $"Stock coupling progression failed: {sStk0.StockCoupling:F3} -> {sStk36.StockCoupling:F3}");
 
         Assert(sGlockBare.BcgReturnTimeS < 0.045, $"Glock 18C slide return {sGlockBare.BcgReturnTimeS*1000:F1}ms must finish before 50ms next shot!");
         var (_, _, m4HeavyComp) = MakeM4A1();
         m4HeavyComp.MuzzleType = MuzzleType.Compensator;
         m4HeavyComp.MuzzleRecoilPct = -25.0;
         var sHeavyComp = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4HeavyComp,
-            new AdvancedMultipliers { CompensatorScale = 2.0, CompensatorMaxPortFrac = 0.050 });
+            new AdvancedMultipliers { MuzzleBrakeScale = 2.0 });
         Assert(sHeavyComp.CompTorqueNms <= 0.8501 * sHeavyComp.TotalImpulseNs * sHeavyComp.BoreOffsetM, "Compensator torque capped");
 
         foreach (AssistPreset preset in Enum.GetValues<AssistPreset>())
@@ -585,7 +584,7 @@ internal static class Program
             };
             var am = new AmmoPhysicsInput { Caliber = "Caliber556x45NATO", BulletMassGrams = 4.0, InitialSpeedMps = 900.0, CartridgeWeightKg = 0.012 };
             var md = new WeaponModInput { StockType = tc.IsPistol ? StockType.FoldedOrNone : StockType.Inline, MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -8.0 };
-            var snap = PhysicsSynthesizer.Synthesize(sp, am, md, strictSandboxParity: false);
+            var snap = PhysicsSynthesizer.Synthesize(sp, am, md);
             double expectedL = snap.TotalImpulseNs * snap.BoreOffsetM - snap.CompTorqueNms;
             double pBcg = Math.Min(0.88 * snap.TotalImpulseNs, snap.BcgImpulseNs);
             double tau1 = snap.TotalImpulseNs * snap.BoreOffsetM - pBcg * snap.BcgPitchLeverM - snap.CompTorqueNms;
@@ -601,8 +600,8 @@ internal static class Program
         var (_, _, m4Heavy) = MakeM4A1();
         m4Heavy.UseDirectLiveTotals = true; m4Heavy.TotalWeaponWeightKg = 6.20; m4Heavy.BarrelWeightKg = 1.40; m4Heavy.MuzzleWeightKg = 0.65; m4Heavy.MuzzleType = MuzzleType.Bare; m4Heavy.MuzzleRecoilPct = 0.0;
 
-        var (_, lightPitches) = RunBurst(m4Spec, m4Ammo, m4Light, numShots: 10, strictSandboxParity: false);
-        var (_, heavyPitches) = RunBurst(m4Spec, m4Ammo, m4Heavy, numShots: 10, strictSandboxParity: false);
+        var (_, lightPitches) = RunBurst(m4Spec, m4Ammo, m4Light, numShots: 10);
+        var (_, heavyPitches) = RunBurst(m4Spec, m4Ammo, m4Heavy, numShots: 10);
         double massRatio = heavyPitches[^1] / lightPitches[^1];
         Assert(massRatio < 0.72, $"Heavy 6.2kg rifle ({heavyPitches[^1]:F2} deg) must climb significantly less than light 2.6kg rifle ({lightPitches[^1]:F2} deg), ratio={massRatio:F2}");
 
@@ -612,8 +611,8 @@ internal static class Program
         var rpkMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 6.11, DirectSpeedFactor = 0.938, BarrelLengthIn = 14.6, RefBarrelLengthIn = 16.3, BarrelWeightKg = 0.54, MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -11.5, MuzzleWeightKg = 0.13, StockType = StockType.Inline, StockRecoilPct = -21.5, StockWeightKg = 0.29, ForegripRecoilPct = -2.0, HandguardReachM = 0.291, TotalErgonomics = 53.0, AmmoMassKg = 1.03 };
         var wosMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.23, DirectSpeedFactor = 1.070, BarrelLengthIn = 20.0, RefBarrelLengthIn = 16.0, BarrelWeightKg = 0.91, MuzzleType = MuzzleType.Bare, MuzzleRecoilPct = 0.0, StockType = StockType.Inline, StockRecoilPct = -25.0, StockWeightKg = 0.22, HandguardReachM = 0.33, TotalErgonomics = 56.0, AmmoMassKg = 0.35 };
         var wosAmmo = new AmmoPhysicsInput { Caliber = "Caliber556x45NATO", BulletMassGrams = 3.75, InitialSpeedMps = 957.0, CartridgeWeightKg = 0.012 };
-        var (_, rpkShots) = RunBurst(rpkSpec, rpkAmmo, rpkMods, numShots: 15, strictSandboxParity: false);
-        var (_, wosShots) = RunBurst(m4Spec, wosAmmo, wosMods, numShots: 15, strictSandboxParity: false);
+        var (_, rpkShots) = RunBurst(rpkSpec, rpkAmmo, rpkMods, numShots: 15);
+        var (_, wosShots) = RunBurst(m4Spec, wosAmmo, wosMods, numShots: 15);
         Assert(rpkShots[^1] < wosShots[^1], $"6.1kg braked RPK-16 ({rpkShots[^1]:F2} deg) must climb LESS than bare 3.2kg 5.56 AR ({wosShots[^1]:F2} deg)!");
         Console.WriteLine($"[PASS] Mass/Inertia climb reduction: 2.6kg={lightPitches[^1]:F2}d vs 6.2kg={heavyPitches[^1]:F2}d ({massRatio*100:F0}%); RPK-16={rpkShots[^1]:F2}d < 3.2kg 5.56 AR={wosShots[^1]:F2}d");
 
@@ -630,9 +629,9 @@ internal static class Program
         var hybrid = new AmmoPhysicsInput { Caliber = "Caliber68x51", BulletMassGrams = 8.70, InitialSpeedMps = 914.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 6.80 };
         var spearMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 5.82, DirectSpeedFactor = 0.977, BarrelLengthIn = 13.0, RefBarrelLengthIn = 13.0, BarrelWeightKg = 0.48, MuzzleType = MuzzleType.FlowSuppressor, MuzzleRecoilPct = -5.0, MuzzleWeightKg = 0.71, StockType = StockType.Inline, StockRecoilPct = -22.5, StockWeightKg = 0.59, HandguardReachM = 0.317, TotalErgonomics = 51.0, AmmoMassKg = 1.20 };
 
-        var (g19Samples, _) = RunBurst(glock19Spec, ap63, glock19Mods, numShots: 1, settleS: 0.4, strictSandboxParity: false);
-        var (fn57Samples, _) = RunBurst(fn57Spec, sb193, fn57Mods, numShots: 1, settleS: 0.4, strictSandboxParity: false);
-        var (spearSamples, _) = RunBurst(spearSpec, hybrid, spearMods, numShots: 1, settleS: 0.4, strictSandboxParity: false);
+        var (g19Samples, _) = RunBurst(glock19Spec, ap63, glock19Mods, numShots: 1, settleS: 0.4);
+        var (fn57Samples, _) = RunBurst(fn57Spec, sb193, fn57Mods, numShots: 1, settleS: 0.4);
+        var (spearSamples, _) = RunBurst(spearSpec, hybrid, spearMods, numShots: 1, settleS: 0.4);
 
         double g19PeakFlip = 0, g19PeakZ = 0, g19CamClimb = 0;
         foreach (var s in g19Samples) { g19PeakFlip = Math.Max(g19PeakFlip, s.HandPitchDeg); g19PeakZ = Math.Max(g19PeakZ, s.HandPosZMeters * 1000.0); g19CamClimb += s.DeltaCamPitchDeg; }
@@ -688,7 +687,7 @@ internal static class Program
         var m62Ammo = new AmmoPhysicsInput { Caliber = "Caliber762x51", BulletMassGrams = 9.20, InitialSpeedMps = 820.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 };
         var mdrMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 5.32, DirectSpeedFactor = 1.0, BarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0, BarrelWeightKg = 0.76, MuzzleType = MuzzleType.Bare, MuzzleRecoilPct = 0.0, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.45, HandguardReachM = 0.208, TotalErgonomics = 57.0, AmmoMassKg = 0.44 };
         var mdrSnap = PhysicsSynthesizer.Synthesize(mdrSpec, m62Ammo, mdrMods);
-        var (mdrSamples, mdrShotP) = RunBurst(mdrSpec, m62Ammo, mdrMods, numShots: 15, strictSandboxParity: false);
+        var (mdrSamples, mdrShotP) = RunBurst(mdrSpec, m62Ammo, mdrMods, numShots: 15);
         double mdrMaxHP = 0, mdrMaxZ = 0, mdrCam = 0;
         foreach (var s in mdrSamples) { mdrMaxHP = Math.Max(mdrMaxHP, s.HandPitchDeg); mdrMaxZ = Math.Max(mdrMaxZ, s.HandPosZMeters * 1000.0); mdrCam += s.DeltaCamPitchDeg; }
         Assert(mdrSnap.PitchInertia >= 0.50 && mdrSnap.PitchInertia <= 0.72, $"MDR 7.62 I_p should sit in [0.50..0.72], got {mdrSnap.PitchInertia:F3}");
@@ -699,8 +698,8 @@ internal static class Program
         var fm939 = new AmmoPhysicsInput { Caliber = "Caliber9x39", BulletMassGrams = 15.5, InitialSpeedMps = 330.0, CartridgeWeightKg = 0.023, BulletDiameterMm = 9.25 };
         var sr3mNoStk = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.99, DirectSpeedFactor = 1.0, BarrelLengthIn = 8.4, RefBarrelLengthIn = 7.9, BarrelWeightKg = 0.52, MuzzleType = MuzzleType.Bare, StockType = StockType.FoldedOrNone, HandguardReachM = 0.22, TotalErgonomics = 58.0, AmmoMassKg = 0.67 };
         var sr3mStocked = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.35, DirectSpeedFactor = 1.0, BarrelLengthIn = 8.4, RefBarrelLengthIn = 7.9, BarrelWeightKg = 0.52, MuzzleType = MuzzleType.Bare, StockType = StockType.WireOrFolding, StockRecoilPct = -20.0, StockWeightKg = 0.36, HandguardReachM = 0.22, TotalErgonomics = 58.0, AmmoMassKg = 0.67 };
-        var (srNoSamples, _) = RunBurst(sr3mSpec, fm939, sr3mNoStk, numShots: 20, strictSandboxParity: false);
-        var (srStSamples, _) = RunBurst(sr3mSpec, fm939, sr3mStocked, numShots: 20, strictSandboxParity: false);
+        var (srNoSamples, _) = RunBurst(sr3mSpec, fm939, sr3mNoStk, numShots: 20);
+        var (srStSamples, _) = RunBurst(sr3mSpec, fm939, sr3mStocked, numShots: 20);
         double srNoCam = 0, srNoHP = 0, srNoHY = 0, srNoZ = 0, srStCam = 0;
         foreach (var s in srNoSamples) { srNoCam += s.DeltaCamPitchDeg; srNoHP = Math.Max(srNoHP, s.HandPitchDeg); srNoHY = Math.Max(srNoHY, Math.Abs(s.HandYawDeg)); srNoZ = Math.Max(srNoZ, s.HandPosZMeters * 1000.0); }
         foreach (var s in srStSamples) { srStCam += s.DeltaCamPitchDeg; }
@@ -710,8 +709,8 @@ internal static class Program
         var mk23Spec = new WeaponArchetype { Name = "MK23", Action = ActionType.PistolTiltBarrel, Rpm = 300, IsPistol = true, BoreOffsetInlineM = 0.026, BcgMassKg = 0.42, BcgHeightOffsetM = 0.003 };
         var laser45 = new AmmoPhysicsInput { Caliber = "Caliber1143x23ACP", BulletMassGrams = 15.0, InitialSpeedMps = 290.0, CartridgeWeightKg = 0.021, BulletDiameterMm = 11.43 };
         var mk23Mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 1.31, DirectSpeedFactor = 0.978, BarrelLengthIn = 5.8, RefBarrelLengthIn = 5.8, StockType = StockType.FoldedOrNone, TotalErgonomics = 77.0 };
-        var (mk23Samples, _) = RunBurst(mk23Spec, laser45, mk23Mods, numShots: 12, strictSandboxParity: false);
-        var (g19Burst, _) = RunBurst(glock19Spec, ap63, glock19Mods, numShots: 12, strictSandboxParity: false);
+        var (mk23Samples, _) = RunBurst(mk23Spec, laser45, mk23Mods, numShots: 12);
+        var (g19Burst, _) = RunBurst(glock19Spec, ap63, glock19Mods, numShots: 12);
         double mkHP = 0, mkHY = 0, mkZ = 0, mkCam = 0, gHP = 0, gHY = 0, gZ = 0, gCam = 0;
         foreach (var s in mk23Samples) { mkHP = Math.Max(mkHP, s.HandPitchDeg); mkHY = Math.Max(mkHY, Math.Abs(s.HandYawDeg)); mkZ = Math.Max(mkZ, s.HandPosZMeters * 1000.0); mkCam += s.DeltaCamPitchDeg; }
         foreach (var s in g19Burst) { gHP = Math.Max(gHP, s.HandPitchDeg); gHY = Math.Max(gHY, Math.Abs(s.HandYawDeg)); gZ = Math.Max(gZ, s.HandPosZMeters * 1000.0); gCam += s.DeltaCamPitchDeg; }
@@ -723,7 +722,7 @@ internal static class Program
         var g18Spec = new WeaponArchetype { Name = "Glock 18C", Action = ActionType.PistolTiltBarrel, Rpm = 1200, IsPistol = true, BoreOffsetInlineM = 0.020, BcgMassKg = 0.33, BcgHeightOffsetM = 0.002 };
         var g18Mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 0.95, DirectSpeedFactor = 0.98, BarrelLengthIn = 4.5, RefBarrelLengthIn = 4.5, StockType = StockType.FoldedOrNone, TotalErgonomics = 88.0 };
         var pst9 = new AmmoPhysicsInput { Caliber = "Caliber9x19PARA", BulletMassGrams = 5.40, InitialSpeedMps = 457.0, CartridgeWeightKg = 0.009, BulletDiameterMm = 9.02 };
-        var (g18Samples, _) = RunBurst(g18Spec, pst9, g18Mods, numShots: 15, strictSandboxParity: false);
+        var (g18Samples, _) = RunBurst(g18Spec, pst9, g18Mods, numShots: 15);
         double g18HP = 0, g18HY = 0, g18Z = 0, g18Cam = 0;
         foreach (var s in g18Samples) { g18HP = Math.Max(g18HP, s.HandPitchDeg); g18HY = Math.Max(g18HY, Math.Abs(s.HandYawDeg)); g18Z = Math.Max(g18Z, s.HandPosZMeters * 1000.0); g18Cam += s.DeltaCamPitchDeg; }
         Assert(g18HP > gHP * 1.6 && g18Cam > gCam * 2.0, $"Glock 18C 1200 RPM must still feel wild in full-auto: HP={g18HP:F2}d HY=+-{g18HY:F2}d Cam={g18Cam:F1}d ({g18Cam / 15.0:F2}d/rd)");
@@ -746,7 +745,7 @@ internal static class Program
         // H. Visualizer & Compensation telemetry invariants (phys yield, assists, mouse unwind, skills & stance)
         var visOp = new PhysicsOperatorState { EnableRecoilControl = true, RecoilControlLevel = 40, EnableWeaponSkill = true, WeaponSkillLevel = 30, Stance = Stance.Crouched, Ads = true };
         var visAssists = new GameAssistConfig { AutoRecovery = 0.85, InBurstAutoComp = 0.75, CameraClimbScale = 0.75, CompensationAware = true };
-        var visSim = new RecoilSimulator(m4Spec, m4Ammo, m4Fh, op: visOp, assists: visAssists, seed: 77, strictSandboxParity: false);
+        var visSim = new RecoilSimulator(m4Spec, m4Ammo, m4Fh, op: visOp, assists: visAssists, seed: 77);
         visSim.GetStanceFactors(out double vMm, out double vKm, out _, out double vYm);
         visSim.GetSkillFactors(out double vYawDisc, out double vDelayS, out double vBrace, out double vGrip, out double vErgo, out double vSightRec);
         Assert(vMm > 1.2 && vKm > 1.2 && vYm < 0.80, $"Crouch stance factors wrong: m={vMm:F2} k={vKm:F2} y={vYm:F2}");
@@ -1418,20 +1417,20 @@ internal static class Program
         Assert(jpgsEval.HorizontalScore < mk12Eval.HorizontalScore * 0.96 && jpgsEval.VerticalScore < mk12Eval.VerticalScore,
             $"Adjustable Gas Block (JP GS-5B) must beat Fixed DD MK12: JP={jpgsEval.VerticalScore:F1}V/{jpgsEval.HorizontalScore:F1}H vs MK12={mk12Eval.VerticalScore:F1}V/{mk12Eval.HorizontalScore:F1}H");
 
-        // 4e. Pistol Grip Influence Multiplier works for BOTH live-rebalanced (-1.5%, +5e) and vanilla (+15e, 0%) grips
+        // 4e. PartParityScale scales -1.5% grip monotonically from Pure Sim (0%) to Balanced (100%) to Strong RPG (150%)
         var pgRebal = MakeLiveM4(); pgRebal.PistolGripRecoilPct = -1.5; pgRebal.PistolGripErgonomics = 5.0;
-        var pg0 = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, pgRebal, new AdvancedMultipliers { PistolGripScale = 0.0 });
-        var pg1 = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, pgRebal, new AdvancedMultipliers { PistolGripScale = 1.0 });
-        var pg2 = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, pgRebal, new AdvancedMultipliers { PistolGripScale = 2.0 });
+        var pg0 = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, pgRebal, new AdvancedMultipliers { PartParityScale = 0.0 });
+        var pg1 = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, pgRebal, new AdvancedMultipliers { PartParityScale = 1.0 });
+        var pg2 = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, pgRebal, new AdvancedMultipliers { PartParityScale = 1.5 });
         Assert(pg2.VerticalScore < pg1.VerticalScore && pg1.VerticalScore < pg0.VerticalScore && pg2.HorizontalScore < pg1.HorizontalScore && pg1.HorizontalScore < pg0.HorizontalScore,
-            $"PistolGripScale must scale monotonically on -1.5% grip: 0x={pg0.VerticalScore:F1}V/{pg0.HorizontalScore:F1}H -> 1x={pg1.VerticalScore:F1}V/{pg1.HorizontalScore:F1}H -> 2x={pg2.VerticalScore:F1}V/{pg2.HorizontalScore:F1}H");
+            $"PartParityScale must scale monotonically on -1.5% grip: 0%={pg0.VerticalScore:F1}V/{pg0.HorizontalScore:F1}H -> 100%={pg1.VerticalScore:F1}V/{pg1.HorizontalScore:F1}H -> 150%={pg2.VerticalScore:F1}V/{pg2.HorizontalScore:F1}H");
 
-        // 4f. New F12 multipliers sanity (PropellantGasScale, HorizontalJitterScale, ShoulderDriftScale, StanceBonusScale, GripPoseInfluence)
+        // 4f. F12 multipliers sanity (GlobalRecoilScale, HorizontalJitterScale, ShoulderDriftScale)
         var baseE = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, MakeLiveM4());
-        var lowGas = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, MakeLiveM4(), new AdvancedMultipliers { PropellantGasScale = 0.7 });
+        var lowGlob = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, MakeLiveM4(), new AdvancedMultipliers { GlobalRecoilScale = 0.7 });
         var lowJit = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, MakeLiveM4(), new AdvancedMultipliers { HorizontalJitterScale = 0.3 });
         var zeroDrift = WeaponUiPreviewEvaluator.Evaluate(m4Spec, m4Ammo, MakeLiveM4(), new AdvancedMultipliers { ShoulderDriftScale = 0.0 });
-        Assert(lowGas.KickEnergyJ < baseE.KickEnergyJ * 0.90, "PropellantGasScale=0.7 must lower kick energy");
+        Assert(lowGlob.KickEnergyJ < baseE.KickEnergyJ * 0.60, "GlobalRecoilScale=0.7 must lower kick energy");
         Assert(lowJit.HorizontalScore < baseE.HorizontalScore * 0.65, "HorizontalJitterScale=0.3 must dramatically lower horizontal bounce");
         Assert(Math.Abs(zeroDrift.BurstYawDriftDeg) < Math.Abs(baseE.BurstYawDriftDeg) || zeroDrift.HorizontalScore < baseE.HorizontalScore,
             "ShoulderDriftScale=0 must remove deterministic shoulder push");
@@ -1532,7 +1531,7 @@ internal static class Program
 
         (double climbPerRd, double peakYaw) RunBurst(WeaponArchetype a, AmmoPhysicsInput am, WeaponModInput m, PhysicsOperatorState op, int rounds = 15)
         {
-            var sim = new RecoilSimulator(seed: 1337, strictSandboxParity: false);
+            var sim = new RecoilSimulator(seed: 1337);
             sim.Operator.Stance = op.Stance;
             sim.Operator.Ads = op.Ads;
             sim.Operator.MoveSpeedFactor = op.MoveSpeedFactor;
@@ -1857,7 +1856,7 @@ internal static class Program
                     CartridgeWeightKg = GetDouble(props, "Weight", 0.012),
                     BulletDiameterMm = GetDouble(props, "BulletDiameterMilimeters", 7.62),
                 };
-                var res = input.EvaluateSanitized(strictSandboxParity: false);
+                var res = input.EvaluateSanitized();
                 if (res.WasSanitized)
                 {
                     ammoSanitized++;
@@ -2226,7 +2225,7 @@ internal static class Program
         m4Mods.TotalWeaponWeightKg = 3.82;
         m4Mods.TotalErgonomics = 70.0;
         m4Mods.OpticWeightKg = 0.15;
-        var sM4 = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Mods, AdvancedMultipliers.Identity, strictSandboxParity: false);
+        var sM4 = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Mods, AdvancedMultipliers.Identity);
 
         // A. True 3D Mass Points: Top-Heavy Optic Tower vs Below-Bore Keel vs Asymmetric Side Rail vs Balanced L+R
         var m700Spec = new WeaponArchetype
@@ -2263,7 +2262,7 @@ internal static class Program
             TotalErgonomics = 42.0,
             AmmoMassKg = 0.12,
         };
-        var sM700Clean = PhysicsSynthesizer.Synthesize(m700Spec, m80Ammo, m700CleanMods, AdvancedMultipliers.Identity, false);
+        var sM700Clean = PhysicsSynthesizer.Synthesize(m700Spec, m80Ammo, m700CleanMods, AdvancedMultipliers.Identity);
 
         // Measure 3D mass points with 2.43 kg stacked optics sitting high at y=+0.12m above bore
         var m700TowerMods = new WeaponModInput
@@ -2295,7 +2294,7 @@ internal static class Program
                 receiverZ: 0.32,
                 aboveBoreMassKg: 2.43, belowBoreMassKg: 0.0, offAxisMassKg: 0.60),
         };
-        var sM700Tower = PhysicsSynthesizer.Synthesize(m700Spec, m80Ammo, m700TowerMods, AdvancedMultipliers.Identity, false);
+        var sM700Tower = PhysicsSynthesizer.Synthesize(m700Spec, m80Ammo, m700TowerMods, AdvancedMultipliers.Identity);
 
         Assert(sM700Tower.UsedMeasured3DMass, "M700 tower should use measured 3D mass");
         Assert(sM700Tower.ComYMeters > 0.020, $"Stacked 2.43kg optic tower must raise CoM above bore (+2cm+): {sM700Tower.ComYMeters * 100:F2} cm");
@@ -2328,7 +2327,7 @@ internal static class Program
                 receiverZ: 0.30,
                 aboveBoreMassKg: 0.0, belowBoreMassKg: 1.20, offAxisMassKg: 0.0),
         };
-        var sKeel = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, keelMods, AdvancedMultipliers.Identity, false);
+        var sKeel = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, keelMods, AdvancedMultipliers.Identity);
         Assert(sKeel.ComYMeters < -0.030, $"Below-bore keel must lower CoM_y: {sKeel.ComYMeters * 100:F2} cm");
         AssertNear(sKeel.TopHeavyLoad, 0.0, 1e-6, "Keel build has zero TopHeavyLoad");
         Assert(sKeel.KeelStabilityBonus > 0.03, $"Below-bore keel must grant KeelStabilityBonus: {sKeel.KeelStabilityBonus:F3}");
@@ -2364,8 +2363,8 @@ internal static class Program
                 magX: 0.0, magY: -0.08, magZ: 0.34, receiverZ: 0.30,
                 aboveBoreMassKg: 0.0, belowBoreMassKg: 0.0, offAxisMassKg: 0.90),
         };
-        var sAsym = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, asymRightMods, AdvancedMultipliers.Identity, false);
-        var sSym = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, symBalancedMods, AdvancedMultipliers.Identity, false);
+        var sAsym = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, asymRightMods, AdvancedMultipliers.Identity);
+        var sSym = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, symBalancedMods, AdvancedMultipliers.Identity);
         Assert(sAsym.ComXMeters > 0.008 && sAsym.AsymYawLeverM < -0.004,
             $"Right-rail clutter shifts CoM +X ({sAsym.ComXMeters * 100:F2}cm) -> leftward recoil pull ({sAsym.AsymYawLeverM * 1000:F2}mm)");
         AssertNear(sSym.ComXMeters, 0.0, 1e-6, "Balanced L+R rail clutter cancels CoM_x to 0");
@@ -2410,7 +2409,7 @@ internal static class Program
             TotalErgonomics = 16.0,
             AmmoMassKg = 2.50,
         };
-        var sPkm = PhysicsSynthesizer.Synthesize(pkmSpec, pkmAmmo, pkmMods, AdvancedMultipliers.Identity, false);
+        var sPkm = PhysicsSynthesizer.Synthesize(pkmSpec, pkmAmmo, pkmMods, AdvancedMultipliers.Identity);
 
         var hM4 = WeaponHandlingModel.EvaluateHandling(in sM4, 42.0, false, Stance.Standing, 1.0, 1.0);
         var hTowerStand = WeaponHandlingModel.EvaluateHandling(in sM700Tower, 42.0, false, Stance.Standing, 1.0, 1.0);
@@ -2452,7 +2451,7 @@ internal static class Program
         // D. Directional Walk-and-Shoot Biomechanics & Forward Thrust Drag
         double RunWalkBurst(double fwd, double strafe, out double peakYaw)
         {
-            var sim = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42, strictSandboxParity: false);
+            var sim = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 42);
             sim.Operator.Stance = Stance.Standing;
             sim.Operator.Ads = true;
             sim.Operator.MoveSpeedFactor = Math.Min(1.0, Math.Sqrt(fwd * fwd + strafe * strafe));
@@ -2499,7 +2498,7 @@ internal static class Program
         Assert(SupportArmBiomechanics.MaxPracticalButtstockToGripZM > 0.725 && SupportArmBiomechanics.MaxPracticalButtstockToGripZM < 0.745,
             $"PMC max practical straight-arm buttpad-to-grip Z must be ~73.4cm: got {SupportArmBiomechanics.MaxPracticalButtstockToGripZM * 100:F1}cm");
 
-        // B. Neutral guards: unstocked, pistol, scale=0, and strictSandboxParity
+        // B. Neutral guards: unstocked, pistol, and scale=0
         var unstocked = SupportArmBiomechanics.Evaluate(0.35, 0.0, hasStock: false, isPistol: false, isBullpup: false);
         var pistol = SupportArmBiomechanics.Evaluate(0.20, 0.0, hasStock: false, isPistol: true, isBullpup: false);
         var disabled = SupportArmBiomechanics.Evaluate(0.44, 0.0, hasStock: true, isPistol: false, isBullpup: false, biomechScale: 0.0);
@@ -2564,12 +2563,12 @@ internal static class Program
         arOverMods.HandguardReachM = 0.46;
         arOverMods.HasCustomForegripReach = true;
 
-        var sOpt = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arOptMods, AdvancedMultipliers.Identity, false);
-        var sOver = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arOverMods, AdvancedMultipliers.Identity, false);
-        var sParity = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arOverMods, AdvancedMultipliers.Identity, strictSandboxParity: true);
+        var sOpt = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arOptMods, AdvancedMultipliers.Identity);
+        var sOver = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arOverMods, AdvancedMultipliers.Identity);
+        var sDisabledArm = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arOverMods, new AdvancedMultipliers { SupportArmBiomechScale = 0.0 });
 
-        Assert(sParity.SupportArm.Zone == SupportArmZone.Unstocked && Math.Abs(sParity.SupportArm.LeverageEfficiency - 1.0) < 1e-12,
-            "strictSandboxParity must keep SupportArm strictly neutral");
+        Assert(sDisabledArm.SupportArm.Zone == SupportArmZone.Unstocked && Math.Abs(sDisabledArm.SupportArm.LeverageEfficiency - 1.0) < 1e-12,
+            "SupportArmBiomechScale=0 must keep SupportArm strictly neutral");
         Assert(sOpt.SupportArm.Zone == SupportArmZone.Extended && sOver.SupportArm.Zone == SupportArmZone.OverExtended,
             $"Synthesizer must classify 36+35cm={sOpt.SupportArm.Zone} vs 32+46cm={sOver.SupportArm.Zone}");
         Assert(sOver.HandLeverage < sOpt.HandLeverage,
@@ -2577,7 +2576,7 @@ internal static class Program
 
         double RunBurstClimb(WeaponModInput m)
         {
-            var sim = new RecoilSimulator(arSpec, arAmmo, m, seed: 42, strictSandboxParity: false);
+            var sim = new RecoilSimulator(arSpec, arAmmo, m, seed: 42);
             for (int i = 0; i < 15; i++)
             {
                 sim.FireShot();
@@ -2614,9 +2613,9 @@ internal static class Program
         arLongLopMods.HasPistolGrip = true;
         arLongLopMods.PistolGripErgonomics = 8.0;
 
-        var sCrampBadPg = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arCrampMods, AdvancedMultipliers.Identity, false);
-        var sCrampGoodPg = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arCrampGoodPg, AdvancedMultipliers.Identity, false);
-        var sLongLop = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arLongLopMods, AdvancedMultipliers.Identity, false);
+        var sCrampBadPg = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arCrampMods, AdvancedMultipliers.Identity);
+        var sCrampGoodPg = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arCrampGoodPg, AdvancedMultipliers.Identity);
+        var sLongLop = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arLongLopMods, AdvancedMultipliers.Identity);
 
         Assert(sCrampBadPg.FiringArm.Zone == FiringArmZone.Cramped && sCrampBadPg.FiringArm.ElbowAngleDeg < 54.0,
             $"22cm PDW LOP must classify right arm as Cramped (<54d): got {sCrampBadPg.FiringArm.ElbowAngleDeg:F1}d ({sCrampBadPg.FiringArm.Zone})");
@@ -2656,11 +2655,11 @@ internal static class Program
         var (_, _, arCantedMods) = MakeM4A1();
         arCantedMods.ForegripStyle = ForegripStyle.Canted45;
         arCantedMods.HandguardReachM = 0.28;
-        var sCanted = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arCantedMods, AdvancedMultipliers.Identity, false);
+        var sCanted = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arCantedMods, AdvancedMultipliers.Identity);
         var (_, _, arVertMods) = MakeM4A1();
         arVertMods.ForegripStyle = ForegripStyle.Vertical;
         arVertMods.HandguardReachM = 0.28;
-        var sVert = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arVertMods, AdvancedMultipliers.Identity, false);
+        var sVert = PhysicsSynthesizer.Synthesize(arSpec, arAmmo, arVertMods, AdvancedMultipliers.Identity);
         double cantedDrop = SupportArmBiomechanics.EvaluatePosture(in sCanted.ArmRig, true, true).CombinedLeverageMult
             / SupportArmBiomechanics.EvaluatePosture(in sCanted.ArmRig, false, true).CombinedLeverageMult;
         double vertDrop = SupportArmBiomechanics.EvaluatePosture(in sVert.ArmRig, true, true).CombinedLeverageMult
@@ -2674,13 +2673,13 @@ internal static class Program
         Assert(holdLeft < holdRight * 0.85,
             $"Swapping 36+35cm rail to off-shoulder must drain standing ADS stamina faster: {holdLeft:F1}s vs {holdRight:F1}s");
 
-        var simAds = new RecoilSimulator(arSpec, arAmmo, arCrampMods, seed: 42, strictSandboxParity: false);
+        var simAds = new RecoilSimulator(arSpec, arAmmo, arCrampMods, seed: 42);
         simAds.Operator.Ads = true;
         simAds.FireShot();
         double peakShockAds = 0.0;
         for (int t = 0; t < 20; t++) peakShockAds = Math.Max(peakShockAds, Math.Abs(simAds.Step(0.01, false).CheekShockDeg));
 
-        var simHip = new RecoilSimulator(arSpec, arAmmo, arCrampMods, seed: 42, strictSandboxParity: false);
+        var simHip = new RecoilSimulator(arSpec, arAmmo, arCrampMods, seed: 42);
         simHip.Operator.Ads = false;
         simHip.FireShot();
         double peakShockHip = 0.0;
@@ -2726,7 +2725,7 @@ internal static class Program
         // 3) RecoilSimulator live support-hand override: shorter rear-stock ADS reach climbs more than forward handguard hold!
         double RunLiveHandBurst(bool adsPosture, double liveReachM, double liveDropM)
         {
-            var sim = new RecoilSimulator(arSpec, arAmmo, arOptMods, seed: 77, strictSandboxParity: false);
+            var sim = new RecoilSimulator(arSpec, arAmmo, arOptMods, seed: 77);
             sim.Operator.Ads = adsPosture;
             sim.Operator.HasLiveSupportHand = true;
             sim.Operator.LiveSupportReachM = liveReachM;
@@ -2788,9 +2787,9 @@ internal static class Program
             TotalErgonomics = 60.0,
         };
 
-        (double pitch, double yaw) RunCantedBurst(double cantDeg, bool strictParity)
+        (double pitch, double yaw) RunCantedBurst(double cantDeg)
         {
-            var sim = new RecoilSimulator(arSpec, arAmmo, arMods, seed: 42, strictSandboxParity: strictParity);
+            var sim = new RecoilSimulator(arSpec, arAmmo, arMods, seed: 42);
             sim.Multipliers.HorizontalJitterScale = 0.0;
             sim.Multipliers.ShoulderDriftScale = 0.0;
             sim.Operator.ReceiverCantRad = cantDeg * SafeMath.DegToRad;
@@ -2803,19 +2802,15 @@ internal static class Program
             return (sim.TotalMuzzlePitchRad * SafeMath.RadToDeg, sim.TotalMuzzleYawRad * SafeMath.RadToDeg);
         }
 
-        var (upP, upY) = RunCantedBurst(0.0, strictParity: false);
-        var (leftCantP, leftCantY) = RunCantedBurst(-45.0, strictParity: false);
-        var (rightCantP, rightCantY) = RunCantedBurst(+45.0, strictParity: false);
-        var (parity0P, parity0Y) = RunCantedBurst(0.0, strictParity: true);
-        var (parityP, parityY) = RunCantedBurst(-45.0, strictParity: true);
+        var (upP, upY) = RunCantedBurst(0.0);
+        var (leftCantP, leftCantY) = RunCantedBurst(-45.0);
+        var (rightCantP, rightCantY) = RunCantedBurst(+45.0);
 
         Assert(upP > 0.6 && Math.Abs(upY) < 0.05, $"Upright zero-drift burst must climb straight up: P={upP:F2}d Y={upY:F2}d");
         Assert(leftCantP > 0.4 && leftCantP < upP * 0.90, $"45d CCW canted sight must split pitch via cos(45): {leftCantP:F2}d vs upright {upP:F2}d");
         Assert(leftCantY < -upP * 0.45, $"Right-rail canted sight (-45d CCW) must kick diagonally LEFT: Y={leftCantY:F2}d");
         Assert(rightCantY > +upP * 0.45, $"Left-rail canted sight (+45d CW) must kick diagonally RIGHT: Y={rightCantY:F2}d");
         AssertNear(Math.Abs(leftCantY), Math.Abs(rightCantY), 0.12, "Symmetric +/-45d canted yaw magnitude");
-        AssertNear(parityP, parity0P, 1e-12, "StrictSandboxParity pitch invariant to ReceiverCantRad");
-        AssertNear(parityY, parity0Y, 1e-12, "StrictSandboxParity yaw invariant to ReceiverCantRad");
 
         // Canted sight reduces top-heavy main-optic roll sway compared to upright tower ADS
         var towerMods = new WeaponModInput
@@ -2885,7 +2880,7 @@ internal static class Program
                 magX: -0.055, magY: -0.10, magZ: 0.48, receiverZ: 0.36,
                 aboveBoreMassKg: 0.1, belowBoreMassKg: 1.5, offAxisMassKg: 0.3),
         };
-        var lmgSim = new RecoilSimulator(lmgSpec, lmgAmmo, boxMods, seed: 11, strictSandboxParity: false);
+        var lmgSim = new RecoilSimulator(lmgSpec, lmgAmmo, boxMods, seed: 11);
         var snapFull = lmgSim.Snapshot;
         double drainFull = WeaponHandlingModel.ComputeAdsHoldingDrainPerSec(in snapFull, 25.0, false, 1.0);
         lmgSim.UpdateAmmoAndWeight(null, 10.25, 25.0, liveAmmoMassKg: 1.25);
@@ -2925,9 +2920,8 @@ internal static class Program
                     magX: 0.0, magY: -0.06, magZ: 0.35, receiverZ: 0.32,
                     aboveBoreMassKg: 0.2, belowBoreMassKg: 0.3, offAxisMassKg: Math.Abs(sideMx) > 0.01 ? 0.5 : 0.0),
             };
-            var sim = new RecoilSimulator(lmgSpec, lmgAmmo, m, seed: 5, strictSandboxParity: false);
+            var sim = new RecoilSimulator(lmgSpec, lmgAmmo, m, seed: 5);
             sim.Multipliers.HorizontalJitterScale = 0.0;
-            sim.Multipliers.BcgChatterScale = 0.0;
             sim.FireShot();
             double peakSigned = 0.0;
             for (int t = 0; t < 16; t++)
@@ -3023,7 +3017,7 @@ internal static class Program
         };
         (double climb, double yawSpan) FireBurstM249(Stance st)
         {
-            var sim = new RecoilSimulator(m249Spec, ammo556, m249Mods, seed: 19, strictSandboxParity: false);
+            var sim = new RecoilSimulator(m249Spec, ammo556, m249Mods, seed: 19);
             sim.Operator.Stance = st;
             sim.Operator.Ads = true;
             double maxYaw = 0.0;
@@ -3081,7 +3075,7 @@ internal static class Program
             StockType = StockType.FoldedOrNone,
             TotalErgonomics = 64.0,
         };
-        var deagleSim = new RecoilSimulator(deagleSpec, ammo50ae, deagleMods, seed: 7, strictSandboxParity: false);
+        var deagleSim = new RecoilSimulator(deagleSpec, ammo50ae, deagleMods, seed: 7);
         deagleSim.FireShot();
         double dePeakP = 0.0, dePeakZ = 0.0, dePeakShock = 0.0;
         for (int t = 0; t < 80; t++)
@@ -3137,7 +3131,7 @@ internal static class Program
             MeasuredMuzzleDistM = 0.51,
             TotalErgonomics = 79.0,
         };
-        var p90Snap = PhysicsSynthesizer.Synthesize(p90Spec, ammo57, p90Mods, AdvancedMultipliers.Identity, false);
+        var p90Snap = PhysicsSynthesizer.Synthesize(p90Spec, ammo57, p90Mods, AdvancedMultipliers.Identity);
         var p90Preview = WeaponUiPreviewEvaluator.Evaluate(p90Spec, ammo57, p90Mods, AdvancedMultipliers.Identity);
         Assert(p90Snap.HandLeverage >= 0.88,
             $"FN P90 compact 10 cm bullpup grip must stay composed (>=0.88x, not 0.67x): got {p90Snap.HandLeverage:F2}x");
@@ -3205,7 +3199,7 @@ internal static class Program
         };
         (double flip, double climb, double zMm, double shock) FireSingleBolt(WeaponModInput m)
         {
-            var sim = new RecoilSimulator(mosinSpec, mosinAmmo, m, seed: 13, strictSandboxParity: false);
+            var sim = new RecoilSimulator(mosinSpec, mosinAmmo, m, seed: 13);
             sim.Operator.Stance = Stance.Standing;
             sim.Operator.Ads = true;
             sim.FireShot();

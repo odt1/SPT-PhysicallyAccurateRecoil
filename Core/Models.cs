@@ -141,25 +141,25 @@ public sealed class AmmoPhysicsInput
     /// <summary>
     /// Runs the decoupled condition-gated AmmoDataSanitizer (see BallisticData.cs).
     /// </summary>
-    public SanitizedAmmoResult EvaluateSanitized(bool strictSandboxParity = false)
+    public SanitizedAmmoResult EvaluateSanitized()
     {
-        return AmmoDataSanitizer.Evaluate(this, strictSandboxParity);
+        return AmmoDataSanitizer.Evaluate(this);
     }
 
     /// <summary>
     /// Total mass exiting the muzzle (kg), including condition-gated shotgun/caliber DB guards.
     /// </summary>
-    public double ComputeTotalEjectaKg(bool strictSandboxParity = false)
+    public double ComputeTotalEjectaKg()
     {
-        return AmmoDataSanitizer.Evaluate(this, strictSandboxParity).EjectaKg;
+        return AmmoDataSanitizer.Evaluate(this).EjectaKg;
     }
 
     /// <summary>
     /// Thermodynamic estimate of propellant charge mass (kg) bounded by physical case capacity.
     /// </summary>
-    public double ComputePowderMassKg(bool strictSandboxParity = false)
+    public double ComputePowderMassKg()
     {
-        return AmmoDataSanitizer.Evaluate(this, strictSandboxParity).PowderKg;
+        return AmmoDataSanitizer.Evaluate(this).PowderKg;
     }
 }
 
@@ -400,60 +400,42 @@ public sealed class GameAssistConfig
 
 public sealed class AdvancedMultipliers
 {
-    // Master & Per-Channel Output Multipliers
+    // Core Output Multipliers (5)
     public double GlobalRecoilScale { get; set; } = 1.0;
     public double VerticalClimbScale { get; set; } = 1.0;
     public double HorizontalYawScale { get; set; } = 1.0;
     public double KickBackZScale { get; set; } = 1.0;
-    public double BcgImpulseScale { get; set; } = 1.0;
     public double CheekShockScale { get; set; } = 1.0;
+
+    // Mechanism & Attachment Scales (5)
+    public double BcgImpulseScale { get; set; } = 1.0;
     public double MuzzleBrakeScale { get; set; } = 1.0;
-    public double CompensatorScale { get; set; } = 1.0;
     public double SuppressorBackpressureScale { get; set; } = 1.0;
     public double StockCouplingScale { get; set; } = 1.0;
     public double ForegripLeverageScale { get; set; } = 1.0;
+
+    // Gameplay / Realism Blends (3)
+    public double PartParityScale { get; set; } = 1.0;
     public double GripPoseInfluence { get; set; } = 1.0;
-    public double PistolGripScale { get; set; } = 1.0;
-    public double HandguardInfluenceScale { get; set; } = 1.0;
-    public double UpperReceiverScale { get; set; } = 1.0;
-    public double ButtpadCushionScale { get; set; } = 1.0;
-    public double BufferTubeScale { get; set; } = 1.0;
     public double WeaponCustomizerInfluence { get; set; } = 1.0;
 
-    // Gameplay-Parity Blend (0.0 = Pure Physical Sim, 1.0 = Balanced Tarkov Parity, 1.5 = Strong RPG)
-    public double PartParityScale { get; set; } = 1.0;
-
-    // Tunable Model Parameters ("Judgment Calls" - all exposed in F12 Advanced Settings)
-    public double VisualKickBackGain { get; set; } = 1.5;
-    public double PropellantGasScale { get; set; } = 1.0;
-    public double HorizontalJitterScale { get; set; } = 1.0;
-    public double ShoulderDriftScale { get; set; } = 1.0;
-    public double BcgChatterScale { get; set; } = 1.0;
-    public double InertiaClimbResist { get; set; } = 1.0;
+    // Biomechanics & Posture (5)
     public double StandingBalanceScale { get; set; } = 1.0;
-    public double BoreComShiftScale { get; set; } = 1.0;
     public double SupportArmBiomechScale { get; set; } = 1.0;
     public double StanceBonusScale { get; set; } = 1.0;
     public double HipfirePenaltyScale { get; set; } = 1.0;
     public double MovementPenaltyScale { get; set; } = 1.0;
-    public double ErgoInfluenceHalfSpan { get; set; } = 0.04;
-    public double MuzzleBrakeMaxGasCut { get; set; } = 0.95;
-    public double CompensatorMaxPortFrac { get; set; } = 0.018;
-    public double SuppressorMaxGasCut { get; set; } = 0.55;
-    public double StockBaseQuality { get; set; } = 0.79;
-    public double StockBoreTrimGain { get; set; } = 0.28;
-    public double ForegripRecoilGain { get; set; } = 1.95;
-    public double ReachInfluenceHalfSpan { get; set; } = 0.15;
-    public double GasBlockMaxBcgCut { get; set; } = 0.32;
-    public double TorsoPitchYieldRate { get; set; } = 3.6;
-    public double TorsoYawYieldRate { get; set; } = 2.3;
-    public double UnanchoredYawPenalty { get; set; } = 1.15;
-    public double RapidFireGripShift { get; set; } = 0.95;
-    public double PistolForearmInertia { get; set; } = 0.036;
-    public double WcMaxStockAxialCm { get; set; } = 10.0;
-    public double WcMaxStockVerticalMm { get; set; } = 15.0;
+
+    // Horizontal Pattern Character (2)
+    public double HorizontalJitterScale { get; set; } = 1.0;
+    public double ShoulderDriftScale { get; set; } = 1.0;
 
     public static readonly AdvancedMultipliers Identity = new();
+
+    /// <summary>
+    /// Exact copy preserving every field automatically without manual field lists.
+    /// </summary>
+    public AdvancedMultipliers Clone() => (AdvancedMultipliers)MemberwiseClone();
 }
 
 public readonly struct WeaponPhysicsSnapshot

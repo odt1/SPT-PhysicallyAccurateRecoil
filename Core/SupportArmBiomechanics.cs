@@ -258,10 +258,129 @@ public static class SupportArmBiomechanics
     public static readonly double MaxFingertipButtstockToGripZM =
         PmcShoulderFwdM + Math.Sqrt(PmcMaxFingerSpanM * PmcMaxFingerSpanM - PmcShoulderLatM * PmcShoulderLatM);
 
+    public const double DefaultReachInfluenceHalfSpan = 0.15;
+
+    /// <summary>
+    /// Smooth C^1 Hermite ramp on [0, 1] used to eliminate piecewise step cliffs across geometry transitions.
+    /// </summary>
+    public static double SmoothStep01(double t)
+    {
+        double u = SafeMath.Clamp(t, 0.0, 1.0);
+        return u * u * (3.0 - 2.0 * u);
+    }
+
+    /// <summary>
+    /// Single source of truth for Left Support-Arm 3D shoulder-to-hand geometry shared by
+    /// both forward biomechanics evaluation and inverse X-Ray optimal reach-zone calculation.
+    /// </summary>
+    public static void GetLeftArmGeometry(
+        bool leftStance,
+        bool ads,
+        double handDropBelowBoreM,
+        out double latM,
+        out double fwdOffsetM,
+        out double dyM)
+    {
+        dyM = SafeMath.FiniteClamp(handDropBelowBoreM, -0.18, 0.20, 0.045);
+        if (!leftStance)
+        {
+            latM = ads ? PmcShoulderLatM : (PmcShoulderLatM - 0.020);
+            fwdOffsetM = ads ? PmcShoulderFwdM : (PmcShoulderFwdM - 0.012);
+        }
+        else
+        {
+            latM = PmcSameSideLatM + 0.010;
+            fwdOffsetM = ads ? 0.080 : 0.068;
+        }
+    }
+
+    /// <summary>
+    /// Single source of truth for Right Firing-Arm 3D shoulder-to-grip geometry shared by
+    /// both forward biomechanics evaluation and inverse X-Ray optimal LOP band calculation.
+    /// </summary>
+    public static void GetRightArmGeometry(
+        bool leftStance,
+        bool ads,
+        double firingHandDropM,
+        out double latM,
+        out double dzOffsetM,
+        out double dyM)
+    {
+        dyM = SafeMath.FiniteClamp(firingHandDropM, 0.02, 0.16, 0.075) + 0.025;
+        if (!leftStance)
+        {
+            latM = PmcSameSideLatM;
+            dzOffsetM = ads ? 0.045 : 0.090;
+        }
+        else
+        {
+            latM = PmcShoulderLatM - 0.005;
+            dzOffsetM = ads ? -0.045 : -0.005;
+        }
+    }
+
+    /// <summary>
+    /// Single unified, C^1 continuous support-hand reach leverage factor shared by PhysicsSynthesizer,
+    /// RecoilSimulator, and Weapon3DPhysicsOverlay. Eliminates bullpup 20 cm step cliffs, live 6 cm rear-floor
+    /// cliffs, and NoStock Template-vs-3D reach jumps.
+    /// </summary>
+    public static double ComputeSupportReachFactor(
+        bool isBullpup,
+        bool hasStock,
+        double muzzleDistM,
+        double effectiveLopM,
+        double reachM,
+        bool allowDeepRearPenalty = false)
+    {
+        double refReachM;
+        double bullpupShift = 0.0;
+        if (isBullpup && hasStock)
+        {
+            double muzzleAheadM = Math.Max(0.14, muzzleDistM - effectiveLopM);
+            refReachM = SafeMath.Clamp(muzzleAheadM * 0.58, 0.10, 0.28);
+            // Smooth C^1 blend across refReachM in [0.16..0.24] m (zero cliff at 0.20 m)
+            bullpupShift = 0.05 * SmoothStep01((refReachM - 0.16) / 0.08);
+        }
+        else
+        {
+            // Non-bullpup ergonomic reference reach is a human arm span constant independent of barrel/suppressor overhang
+            // (28 cm stocked, 24 cm stockless push-pull).
+            refReachM = hasStock ? 0.28 : 0.24;
+        }
+
+        double floor = 1.0 - DefaultReachInfluenceHalfSpan;
+        if (allowDeepRearPenalty)
+        {
+            double deepFloor = Math.Max(0.55, 1.0 - DefaultReachInfluenceHalfSpan * 2.2);
+            // Smooth C^1 transition as support hand slides behind/onto trigger guard (9 cm -> 4 cm)
+            double rearBlend = SmoothStep01((0.09 - reachM) / 0.05);
+            floor += (deepFloor - floor) * rearBlend;
+        }
+
+        return SafeMath.Clamp((reachM + bullpupShift) / refReachM, floor, 1.0 + DefaultReachInfluenceHalfSpan);
+    }
+
+    /// <summary>
+    /// Computes the live support-hand reach leverage ratio relative to the synthesized baseline reach.
+    /// </summary>
+    public static double ComputeLiveReachRatio(
+        bool isBullpup,
+        bool hasStock,
+        double muzzleDistM,
+        double effectiveLopM,
+        double baseReachM,
+        double liveReachM)
+    {
+        double baseRF = ComputeSupportReachFactor(isBullpup, hasStock, muzzleDistM, effectiveLopM, baseReachM, allowDeepRearPenalty: false);
+        double clampedLive = SafeMath.Clamp(liveReachM, 0.04, 0.56);
+        double liveRF = ComputeSupportReachFactor(isBullpup, hasStock, muzzleDistM, effectiveLopM, clampedLive, allowDeepRearPenalty: true);
+        return SafeMath.Clamp(liveRF / Math.Max(0.40, baseRF), 0.62, 1.38);
+    }
+
     /// <summary>
     /// Computes the closed-form support-hand reach distances ahead of the pistol grip (<c>firingHandLocal</c>)
-    /// corresponding to the Optimal elbow sweet spot (115-138 deg) and straight-arm Max Practical limit (180 deg)
-    /// for the active weapon rig and posture. Used by the 3D X-Ray optimal hand-positioning guide.
+    /// corresponding to the Optimal elbow sweet spot (115-138 deg) and straight-arm Max Practical limit (178 deg)
+    /// for the active weapon rig and posture. Exact algebraic inverse of EvaluateLeftArmInternal.
     /// </summary>
     public static bool TryComputeSupportReachZones(
         in TwoArmRigParams rig,
@@ -277,24 +396,21 @@ public static class SupportArmBiomechanics
         if (!rig.Active)
             return false;
 
-        double dropM = SafeMath.FiniteClamp(rig.SupportHandDropM, -0.20, 0.22, 0.045);
-        double latM = leftStance ? (PmcSameSideLatM + 0.015) : PmcShoulderLatM;
-        double shoulderFwd = leftStance ? (ads ? 0.080 : 0.125) : (ads ? PmcShoulderFwdM : 0.210);
-        double dy = (ads ? 0.055 : 0.120) + Math.Max(-0.08, dropM);
+        GetLeftArmGeometry(leftStance, ads, rig.SupportHandDropM, out double latM, out double fwdOffsetM, out double dy);
         double perpSq = latM * latM + dy * dy;
+        double effLopM = SafeMath.FiniteClamp(rig.EffectiveLopM, 0.16, 0.46, rig.IsBullpup ? DefaultBullpupLopM : DefaultConventionalLopM);
 
-        double effLopM = rig.EffectiveLopM;
         double ReachForElbowDeg(double elbowDeg)
         {
             double rad = elbowDeg * SafeMath.DegToRad;
             double dSq = PmcUpperArmM * PmcUpperArmM + PmcForearmGripM * PmcForearmGripM
                 - 2.0 * PmcUpperArmM * PmcForearmGripM * Math.Cos(rad);
             double dz = dSq > perpSq ? Math.Sqrt(dSq - perpSq) : 0.0;
-            double zHandFromButtpad = shoulderFwd + dz;
-            return zHandFromButtpad - effLopM;
+            double zHand = fwdOffsetM + dz;
+            return zHand - effLopM;
         }
 
-        // Optimal support-arm zone spans 115..138 deg; Extended ends at 180 deg (PmcMaxGripSpanM).
+        // Exact inverse of EvaluateLeftArmInternal: Optimal 115..138 deg, Max Practical 178 deg.
         optimalMinReachM = SafeMath.Clamp(ReachForElbowDeg(115.0), 0.04, 0.56);
         optimalMaxReachM = SafeMath.Clamp(ReachForElbowDeg(138.0), optimalMinReachM + 0.02, 0.60);
         maxPracticalReachM = SafeMath.Clamp(ReachForElbowDeg(178.0), optimalMaxReachM + 0.02, 0.68);
@@ -304,6 +420,7 @@ public static class SupportArmBiomechanics
     /// <summary>
     /// Computes the Optimal Stock Length-of-Pull (LOP) band behind the pistol grip corresponding to the
     /// Right Firing Arm's Optimal elbow zone (61..76.5 deg conventional, 61..82 deg bullpup) for the 3D X-Ray guide.
+    /// Exact algebraic inverse of EvaluateRightArmInternal.
     /// </summary>
     public static bool TryComputeOptimalLopBand(
         in TwoArmRigParams rig,
@@ -317,10 +434,8 @@ public static class SupportArmBiomechanics
         if (!rig.Active)
             return false;
 
-        double dy = SafeMath.FiniteClamp(rig.FiringHandDropM, 0.02, 0.16, 0.075) + 0.025;
-        double latM = leftStance ? (PmcShoulderLatM - 0.005) : PmcSameSideLatM;
+        GetRightArmGeometry(leftStance, ads, rig.FiringHandDropM, out double latM, out double dzOffset, out double dy);
         double perpSq = latM * latM + dy * dy;
-        double dzOffset = leftStance ? (ads ? -0.045 : -0.005) : (ads ? 0.045 : 0.090);
 
         double LopForElbowDeg(double elbowDeg)
         {
@@ -476,26 +591,7 @@ public static class SupportArmBiomechanics
         double scale)
     {
         double zHand = SafeMath.Clamp(effLopM + reachM, 0.14, 0.98);
-        double dy = SafeMath.FiniteClamp(handDropBelowBoreM, -0.18, 0.20, 0.045);
-
-        // Shoulder-to-support-hand vector depends on shoulder pocket & ADS vs point-fire:
-        // - Right ADS: Left shoulder across chest (dX = 24.0 cm), protracted +16.5 cm forward via bladed ~33 deg stance + pocket compression.
-        // - Left Swap ADS: Left shoulder is directly behind the left pocket (dX = 4.5 cm), losing bladed protraction,
-        //   partially offset by EFT's -6 cm LeftStance pull-in -> net shoulder fwd ~ +8.0 cm.
-        // - Hip-Fire (!ads): Gun drops lower against upper pectoral (~1.2 cm farther forward, torso slightly squared)
-        //   without falsely locking long LMGs like kitted PKP to 180 deg straight-arm.
-        double latM;
-        double fwdOffsetM;
-        if (!leftStance)
-        {
-            latM = ads ? PmcShoulderLatM : (PmcShoulderLatM - 0.020);
-            fwdOffsetM = ads ? PmcShoulderFwdM : (PmcShoulderFwdM - 0.012);
-        }
-        else
-        {
-            latM = PmcSameSideLatM + 0.010;
-            fwdOffsetM = ads ? 0.080 : 0.068;
-        }
+        GetLeftArmGeometry(leftStance, ads, handDropBelowBoreM, out double latM, out double fwdOffsetM, out double dy);
 
         double dz = Math.Max(0.05, zHand - fwdOffsetM);
         double d = Math.Sqrt(latM * latM + dz * dz + dy * dy);
@@ -579,26 +675,9 @@ public static class SupportArmBiomechanics
         bool ads,
         double scale)
     {
-        double dy = SafeMath.FiniteClamp(firingHandDropM, 0.02, 0.16, 0.075) + 0.025;
-
-        // Right Shoulder -> Firing Hand triangle:
-        // effLopM is measured to the mod_pistol_grip screw (trigger-guard plane), ~4.5 cm ahead of the palm web.
-        // - Right ADS: RUpperarm sits behind right buttstock pocket (dX = 3.5 cm), reaching palm center.
-        // - Left Swap ADS: Right hand stays on pistol grip, reaching across chest (~23.5 cm lateral).
-        // - Hip-Fire (!ads): Stock sits ~4.5 cm farther forward on upper pectoral -> loosens cramped wrist!
+        GetRightArmGeometry(leftStance, ads, firingHandDropM, out double latM, out double dzOffset, out double dy);
         double lopPalmM = Math.Max(0.14, effLopM - PmcGripScrewToPalmM);
-        double latM;
-        double dz;
-        if (!leftStance)
-        {
-            latM = PmcSameSideLatM;
-            dz = Math.Max(0.08, lopPalmM + (ads ? 0.045 : 0.090));
-        }
-        else
-        {
-            latM = PmcShoulderLatM - 0.005;
-            dz = Math.Max(0.06, lopPalmM - (ads ? 0.045 : 0.005));
-        }
+        double dz = Math.Max(leftStance ? 0.06 : 0.08, lopPalmM + dzOffset);
 
         double d = Math.Sqrt(latM * latM + dz * dz + dy * dy);
         double cosE = SafeMath.Clamp(

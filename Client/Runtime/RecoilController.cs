@@ -54,7 +54,7 @@ internal static partial class RecoilController
         };
     }
 
-    private static readonly RecoilSimulator Simulator = new(seed: 1337, strictSandboxParity: false);
+    private static readonly RecoilSimulator Simulator = new(seed: 1337);
 
     private static Player? _localPlayer;
     private static ProceduralWeaponAnimation? _localPwa;
@@ -552,7 +552,7 @@ internal static partial class RecoilController
                 $"Bal={s.StandingCantileverNm:F1}Nm (ov={s.StandingOverload * 100:F0}% clt={s.RailClutterLoad * 100:F0}%) | " +
                 $"Hndl: ADS={he.AdsSpeedMult:F2}x Sway=({he.SwayPitchMult:F2},{he.SwayYawMult:F2},{he.SwayRollMult:F2})x Hold={estHoldS:F0}s | " +
                 $"BCG S2={s.BcgImpulseNs:F2}N*s@{s.BcgBottomTimeS * 1000:F0}ms (lev={s.BcgPitchLeverM * 1000:F1}mm) | " +
-                $"Mults: Glob={Simulator.Multipliers.GlobalRecoilScale:F2} V={Simulator.Multipliers.VerticalClimbScale:F2} H={Simulator.Multipliers.HorizontalYawScale:F2} Z={Simulator.Multipliers.KickBackZScale:F2}x{Simulator.Multipliers.VisualKickBackGain:F1} Punch={Simulator.Multipliers.CheekShockScale:F2} | " +
+                $"Mults: Glob={Simulator.Multipliers.GlobalRecoilScale:F2} V={Simulator.Multipliers.VerticalClimbScale:F2} H={Simulator.Multipliers.HorizontalYawScale:F2} Z={Simulator.Multipliers.KickBackZScale:F2}x{RecoilSimulator.DefaultVisualKickBackGain:F1} Punch={Simulator.Multipliers.CheekShockScale:F2} | " +
                 $"Axes: pos=({_axes.PosKickAxis},{_axes.PosKickSign:+0;-0}) pitch=({_axes.RotPitchAxis},{_axes.RotPitchSign:+0;-0}) yaw=({_axes.RotYawAxis},{_axes.RotYawSign:+0;-0}) cam=({_axes.CamShockAxis},{_axes.CamShockSign:+0;-0})");
         }
     }

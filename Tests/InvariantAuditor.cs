@@ -47,7 +47,7 @@ internal static class InvariantAuditor
                 double bIn = 5.0 + i * 0.1;
                 double velFactor = SafeMath.Clamp(0.55 + (bIn - 5.0) * (0.50 / 23.0), 0.50, 1.08);
                 var m = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.8, DirectSpeedFactor = velFactor, BarrelLengthIn = bIn, PresetBarrelLengthIn = bIn, RefBarrelLengthIn = 16.0, StockType = StockType.Inline, StockRecoilPct = -22, HandguardReachM = 0.25, TotalErgonomics = 55 };
-                double p = PhysicsSynthesizer.Synthesize(spec, ammo, m, strictSandboxParity: false).TotalImpulseNs;
+                double p = PhysicsSynthesizer.Synthesize(spec, ammo, m).TotalImpulseNs;
                 if (prev > 0.0)
                 {
                     double jump = Math.Abs(p - prev) / prev * 100.0;
@@ -67,7 +67,7 @@ internal static class InvariantAuditor
             {
                 double lMuz = 0.50 + i * 0.002; // sweeps muzzleAheadM across 0.345m (refReachM = 0.20)
                 var m = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.8, BarrelLengthIn = 14.0, PresetBarrelLengthIn = 14.0, RefBarrelLengthIn = 16.0, StockType = StockType.Inline, StockRecoilPct = -22, HandguardReachM = 0.20, MeasuredMuzzleDistM = lMuz, TotalErgonomics = 60 };
-                double lev = PhysicsSynthesizer.Synthesize(spec, ammo, m, strictSandboxParity: false).HandLeverage;
+                double lev = PhysicsSynthesizer.Synthesize(spec, ammo, m).HandLeverage;
                 if (prev > 0.0)
                 {
                     double jump = Math.Abs(lev - prev) / prev * 100.0;
@@ -86,7 +86,7 @@ internal static class InvariantAuditor
             double maxJumpPct = 0.0, worstCm = 0.0, prev = -1.0;
             for (int mm = 40; mm <= 120; mm += 1)
             {
-                var sim = new RecoilSimulator(spec, ammo, mods, seed: 7, strictSandboxParity: false);
+                var sim = new RecoilSimulator(spec, ammo, mods, seed: 7);
                 sim.Operator.Stance = Stance.Standing;
                 sim.Operator.Ads = true;
                 sim.Operator.HasLiveSupportHand = true;
@@ -115,8 +115,8 @@ internal static class InvariantAuditor
                 if (act == ActionType.BoltAction) continue;
                 bool isPst = act == ActionType.PistolTiltBarrel;
                 var sp = new WeaponArchetype { Name = act.ToString(), Action = act, Rpm = 700, IsPistol = isPst, BoreOffsetInlineM = 0.020, BcgMassKg = 0.35, BcgHeightOffsetM = 0.004, RefBarrelLengthIn = 10.0, DefaultStockType = isPst ? StockType.FoldedOrNone : StockType.Inline };
-                var s1 = PhysicsSynthesizer.Synthesize(sp, ammo, mods, new AdvancedMultipliers { GlobalRecoilScale = 1.0 }, strictSandboxParity: false);
-                var s2 = PhysicsSynthesizer.Synthesize(sp, ammo, mods, new AdvancedMultipliers { GlobalRecoilScale = 1.5 }, strictSandboxParity: false);
+                var s1 = PhysicsSynthesizer.Synthesize(sp, ammo, mods, new AdvancedMultipliers { GlobalRecoilScale = 1.0 });
+                var s2 = PhysicsSynthesizer.Synthesize(sp, ammo, mods, new AdvancedMultipliers { GlobalRecoilScale = 1.5 });
                 double r1 = s1.BcgImpulseNs / Math.Max(1e-6, s1.TotalImpulseNs);
                 double r2 = s2.BcgImpulseNs / Math.Max(1e-6, s2.TotalImpulseNs);
                 if (Math.Abs(r2 - r1) > 0.015)
@@ -140,13 +140,13 @@ internal static class InvariantAuditor
                 HasPistolGrip = true, PistolGripErgonomics = 5, PistolGripRecoilPct = 0, ReceiverRecoilPct = 0,
                 HasAdjustableGasBlock = true, GasBlockRecoilPct = 0, HandguardReachM = 0.28, TotalErgonomics = 55
             };
-            var sBase = PhysicsSynthesizer.Synthesize(spec, ammo, BaseMods(), mZero, strictSandboxParity: false);
+            var sBase = PhysicsSynthesizer.Synthesize(spec, ammo, BaseMods(), mZero);
             var leaks = new List<string>();
             void TestLeak(string fieldName, Action<WeaponModInput> mutate)
             {
                 var mod = BaseMods();
                 mutate(mod);
-                var sMut = PhysicsSynthesizer.Synthesize(spec, ammo, mod, mZero, strictSandboxParity: false);
+                var sMut = PhysicsSynthesizer.Synthesize(spec, ammo, mod, mZero);
                 bool diff = Math.Abs(sMut.TotalImpulseNs - sBase.TotalImpulseNs) > 1e-6
                     || Math.Abs(sMut.BoreOffsetM - sBase.BoreOffsetM) > 1e-6
                     || Math.Abs(sMut.StockCoupling - sBase.StockCoupling) > 1e-6
@@ -227,8 +227,8 @@ internal static class InvariantAuditor
             var srAmmo = new AmmoPhysicsInput { Name = "9x39 FMJ", Caliber = "Caliber9x39", BulletMassGrams = 15.5, InitialSpeedMps = 330, CartridgeWeightKg = 0.023, BulletDiameterMm = 9.0 };
             var tplMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.25, BarrelLengthIn = 7.9, PresetBarrelLengthIn = 7.9, RefBarrelLengthIn = 7.9, StockType = StockType.FoldedOrNone, HandguardReachM = 0.224, TotalErgonomics = 50 };
             var rigidMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.25, BarrelLengthIn = 8.4, PresetBarrelLengthIn = 8.4, RefBarrelLengthIn = 7.9, StockType = StockType.FoldedOrNone, HandguardReachM = 0.224, MeasuredMuzzleDistM = 0.453, TotalErgonomics = 50 };
-            double lTpl = PhysicsSynthesizer.Synthesize(srSpec, srAmmo, tplMods, strictSandboxParity: false).HandLeverage;
-            double lRig = PhysicsSynthesizer.Synthesize(srSpec, srAmmo, rigidMods, strictSandboxParity: false).HandLeverage;
+            double lTpl = PhysicsSynthesizer.Synthesize(srSpec, srAmmo, tplMods).HandLeverage;
+            double lRig = PhysicsSynthesizer.Synthesize(srSpec, srAmmo, rigidMods).HandLeverage;
             double pct = Math.Abs(lRig - lTpl) / lTpl * 100.0;
             Record("NoStock Template vs 3D-Rigid Reach Parity (<=10%)", pct <= 10.0,
                 $"SR-3M reach=22.4cm: Template={lTpl:F2}x vs 3D-Rigid={lRig:F2}x (diff={pct:F1}%)");
@@ -263,7 +263,7 @@ internal static class InvariantAuditor
             var m4Spec = new WeaponArchetype { Name = "M4A1", Action = ActionType.DirectImpingement, Rpm = 800, BoreOffsetInlineM = 0.019, BcgMassKg = 0.33, RefBarrelLengthIn = 16.0, DefaultStockType = StockType.Inline };
             var m4Ammo = new AmmoPhysicsInput { Name = "5.56", Caliber = "Caliber556x45NATO", BulletMassGrams = 4.0, InitialSpeedMps = 945, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 };
             var m4Mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.60, BarrelLengthIn = 14.5, PresetBarrelLengthIn = 14.5, RefBarrelLengthIn = 16.0, StockType = StockType.Inline, StockRecoilPct = -22, HandguardReachM = 0.28, TotalErgonomics = 55 };
-            var snap = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Mods, strictSandboxParity: false);
+            var snap = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4Mods);
             var hndl = WeaponHandlingModel.EvaluateHandling(snap, 55, false, Stance.Standing, 1.0, 1.0);
             bool ok = Math.Abs(hndl.HandlingEffort - 1.0) <= 0.12 && hndl.AdsSpeedMult >= 0.96 && hndl.AdsSpeedMult <= 1.04;
             Record("WeaponHandlingModel Reference Baseline (~1.00)", ok,
@@ -273,7 +273,7 @@ internal static class InvariantAuditor
         // 12. BallisticData Real 12/70 8.5mm Magnum 00 Buckshot Fidelity (real EFT Weight=0.059kg -> no fake +45% inflation)
         {
             var buck85 = new AmmoPhysicsInput { Name = "12/70 8.5mm Magnum", Caliber = "Caliber12g", BulletMassGrams = 3.38, ProjectileCount = 8, InitialSpeedMps = 385, CartridgeWeightKg = 0.059, BulletDiameterMm = 8.5 };
-            var san = buck85.EvaluateSanitized(strictSandboxParity: false);
+            var san = buck85.EvaluateSanitized();
             double ejectaG = san.EjectaKg * 1000.0;
             bool ok = ejectaG >= 27.0 && ejectaG <= 31.0;
             Record("BallisticData 8.5mm Magnum Ejecta Fidelity", ok,
@@ -285,7 +285,7 @@ internal static class InvariantAuditor
             var spec = new WeaponArchetype { Name = "Semi300", Action = ActionType.DirectImpingement, Rpm = 300, BoreOffsetInlineM = 0.019, BcgMassKg = 0.33, RefBarrelLengthIn = 16.0, DefaultStockType = StockType.Inline };
             var ammo = new AmmoPhysicsInput { Name = "5.56", Caliber = "Caliber556x45NATO", BulletMassGrams = 4.0, InitialSpeedMps = 945, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 };
             var mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.8, BarrelLengthIn = 14.5, PresetBarrelLengthIn = 14.5, RefBarrelLengthIn = 16.0, StockType = StockType.Inline, StockRecoilPct = -22, HandguardReachM = 0.28, TotalErgonomics = 55 };
-            var sim = new RecoilSimulator(spec, ammo, mods, seed: 42, strictSandboxParity: false);
+            var sim = new RecoilSimulator(spec, ammo, mods, seed: 42);
             FieldInfo? burstCountFi = typeof(RecoilSimulator).GetField("_burstShotCount", BindingFlags.NonPublic | BindingFlags.Instance);
             int maxBurstSeen = 0;
             for (int shot = 0; shot < 4; shot++)

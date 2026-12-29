@@ -139,10 +139,10 @@ internal static class PhysicsMatrixAuditor
     internal static MatrixRow EvaluateSpec(MatrixSpec spec)
     {
         var mults = new AdvancedMultipliers();
-        var snap = PhysicsSynthesizer.Synthesize(spec.Archetype, spec.Ammo, spec.Mods, mults, strictSandboxParity: false);
+        var snap = PhysicsSynthesizer.Synthesize(spec.Archetype, spec.Ammo, spec.Mods, mults);
 
         // 1. Single-shot Standing ADS trace (settle 0.65 s = 130 ticks at 200 Hz)
-        var sim1 = new RecoilSimulator(spec.Archetype, spec.Ammo, spec.Mods, multipliers: mults, seed: 20260401, strictSandboxParity: false);
+        var sim1 = new RecoilSimulator(spec.Archetype, spec.Ammo, spec.Mods, multipliers: mults, seed: 20260401);
         sim1.Operator.Stance = Stance.Standing;
         sim1.Operator.Ads = true;
         sim1.FireShot();
@@ -165,7 +165,7 @@ internal static class PhysicsMatrixAuditor
 
         if (spec.BurstRounds > 1)
         {
-            var simB = new RecoilSimulator(spec.Archetype, spec.Ammo, spec.Mods, multipliers: mults, seed: 20260401, strictSandboxParity: false);
+            var simB = new RecoilSimulator(spec.Archetype, spec.Ammo, spec.Mods, multipliers: mults, seed: 20260401);
             simB.Operator.Stance = Stance.Standing;
             simB.Operator.Ads = true;
             double effRpm = spec.HasAuto

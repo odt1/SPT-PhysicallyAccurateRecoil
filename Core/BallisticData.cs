@@ -295,7 +295,7 @@ public static class BallisticCatalog
 /// </summary>
 public static class AmmoDataSanitizer
 {
-    public static SanitizedAmmoResult Evaluate(AmmoPhysicsInput ammo, bool strictSandboxParity = false)
+    public static SanitizedAmmoResult Evaluate(AmmoPhysicsInput ammo)
     {
         if (ammo == null)
             return new SanitizedAmmoResult(0.004, 0.0014, 4.0, 0.0, false, string.Empty);
@@ -314,7 +314,7 @@ public static class AmmoDataSanitizer
         {
             double wadOvr = SafeMath.FiniteClamp(ammo.WadMassGrams, 0.0, 10.0, 0.0);
             double ejKgOvr = SafeMath.Clamp((ammo.OverrideEjectaGrams.Value + wadOvr) * 1e-3, 0.0005, 0.200);
-            double mpOvr = ComputePowderKg(ejKgOvr, v, isShotgun, hasCalSpec, in spec, strictSandboxParity, out _);
+            double mpOvr = ComputePowderKg(ejKgOvr, v, isShotgun, hasCalSpec, in spec, out _);
             return new SanitizedAmmoResult(ejKgOvr, mpOvr, ammo.OverrideEjectaGrams.Value, wadOvr, false, string.Empty);
         }
 
@@ -328,132 +328,113 @@ public static class AmmoDataSanitizer
                 ? SafeMath.Clamp(ammo.WadMassGrams, 0.0, 10.0)
                 : 2.5;
 
-            if (strictSandboxParity)
+            bool looksRubberBaton = bm <= 0.01
+                && v <= 300.0
+                && (ContainsIgnoreCase(name, "volna")
+                    || ContainsIgnoreCase(name, "wave_r")
+                    || ContainsIgnoreCase(name, "wave-r")
+                    || ContainsIgnoreCase(name, "rubber")
+                    || ContainsIgnoreCase(name, "волна")
+                    || ContainsIgnoreCase(name, "резин"));
+
+            bool looks20gClonedFlechette = count > 1
+                && hasCalSpec && spec.CanonicalKey == "Caliber20g"
+                && rawG > 22.0
+                && (ContainsIgnoreCase(name, "flechette") || ContainsIgnoreCase(name, "флешет"));
+
+            // Threshold 0.36 preserves real 12/70 8.5mm Magnum 00 buckshot (8 x 3.38g = 27.04g / 59g = 0.458)
+            // and 6.5mm Express (0.394), while catching BSG decimal typos (< 8g: 7mm, Flechette, Piranha)
+            // and genuinely undersized 20ga (0.29-0.31) / 4-gauge 23x75 Shrapnel clones (0.338).
+            bool multiPelletUndersized = count > 1 && shellG > 15.0 && rawG < 0.36 * shellG;
+
+            if (looksRubberBaton)
             {
-                if (rawG < 8.0 && shellG > 20.0)
-                {
-                    rawG = shellG * 0.65;
-                    ruleTag = "sg-parity-typo";
-                }
+                rawG = 18.0;
+                ruleTag = "sg-rubber-baton";
             }
-            else
+            else if (looks20gClonedFlechette)
             {
-                bool looksRubberBaton = bm <= 0.01
-                    && v <= 300.0
-                    && (ContainsIgnoreCase(name, "volna")
-                        || ContainsIgnoreCase(name, "wave_r")
-                        || ContainsIgnoreCase(name, "wave-r")
-                        || ContainsIgnoreCase(name, "rubber")
-                        || ContainsIgnoreCase(name, "волна")
-                        || ContainsIgnoreCase(name, "резин"));
-
-                bool looks20gClonedFlechette = count > 1
-                    && hasCalSpec && spec.CanonicalKey == "Caliber20g"
-                    && rawG > 22.0
-                    && (ContainsIgnoreCase(name, "flechette") || ContainsIgnoreCase(name, "флешет"));
-
-                // Threshold 0.55 catches 12g 8.5mm Magnum (27.04g / 59g = 0.458) which was capped at 8 pellets by BSG
-                bool multiPelletUndersized = count > 1 && shellG > 15.0 && rawG < 0.55 * shellG;
-
-                if (looksRubberBaton)
-                {
-                    rawG = 18.0;
-                    ruleTag = "sg-rubber-baton";
-                }
-                else if (looks20gClonedFlechette)
-                {
-                    rawG = SafeMath.Clamp(shellG * 0.50, 14.0, 20.0);
-                    ruleTag = "sg-20g-flechette-clone";
-                }
-                else if (rawG < 8.0 || multiPelletUndersized)
-                {
-                    bool wasTypo = rawG < 8.0;
-                    rawG = shellG > 15.0 ? SafeMath.Clamp(shellG * 0.62, 12.0, 62.0) : 28.0;
-                    ruleTag = wasTypo ? "sg-pellet-typo" : "sg-pellet-cap";
-                }
-                else if (shellG > 15.0 && rawG > 0.85 * shellG)
-                {
-                    // Guard shells where BSG put full shell mass into BulletMassGram (e.g. 23x75 Barrikada 80g -> ~52g steel slug).
-                    rawG = SafeMath.Clamp(shellG * 0.65, 18.0, 60.0);
-                    ruleTag = "sg-shell-in-bullet";
-                }
+                rawG = SafeMath.Clamp(shellG * 0.50, 14.0, 20.0);
+                ruleTag = "sg-20g-flechette-clone";
+            }
+            else if (rawG < 8.0 || multiPelletUndersized)
+            {
+                bool wasTypo = rawG < 8.0;
+                double fillFrac = (hasCalSpec && spec.CanonicalKey == "Caliber23x75") ? 0.60 : 0.54;
+                rawG = shellG > 15.0 ? SafeMath.Clamp(shellG * fillFrac, 12.0, 62.0) : 26.0;
+                ruleTag = wasTypo ? "sg-pellet-typo" : "sg-pellet-cap";
+            }
+            else if (shellG > 15.0 && rawG > 0.85 * shellG)
+            {
+                // Guard shells where BSG put full shell mass into BulletMassGram (e.g. 23x75 Barrikada 80g -> ~52g steel slug).
+                rawG = SafeMath.Clamp(shellG * 0.65, 18.0, 60.0);
+                ruleTag = "sg-shell-in-bullet";
             }
 
             double ejectaKg = SafeMath.Clamp((rawG + wadG) * 1e-3, 0.005, 0.160);
-            double powderKg = ComputePowderKg(ejectaKg, v, isShotgun: true, hasCalSpec, in spec, strictSandboxParity, out bool powClamped);
+            double powderKg = ComputePowderKg(ejectaKg, v, isShotgun: true, hasCalSpec, in spec, out bool powClamped);
             if (powClamped)
                 ruleTag = AppendTag(ruleTag, "pow-cap");
             return new SanitizedAmmoResult(ejectaKg, powderKg, rawG, wadG, !string.IsNullOrEmpty(ruleTag), ruleTag);
         }
 
         // --- Non-shotgun cartridges ---
-        if (!strictSandboxParity)
+        // Rule 1: Ultra-low-velocity plastic/toy projectiles (e.g. 6mm Airsoft BB: 0.02g @ 70 m/s, Weight=20g)
+        // Must NOT trigger the missing-mass cartridge-weight fallback!
+        bool isToyBb = v < 120.0 && rawG > 0.0 && rawG < 0.5
+            && (ContainsIgnoreCase(name, "bb") || ContainsIgnoreCase(name, "airsoft") || v < 90.0);
+
+        if (isToyBb)
         {
-            // Rule 1: Ultra-low-velocity plastic/toy projectiles (e.g. 6mm Airsoft BB: 0.02g @ 70 m/s, Weight=20g)
-            // Must NOT trigger the missing-mass cartridge-weight fallback!
-            bool isToyBb = v < 120.0 && rawG > 0.0 && rawG < 0.5
-                && (ContainsIgnoreCase(name, "bb") || ContainsIgnoreCase(name, "airsoft") || v < 90.0);
-
-            if (isToyBb)
+            rawG = SafeMath.Clamp(Math.Max(0.20, rawG), 0.12, 0.50);
+            ruleTag = "toy-bb";
+        }
+        else if (rawG < 0.05)
+        {
+            // Missing BulletMassGram fallback for broken custom ammo
+            rawG = shellG > 2.0 ? SafeMath.Clamp(shellG * 0.38, 1.5, 50.0) : (hasCalSpec ? spec.DefaultBulletMassG : 5.0);
+            ruleTag = "missing-mass";
+        }
+        else if (hasCalSpec)
+        {
+            // Rule 2: Hard projectile ceiling (e.g. 25x59mm 250g full cartridge mass -> 135g real HEDP projectile)
+            if (spec.MaxProjectileMassG > 0.0 && rawG > spec.MaxProjectileMassG)
             {
-                rawG = SafeMath.Clamp(Math.Max(0.20, rawG), 0.12, 0.50);
-                ruleTag = "toy-bb";
+                rawG = spec.MaxProjectileMassG;
+                ruleTag = AppendTag(ruleTag, "proj-mass-cap");
             }
-            else if (rawG < 0.05)
+
+            // Rule 3: Wrong-caliber diameter copy-paste under-mass guard
+            // Catches BSG .45 Match/RIP cloned from 9x19 (Dia=9.00mm, BM=7.46g) & WTT .44 Mag cloned from .357 (Dia=10.09mm, BM=10.2g)
+            if (spec.MinPlausibleDiameterMm > 0.0
+                && dia > 1.0 && dia < spec.MinPlausibleDiameterMm
+                && rawG < spec.DefaultBulletMassG * 0.72)
             {
-                // Missing BulletMassGram fallback for broken custom ammo
-                rawG = shellG > 2.0 ? SafeMath.Clamp(shellG * 0.38, 1.5, 50.0) : (hasCalSpec ? spec.DefaultBulletMassG : 5.0);
-                ruleTag = "missing-mass";
+                double estG = shellG > spec.DefaultBulletMassG
+                    ? SafeMath.Clamp(shellG * 0.65, spec.DefaultBulletMassG * 0.72, spec.DefaultBulletMassG)
+                    : spec.DefaultBulletMassG;
+                rawG = estG;
+                ruleTag = AppendTag(ruleTag, "cal-clone-under");
             }
-            else if (hasCalSpec)
+
+            // Rule 4: Physical case-energy upper mass conservation guard: m_eff = min(m, 2 * E_max / v^2)
+            if (spec.MaxCaseEnergyJ > 0.0 && (spec.EnergyCapMinMassG <= 0.0 || rawG >= spec.EnergyCapMinMassG))
             {
-                // Rule 2: Hard projectile ceiling (e.g. 25x59mm 250g full cartridge mass -> 135g real HEDP projectile)
-                if (spec.MaxProjectileMassG > 0.0 && rawG > spec.MaxProjectileMassG)
+                double rawEnergyJ = 0.5 * (rawG * 1e-3) * v * v;
+                if (rawEnergyJ > spec.MaxCaseEnergyJ)
                 {
-                    rawG = spec.MaxProjectileMassG;
-                    ruleTag = AppendTag(ruleTag, "proj-mass-cap");
-                }
-
-                // Rule 3: Wrong-caliber diameter copy-paste under-mass guard
-                // Catches BSG .45 Match/RIP cloned from 9x19 (Dia=9.00mm, BM=7.46g) & WTT .44 Mag cloned from .357 (Dia=10.09mm, BM=10.2g)
-                if (spec.MinPlausibleDiameterMm > 0.0
-                    && dia > 1.0 && dia < spec.MinPlausibleDiameterMm
-                    && rawG < spec.DefaultBulletMassG * 0.72)
-                {
-                    // Estimate from cartridge weight when plausible, bounded near caliber default
-                    double estG = shellG > spec.DefaultBulletMassG
-                        ? SafeMath.Clamp(shellG * 0.65, spec.DefaultBulletMassG * 0.72, spec.DefaultBulletMassG)
-                        : spec.DefaultBulletMassG;
-                    rawG = estG;
-                    ruleTag = AppendTag(ruleTag, "cal-clone-under");
-                }
-
-                // Rule 4: Physical case-energy upper mass conservation guard: m_eff = min(m, 2 * E_max / v^2)
-                // Automatically fixes BSG copy-paste heavy masses (.300 BLK Whisper/CBJ/V-Max, 5.7x28 SS198LF/SS190/L191/SS197SR,
-                // 7.62x39 MAI AP, 5.56 Warmageddon/MK 255, .366 AP-M, .50 AE Hawk/Copper) without hardcoding any template IDs!
-                if (spec.MaxCaseEnergyJ > 0.0 && (spec.EnergyCapMinMassG <= 0.0 || rawG >= spec.EnergyCapMinMassG))
-                {
-                    double rawEnergyJ = 0.5 * (rawG * 1e-3) * v * v;
-                    if (rawEnergyJ > spec.MaxCaseEnergyJ)
+                    double cappedG = (2.0 * spec.MaxCaseEnergyJ / (v * v)) * 1000.0;
+                    if (cappedG < rawG)
                     {
-                        double cappedG = (2.0 * spec.MaxCaseEnergyJ / (v * v)) * 1000.0;
-                        if (cappedG < rawG)
-                        {
-                            rawG = SafeMath.Clamp(cappedG, 1.0, rawG);
-                            ruleTag = AppendTag(ruleTag, "case-E-cap");
-                        }
+                        rawG = SafeMath.Clamp(cappedG, 1.0, rawG);
+                        ruleTag = AppendTag(ruleTag, "case-E-cap");
                     }
                 }
             }
         }
-        else if (rawG < 0.05)
-        {
-            rawG = shellG > 2.0 ? SafeMath.Clamp(shellG * 0.38, 1.5, 50.0) : 5.0;
-            ruleTag = "missing-mass";
-        }
 
         double ejKg = SafeMath.Clamp(rawG * 1e-3, 0.00015, 0.200);
-        double powKg = ComputePowderKg(ejKg, v, isShotgun: false, hasCalSpec, in spec, strictSandboxParity, out bool powderCapped);
+        double powKg = ComputePowderKg(ejKg, v, isShotgun: false, hasCalSpec, in spec, out bool powderCapped);
         if (powderCapped)
             ruleTag = AppendTag(ruleTag, "pow-cap");
 
@@ -466,17 +447,10 @@ public static class AmmoDataSanitizer
         bool isShotgun,
         bool hasCalSpec,
         in CaliberSpec spec,
-        bool strictSandboxParity,
         out bool wasCapped)
     {
         wasCapped = false;
         double eB = 0.5 * ejectaKg * baseVelocityMps * baseVelocityMps;
-
-        if (strictSandboxParity)
-        {
-            double jPerGParity = baseVelocityMps > 650.0 ? 1180.0 : (baseVelocityMps > 420.0 ? 1280.0 : 1320.0);
-            return SafeMath.Clamp((eB / jPerGParity) * 1e-3, 0.00005, 0.050);
-        }
 
         double jPerG;
         if (isShotgun)

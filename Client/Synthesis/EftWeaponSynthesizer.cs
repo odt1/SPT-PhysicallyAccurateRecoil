@@ -369,47 +369,22 @@ internal static partial class EftWeaponSynthesizer
         }
         else if (outermostMuzzle != null && bestMuzzlePriority > 0 && outermostMuzzle.Template is MuzzleModTemplate mmt)
         {
-            string mTplId = mmt._id.ToString();
-            string mSearch = GetCanonicalSearchText(mmt);
-            PartRuleRegistry.Current.TryGetPartOverride(mTplId, out PartOverrideEntry? mOvr);
-            bool hasMuzzleOverride = mOvr != null && mOvr.MuzzleType.HasValue;
-
-            bool isSilModType = mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms;
-            bool falseSilencerBrake = PartClassificationRules.IsFalseSilencerMuzzleBrake(
-                outermostMuzzle is Silencer,
-                isSilModType,
-                mSearch,
-                mmt.Loudness);
-            bool isTrueSilencer = hasMuzzleOverride
-                ? (mOvr!.MuzzleType == MuzzleType.Suppressor || mOvr.MuzzleType == MuzzleType.FlowSuppressor)
-                : (!falseSilencerBrake && (outermostMuzzle is Silencer || isSilModType));
-
-            bool hasSealedInner = muzzleModCount > 1 && isTrueSilencer;
+            ModPartClassifier.MuzzleClassification mc = ModPartClassifier.ClassifyMuzzle(outermostMuzzle, mmt);
+            bool hasSealedInner = muzzleModCount > 1 && mc.IsTrueSilencer;
             mods.MuzzleSealedAdapterPresent = hasSealedInner;
             mods.MuzzleRecoilPct = SafeMath.FiniteClamp(mmt.Recoil, -35.0, 15.0, 0.0);
-            double dburn = SafeMath.FiniteClamp(mmt.DurabilityBurnModificator, 0.5, 2.5, 1.0);
-            double heat = SafeMath.FiniteClamp(mmt.HeatFactor, 0.5, 2.0, 1.0);
             string mName = WeaponArchetypeDatabase.GetLocalizedName(mmt);
             muzzleItemName = mName;
             string innerName = innerAdapterMuzzle?.Template != null ? $" over [{WeaponArchetypeDatabase.GetLocalizedName(innerAdapterMuzzle.Template)}]" : "";
 
-            if (isTrueSilencer)
+            mods.MuzzleType = mc.MuzzleType;
+            if (mc.IsTrueSilencer)
             {
-                bool isFlow = hasMuzzleOverride
-                    ? mOvr!.MuzzleType == MuzzleType.FlowSuppressor
-                    : PartClassificationRules.IsFlowThroughSuppressor(mSearch);
-                mods.MuzzleType = isFlow ? MuzzleType.FlowSuppressor : MuzzleType.Suppressor;
-                double bpFromDb = SafeMath.Clamp((dburn - 1.08) * 0.52 + (heat - 1.02) * 0.70, 0.06, 0.55);
-                mods.MuzzleBackpressure = isFlow ? Math.Min(bpFromDb, 0.14) : Math.Max(0.24, bpFromDb);
-                muzzleLabel = (isFlow ? "FlowCan" : "Suppressor") + (hasSealedInner ? " (sealed QD)" : "");
+                mods.MuzzleBackpressure = mc.EstimatedBackpressure;
+                muzzleLabel = (mc.IsFlowSuppressor ? "FlowCan" : "Suppressor") + (hasSealedInner ? " (sealed QD)" : "");
             }
             else
             {
-                mods.MuzzleType = PartClassificationRules.ClassifyNonSilencerMuzzle(
-                    mmt.muzzleModType.ToString(),
-                    mmt.Recoil,
-                    mSearch,
-                    mTplId);
                 muzzleLabel = mods.MuzzleType switch
                 {
                     MuzzleType.BlastDiffuser => "BlastDiffuser",
@@ -420,7 +395,7 @@ internal static partial class EftWeaponSynthesizer
                 };
             }
 
-            muzzleDetail = $"{mName}{innerName} (type={mmt.muzzleModType} loud={mmt.Loudness} rec={mmt.Recoil:0.#}% wt={totalMuzzleTreeWeight:F2}kg burn={dburn:F2} heat={heat:F2})";
+            muzzleDetail = $"{mName}{innerName} (type={mmt.muzzleModType} loud={mmt.Loudness} rec={mmt.Recoil:0.#}% wt={totalMuzzleTreeWeight:F2}kg burn={mc.DurabilityBurn:F2} heat={mc.HeatFactor:F2})";
         }
         else if (pistolFrameCompMount?.Template != null)
         {
@@ -664,28 +639,13 @@ internal static partial class EftWeaponSynthesizer
         {
             if (m is Foregrip fg)
             {
-                string fgTplId = fg.TemplateId.ToString();
-                string fgSearch = GetCanonicalSearchText(fg.Template);
-                if (PartClassificationRules.IsCarryHandleNotForegrip(fgSearch))
+                ModPartClassifier.ForegripClassification fc = ModPartClassifier.ClassifyForegrip(fg);
+                if (fc.IsCarryHandle)
                     continue;
                 foregripMod = fg;
                 foregripRec += SafeMath.FiniteClamp(fg.Template?.Recoil ?? 0.0, -15.0, 10.0, 0.0);
-
-                // Precedence: 1) explicit JSON partOverride, 2) cached 3D GripPose (or live 3D below), 3) smooth prior
-                if (PartRuleRegistry.Current.TryGetPartOverride(fgTplId, out PartOverrideEntry fgOvr)
-                    && (fgOvr.ForegripAngledBias.HasValue || fgOvr.ForegripCant45.HasValue || fgOvr.ForegripEnclosed.HasValue))
-                {
-                    hasForegripPoseOverride = true;
-                    foregripPose = PartClassificationRules.EvaluateForegripPrior(fgTplId, fgSearch, fg.Template?.Ergonomics ?? 0.0, fg.Template?.Recoil ?? 0.0);
-                }
-                else if (GripPoseAnalyzer.TryGetCached(fgTplId, out ForegripPoseMetrics cachedPose))
-                {
-                    foregripPose = cachedPose;
-                }
-                else
-                {
-                    foregripPose = PartClassificationRules.EvaluateForegripPrior(fgTplId, fgSearch, fg.Template?.Ergonomics ?? 0.0, fg.Template?.Recoil ?? 0.0);
-                }
+                hasForegripPoseOverride = fc.HasExplicitOverride;
+                foregripPose = fc.Pose;
             }
             else if (m is Handguard hg)
             {
@@ -718,23 +678,19 @@ internal static partial class EftWeaponSynthesizer
             }
             else if (m is Gasblock gb)
             {
-                string gbTplId = gb.TemplateId.ToString();
-                double gbWt = SafeMath.FiniteClamp(gb.Template?.Weight ?? 0.10, 0.01, 2.0, 0.10);
-                bool hasHandguardRailSlots = HasHandguardComboSlots(gb.Slots);
-                bool isAdj = PartClassificationRules.IsGenuineAdjustableGasBlock(gbWt, hasHandguardRailSlots, GetCanonicalSearchText(gb.Template), gbTplId);
-                if (isAdj)
+                ModPartClassifier.GasblockClassification gc = ModPartClassifier.ClassifyGasblock(gb);
+                if (gc.IsAdjustable)
                 {
                     hasAdjGasBlock = true;
                     gasBlockRec += SafeMath.FiniteClamp(gb.Template?.Recoil ?? 0.0, -10.0, 5.0, 0.0);
                 }
-                else if (hasHandguardRailSlots && gb.Template != null)
+                else if (gc.HasHandguardComboSlots && gb.Template != null)
                 {
-                    // Handguard-combo gas tubes (VS-24+VS-33c, TROY, SLR ION Lite, AK-50 MLOK, SAG MK1) act as front rails
-                    handguardWt += SafeMath.FiniteClamp(gbWt - 0.10, 0.0, 2.0, 0.0);
+                    handguardWt += SafeMath.FiniteClamp(gc.WeightKg - 0.10, 0.0, 2.0, 0.0);
                     handguardRec += SafeMath.FiniteClamp(gb.Template.Recoil, -10.0, 5.0, 0.0);
                 }
                 if (gb.Template != null)
-                    gbDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(gb.Template)} (wt={gbWt:F2}kg rec={gb.Template.Recoil:0.#}% {(isAdj ? "ADJ" : (hasHandguardRailSlots ? "HG-Combo" : "Fixed"))})";
+                    gbDetail = $"{WeaponArchetypeDatabase.GetLocalizedName(gb.Template)} (wt={gc.WeightKg:F2}kg rec={gb.Template.Recoil:0.#}% {(gc.IsAdjustable ? "ADJ" : (gc.HasHandguardComboSlots ? "HG-Combo" : "Fixed"))})";
             }
             else if (m is TacticalCombo || m is Flashlight)
             {

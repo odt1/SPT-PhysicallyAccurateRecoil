@@ -85,29 +85,21 @@ public static class WeaponHandlingModel
             : TwoArmEvaluation.Neutral;
 
         bool unstockedPistol = isPistol && s.ActiveStockType == StockType.FoldedOrNone;
-        double gravSupport = stance switch
-        {
-            Stance.Standing => 1.0,
-            Stance.Crouched => 0.65,
-            Stance.Prone => 0.35,
-            Stance.Mounted => 0.35,
-            Stance.BipodLoaded => 0.25,
-            Stance.BipodUnloaded => 0.35,
-            _ => 1.0,
-        };
+        StanceProfile stProf = StanceProfile.Get(stance);
+        double gravSupport = stProf.HandlingGravitySupport;
 
-        // Combined rotational + cantilever lift effort normalized to a real 3D buttpad-anchored 3.8 kg M4A1
-        // (I_p ~ 0.90 kg*m^2, Bal ~ 16.5 N*m) with smooth sub-linear scaling so 12 kg LMGs don't pin floor clamps.
-        double ipRatio = s.PitchInertia / 0.90;
+        // Combined 3D rotational inertia + cantilever balance effort normalized to a standard 3.6-3.8 kg M4A1
+        // baseline (I_p ~ 0.58 kg*m^2, Bal ~ 13.0 N*m; weights sum to exact 1.00 and avoid double-counting raw
+        // weapon weight against vanilla EFT's own weight handling curve).
+        double ipRatio = s.PitchInertia / 0.58;
         double ipTerm = ipRatio <= 1.0 ? ipRatio : (1.0 + Math.Pow(ipRatio - 1.0, 0.72));
-        double balRatio = unstockedPistol ? (s.WeaponMassKg / 3.8) : (s.StandingCantileverNm / 16.5);
+        double balRatio = unstockedPistol ? (s.WeaponMassKg / 3.8) : (s.StandingCantileverNm / 13.0);
         double balTerm = balRatio <= 1.0 ? balRatio : (1.0 + Math.Pow(balRatio - 1.0, 0.78));
-        double massTerm = s.WeaponMassKg / 3.8;
         double effTopHeavy = isCantedSight ? (s.TopHeavyLoad * 0.65) : s.TopHeavyLoad;
         double topTerm = effTopHeavy * (0.35 + 0.65 * gravSupport);
         double clutterTerm = s.RailClutterLoad * (0.30 + 0.70 * gravSupport);
 
-        double effortRaw = ipTerm * 0.44 + balTerm * 0.42 + massTerm * 0.20 + topTerm * 1.15 + clutterTerm * 0.65;
+        double effortRaw = ipTerm * 0.52 + balTerm * 0.48 + topTerm * 1.15 + clutterTerm * 0.65;
         // Supported stances (Mounted/Bipod/Prone) offload gravity so shouldering/swinging a resting gun feels lighter
         double handlingEffort = effortRaw > 1.0
             ? (1.0 + (effortRaw - 1.0) * (0.38 + 0.62 * gravSupport))
@@ -124,20 +116,9 @@ public static class WeaponHandlingModel
             0.22, 1.25);
 
         // 3D Mass Swinging & Roll Sway (scales MotionReact.SwayFactors X/Y/Z, SwaySpring damping/freq, and standing ADS idle sway).
-        // Kept crisp on standard carbines, while heavy front barrels, 10-12 kg MGs, and high top-heavy optic towers
-        // feel unmistakably sluggish, nose-heavy, and cant-prone standing offhand.
-        double swingPosture = stance switch
-        {
-            Stance.Standing => 1.0,
-            Stance.Crouched => 0.78,
-            Stance.Prone => 0.42,
-            Stance.Mounted => 0.35,
-            Stance.BipodLoaded => 0.25,
-            Stance.BipodUnloaded => 0.42,
-            _ => 1.0,
-        };
+        double swingPosture = stProf.SwingPosture;
 
-        double iyRatio = s.YawInertia / 0.96;
+        double iyRatio = s.YawInertia / 0.62;
         double iyTerm = iyRatio <= 1.0 ? iyRatio : (1.0 + Math.Pow(iyRatio - 1.0, 0.74));
         double ipDelta = Math.Max(-0.55, ipTerm - 1.0);
         double iyDelta = Math.Max(-0.55, iyTerm - 1.0);
@@ -168,12 +149,7 @@ public static class WeaponHandlingModel
 
         // Standing offhand ADS idle sway multiplier (drives Breath.Intensity on overloaded / top-heavy builds;
         // drops cleanly back toward 1.0x on normal carbines and when crouched/prone/mounted/bipod!)
-        double idleGrav = stance switch
-        {
-            Stance.Standing => 1.0,
-            Stance.Crouched => 0.45,
-            _ => 0.0,
-        };
+        double idleGrav = stProf.RecoilGravitySupport;
         double idleSwayMult = SafeMath.Clamp(
             1.0 + (s.StandingOverload * 1.10 + effTopHeavy * 1.25 + s.RailClutterLoad * 0.75) * swingScale * idleGrav,
             1.0, 2.85);
@@ -301,20 +277,15 @@ public static class WeaponHandlingModel
         if (scale <= 1e-5)
             return 0.0;
 
-        double armLoadFrac = stance switch
-        {
-            Stance.Standing => ads ? 1.00 : 0.80,
-            Stance.Crouched => ads ? 0.68 : 0.56,
-            Stance.Prone => 0.25,
-            Stance.Mounted => 0.22,
-            Stance.BipodLoaded => 0.12,
-            Stance.BipodUnloaded => 0.28,
-            _ => 1.00,
-        };
+        StanceProfile stProf = StanceProfile.Get(stance);
+        double armLoadFrac = ads ? stProf.FiringArmLoadAds : stProf.FiringArmLoadHip;
 
         double effShotScale = SafeMath.FiniteClamp(shotScale, 0.1, 3.0, 1.0);
-        // E_r scales with shotScale^2 (duplet fires 2 barrels -> ~3.4x recoil energy!)
-        double energyTerm = s.FreeRecoilEnergyJ * effShotScale * effShotScale * 0.13;
+        // Concave biomechanical power-law E_r^0.72: soft tissue and skeletal momentum transfer absorb high-energy
+        // single kicks (12ga 32-41 J, .338 LM 42 J) without linear ATP depletion (-3.1..3.8%/rd vs -6.9%/rd),
+        // while keeping intermediate rifle bursts (~0.9%/rd) and heavy standing LMG dumps authentically fatiguing.
+        double effEnergyJ = Math.Max(0.0, s.FreeRecoilEnergyJ * effShotScale * effShotScale);
+        double energyTerm = 0.20 * Math.Pow(effEnergyJ, 0.72);
         // Fighting sustained impulse while holding a high cantilever / top-heavy torque offhand costs extra isometric energy
         double topHeavyBrace = 1.0 + s.TopHeavyLoad * 0.40;
         double braceTorqueTerm = 0.018 * s.TotalImpulseNs * effShotScale * (s.StandingCantileverNm / 20.0) * topHeavyBrace;
@@ -323,7 +294,7 @@ public static class WeaponHandlingModel
         double injuryMult = armInjured ? 1.35 : 1.0;
 
         double drain = (energyTerm + braceTorqueTerm) * armLoadFrac * strMult * injuryMult * scale;
-        return SafeMath.Clamp(drain, 0.0, 18.0);
+        return SafeMath.Clamp(drain, 0.0, 12.0);
     }
 
     /// <summary>

@@ -360,7 +360,7 @@ public static class WeaponUiPreviewEvaluator
         int seed,
         bool recordTrace)
     {
-        var sim = new RecoilSimulator(arch, ammo, mods, op, assists, mult, seed, strictSandboxParity: false);
+        var sim = new RecoilSimulator(arch, ammo, mods, op, assists, mult, seed);
         double intervalS = 60.0 / Math.Max(30.0, rpm);
         double postBurstSettleS = shots == 1 ? 0.28 : 0.14;
         double totalDurationS = (shots - 1) * intervalS + postBurstSettleS;
@@ -514,57 +514,5 @@ public static class WeaponUiPreviewEvaluator
     }
 
     private static AdvancedMultipliers CloneMultipliers(AdvancedMultipliers? src)
-    {
-        if (src == null)
-            return new AdvancedMultipliers();
-
-        return new AdvancedMultipliers
-        {
-            GlobalRecoilScale = src.GlobalRecoilScale,
-            VerticalClimbScale = src.VerticalClimbScale,
-            HorizontalYawScale = src.HorizontalYawScale,
-            KickBackZScale = src.KickBackZScale,
-            BcgImpulseScale = src.BcgImpulseScale,
-            CheekShockScale = src.CheekShockScale,
-            MuzzleBrakeScale = src.MuzzleBrakeScale,
-            CompensatorScale = src.CompensatorScale,
-            SuppressorBackpressureScale = src.SuppressorBackpressureScale,
-            StockCouplingScale = src.StockCouplingScale,
-            ForegripLeverageScale = src.ForegripLeverageScale,
-            GripPoseInfluence = src.GripPoseInfluence,
-            PistolGripScale = src.PistolGripScale,
-            HandguardInfluenceScale = src.HandguardInfluenceScale,
-            UpperReceiverScale = src.UpperReceiverScale,
-            ButtpadCushionScale = src.ButtpadCushionScale,
-            BufferTubeScale = src.BufferTubeScale,
-            WeaponCustomizerInfluence = src.WeaponCustomizerInfluence,
-            PartParityScale = src.PartParityScale,
-            VisualKickBackGain = src.VisualKickBackGain,
-            PropellantGasScale = src.PropellantGasScale,
-            HorizontalJitterScale = src.HorizontalJitterScale,
-            ShoulderDriftScale = src.ShoulderDriftScale,
-            BcgChatterScale = src.BcgChatterScale,
-            InertiaClimbResist = src.InertiaClimbResist,
-            StandingBalanceScale = src.StandingBalanceScale,
-            StanceBonusScale = src.StanceBonusScale,
-            HipfirePenaltyScale = src.HipfirePenaltyScale,
-            MovementPenaltyScale = src.MovementPenaltyScale,
-            ErgoInfluenceHalfSpan = src.ErgoInfluenceHalfSpan,
-            MuzzleBrakeMaxGasCut = src.MuzzleBrakeMaxGasCut,
-            CompensatorMaxPortFrac = src.CompensatorMaxPortFrac,
-            SuppressorMaxGasCut = src.SuppressorMaxGasCut,
-            StockBaseQuality = src.StockBaseQuality,
-            StockBoreTrimGain = src.StockBoreTrimGain,
-            ForegripRecoilGain = src.ForegripRecoilGain,
-            ReachInfluenceHalfSpan = src.ReachInfluenceHalfSpan,
-            GasBlockMaxBcgCut = src.GasBlockMaxBcgCut,
-            TorsoPitchYieldRate = src.TorsoPitchYieldRate,
-            TorsoYawYieldRate = src.TorsoYawYieldRate,
-            UnanchoredYawPenalty = src.UnanchoredYawPenalty,
-            RapidFireGripShift = src.RapidFireGripShift,
-            PistolForearmInertia = src.PistolForearmInertia,
-            WcMaxStockAxialCm = src.WcMaxStockAxialCm,
-            WcMaxStockVerticalMm = src.WcMaxStockVerticalMm,
-        };
-    }
+        => src?.Clone() ?? new AdvancedMultipliers();
 }

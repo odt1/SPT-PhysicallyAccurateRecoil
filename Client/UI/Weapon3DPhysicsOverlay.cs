@@ -402,17 +402,9 @@ internal static class Weapon3DPhysicsOverlay
         if (applyLiveOverride && s.ArmRig.Active)
         {
             double baseComb = Math.Max(0.25, s.SupportArm.LeverageEfficiency * s.FiringArm.LeverageEfficiency);
-            double muzzleAhead = Math.Max(0.14, s.MuzzleDistM - s.EffectiveLopM);
-            double refReach = SafeMath.Clamp(muzzleAhead * 0.58, 0.10, 0.28);
-            double bullpupShift = (d.Archetype.IsBullpup && refReach > 0.20) ? 0.05 : 0.0;
-            double reachHalf = SafeMath.FiniteClamp(RecoilController.Sim.Multipliers.ReachInfluenceHalfSpan, 0.0, 0.40, 0.15);
-            double baseRF = SafeMath.Clamp((s.EffectiveHandguardReachM + bullpupShift) / refReach, 1.0 - reachHalf, 1.0 + reachHalf);
-            double clampedLiveReach = SafeMath.Clamp(liveReachM, 0.04, 0.56);
-            double rearFloor = clampedLiveReach < 0.06
-                ? Math.Max(0.55, 1.0 - reachHalf * 2.2)
-                : (1.0 - reachHalf);
-            double liveRF = SafeMath.Clamp((clampedLiveReach + bullpupShift) / refReach, rearFloor, 1.0 + reachHalf);
-            double reachRatio = SafeMath.Clamp(liveRF / Math.Max(0.40, baseRF), 0.62, 1.38);
+            double reachRatio = SupportArmBiomechanics.ComputeLiveReachRatio(
+                d.Archetype.IsBullpup, s.ActiveStockType != StockType.FoldedOrNone,
+                s.MuzzleDistM, s.EffectiveLopM, s.EffectiveHandguardReachM, liveReachM);
             dispLev = SafeMath.Clamp(s.HandLeverage * (liveArm.CombinedLeverageMult / baseComb) * reachRatio, 0.35, 2.40);
         }
 

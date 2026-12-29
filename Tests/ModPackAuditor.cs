@@ -345,7 +345,7 @@ internal static class ModPackAuditor
                     CartridgeWeightKg = res.Weight > 0.0 ? res.Weight : 0.012,
                     BulletDiameterMm = res.BulletDiameterMm,
                 };
-                var san = ai.EvaluateSanitized(strictSandboxParity: false);
+                var san = ai.EvaluateSanitized();
                 if (!string.IsNullOrEmpty(san.RuleTag))
                 {
                     ammoSanitized++;
