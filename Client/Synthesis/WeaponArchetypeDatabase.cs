@@ -108,7 +108,7 @@ internal static class WeaponArchetypeDatabase
     private static readonly ArchetypeEntry RollerSmg = new(ActionType.DelayedBlowback, 0.019, 0.42, 0.005, 0.080, false, 0.250, StockType.Inline, 8.9);
     private static readonly ArchetypeEntry BlowbackSmg = new(ActionType.StraightBlowback, 0.018, 0.54, 0.004, 0.088, false, 0.250, StockType.WireOrFolding, 8.9);
     private static readonly ArchetypeEntry ShortPistonSmg = new(ActionType.ShortStrokePiston, 0.018, 0.34, 0.004, 0.078, false, 0.250, StockType.Inline, 8.0);
-    private static readonly ArchetypeEntry P90Bullpup = new(ActionType.StraightBlowback, 0.016, 0.34, 0.002, 0.080, false, 0.229, StockType.Inline, 10.4, isBullpup: true);
+    private static readonly ArchetypeEntry P90Bullpup = new(ActionType.StraightBlowback, 0.021, 0.46, 0.005, 0.080, false, 0.229, StockType.Inline, 10.4, isBullpup: true);
     private static readonly ArchetypeEntry VectorSuperV = new(ActionType.RedirectedBolt, 0.007, 0.38, -0.015, 0.065, false, 0.406, StockType.Inline, 5.5);
     private static readonly ArchetypeEntry BoltRifle = new(ActionType.BoltAction, 0.021, 0.0, 0.0, 0.0, false, 0.254, StockType.DropComb, 20.0);
     private static readonly ArchetypeEntry PrecisionBoltRifle = new(ActionType.BoltAction, 0.020, 0.0, 0.0, 0.0, false, 0.254, StockType.Inline, 24.0);

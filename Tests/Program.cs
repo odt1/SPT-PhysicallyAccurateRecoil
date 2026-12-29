@@ -3185,15 +3185,15 @@ internal static class Program
         Assert(deClimb > 1.2, $"Desert Eagle .50 AE must drive strong permanent climb per shot (>1.2d): got {deClimb:F2}d");
         Assert(dePeakShock > 0.55, $"Desert Eagle .50 AE blast/kick must jolt camera noticeably (>0.55d): got {dePeakShock:F2}d");
 
-        // C. FN P90 5.7x28 compact bullpup: 10 cm handhold must NOT suffer rear-stock penalty, coaxial blowback stays composed
+        // C. FN P90 5.7x28 compact bullpup: 10 cm handhold must NOT suffer rear-stock penalty, honest 21mm bore & 0.46kg blowback bolt
         var p90Spec = new WeaponArchetype
         {
             Name = "FN P90",
             Action = ActionType.StraightBlowback,
             Rpm = 900,
-            BoreOffsetInlineM = 0.016,
-            BcgMassKg = 0.34,
-            BcgHeightOffsetM = 0.002,
+            BoreOffsetInlineM = 0.021,
+            BcgMassKg = 0.46,
+            BcgHeightOffsetM = 0.005,
             BcgTravelM = 0.080,
             RefBarrelLengthIn = 10.4,
             DefaultStockType = StockType.Inline,
@@ -3220,17 +3220,42 @@ internal static class Program
             AmmoMassKg = 0.30,
             StockType = StockType.Inline,
             StockRecoilPct = -10.0,
+            HasButtpad = true,
+            ButtpadRecoilPct = -1.0,
+            HandguardReachM = 0.10,
+            MeasuredLopM = 0.33,
+            MeasuredMuzzleDistM = 0.51,
+            TotalErgonomics = 79.0,
+        };
+        var p90ModsThickPad = new WeaponModInput
+        {
+            UseDirectLiveTotals = true,
+            TotalWeaponWeightKg = 3.30,
+            BarrelLengthIn = 10.4,
+            PresetBarrelLengthIn = 10.4,
+            RefBarrelLengthIn = 10.4,
+            BarrelWeightKg = 0.45,
+            StockWeightKg = 0.53,
+            AmmoMassKg = 0.30,
+            StockType = StockType.Inline,
+            StockRecoilPct = -10.0,
+            HasButtpad = true,
+            ButtpadRecoilPct = -2.0,
             HandguardReachM = 0.10,
             MeasuredLopM = 0.33,
             MeasuredMuzzleDistM = 0.51,
             TotalErgonomics = 79.0,
         };
         var p90Snap = PhysicsSynthesizer.Synthesize(p90Spec, ammo57, p90Mods, AdvancedMultipliers.Identity);
+        var p90ThickSnap = PhysicsSynthesizer.Synthesize(p90Spec, ammo57, p90ModsThickPad, AdvancedMultipliers.Identity);
         var p90Preview = WeaponUiPreviewEvaluator.Evaluate(p90Spec, ammo57, p90Mods, AdvancedMultipliers.Identity);
         Assert(p90Snap.HandLeverage >= 0.84,
             $"FN P90 compact 10 cm bullpup grip must stay composed (>=0.84x, not 0.67x): got {p90Snap.HandLeverage:F2}x");
         Assert(p90Preview.HorizontalScore < 95.0,
             $"FN P90 coaxial 5.7x28 blowback must not bounce wildly at 134H (<95H): got {p90Preview.HorizontalScore:F0}H");
+        Assert(p90ThickSnap.ButtpadDampingBonus > p90Snap.ButtpadDampingBonus + 0.03
+            && p90ThickSnap.CheekShockFactor < p90Snap.CheekShockFactor - 0.02,
+            $"Aftermarket -2% buttpad must clearly outperform -1% OEM pad: damp {p90Snap.ButtpadDampingBonus:F3}->{p90ThickSnap.ButtpadDampingBonus:F3}, shock {p90Snap.CheekShockFactor:F3}->{p90ThickSnap.CheekShockFactor:F3}");
 
         Console.WriteLine($"[PASS] Gunrun calibrations: M249 Stand={m249Stand.climb:F2}d(Y={m249Stand.yawSpan:F2}d) vs Bipod={m249Bipod.climb:F2}d | Deagle.50AE flip={dePeakP:F1}d Z={dePeakZ:F0}mm climb={deClimb:F2}d shock={dePeakShock:F2}d | P90 lev={p90Snap.HandLeverage:F2}x UI={p90Preview.VerticalScore:F0}V/{p90Preview.HorizontalScore:F0}H!");
 

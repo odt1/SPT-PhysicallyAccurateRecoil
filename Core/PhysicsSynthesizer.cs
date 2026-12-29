@@ -554,9 +554,11 @@ public static class PhysicsSynthesizer
 
             if (activeButtpad)
             {
-                double rawPadMag = Math.Max(0.01, -SafeMath.FiniteClamp(mods.ButtpadRecoilPct, -15.0, 5.0, -1.0)) / 100.0;
+                double rawPadMag = Math.Max(0.0, -SafeMath.FiniteClamp(mods.ButtpadRecoilPct, -15.0, 5.0, -1.0)) / 100.0;
                 double padMag = parity * rawPadMag + Math.Max(0.0, 1.0 - parity) * 0.02;
-                double padStrength = SafeMath.Clamp(0.45 + padMag * 14.0, 0.50, 1.0);
+                // Continuous buttpad softness ramp: -1% thin OEM endplates (P90 std, DD 12mm) ~27%,
+                // -2% thicker aftermarket pads (P90 Damage Ind., DD 20mm) ~54%, -4%..-5% thick rubber GP-25 ~100%.
+                double padStrength = SafeMath.Clamp(padMag * 27.0, 0.08, 1.0);
                 cheekShockFactor *= SafeMath.Clamp(1.0 - 0.24 * padStrength, 0.45, 1.0);
                 shoulderLateralM *= SafeMath.Clamp(1.0 - 0.12 * padStrength, 0.60, 1.0);
                 gripYawJitterMult *= SafeMath.Clamp(1.0 - 0.05 * padStrength, 0.82, 1.0);
