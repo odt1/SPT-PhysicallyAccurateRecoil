@@ -51,7 +51,8 @@ Items intentionally deferred from the current pass so core gunplay, 3D X-Ray cla
 
 ## 11. Extended Ergonomics Gameplay Utility
 
-- Expand Ergonomics beyond ADS comfort and sway polish into broader weapon-handling utility where build ergonomics genuinely shines (e.g. faster tactical leaning, crisper run-and-gun / sprint-to-fire recovery, and smoother shoulder/sight transitions) so high-ergo builds remain rewarding alongside 3D mass/inertia physics.
+- Expand Ergonomics beyond ADS comfort and sway polish into broader weapon-handling and manipulation speed where build ergonomics genuinely shines: reload speed, magazine checks, chamber checks, malfunction inspection/clearing, fire-mode switching, faster tactical leaning, crisper run-and-gun / sprint-to-fire recovery, and smoother shoulder/sight transitions.
+- Keep animation speed scaling within a tight realistic band (e.g. ~0.88x to 1.14x across 0-100 ergo, layered cleanly with Weapon Mastery / Mag Drills) so animations and audio cues stay synced and FIKA-safe without turning high-ergo builds into arcade speed-reloads.
 
 ## 12. V-Mount (Weapon Mounting) Overhaul
 
@@ -71,6 +72,18 @@ Items intentionally deferred from the current pass so core gunplay, 3D X-Ray cla
 
 - Fix X-Ray overlay ownership and clipping when multiple Weapon Inspector windows are open at the same time (each inspect window should track its own preview camera/viewport bounds cleanly instead of overlapping or fighting over a single shared overlay).
 - Fix X-Ray overlay rendering order and viewport clipping in Weapon Modding / Edit Preset so X-Ray labels, guides, and toolbar chrome sit behind attachment dropdown menus and part lists rather than covering interactive modding UI.
+
+## 16. 3D-Mesh Precalculated Muzzle Gas Fluid Dynamics
+
+- Build an offline 3D geometry / reduced-order fluid-dynamics solver over every muzzle attachment mesh (extracted from game AssetBundles) and export precalculated per-device directional gas-redirection tables (`Fx`, `Fy`, `Fz`, baffle capture efficiency, chamber volume, and backpressure) as drop-in `.jsonc` data.
+- Account for game-mesh realities cleanly: use open-port solid-angle raycasting and baffle-normal deflection for brakes, compensators, slant cuts, and flash hiders (capturing real downward top-port push and asymmetric lateral ports like the AKM slant brake), and combine measured external hull volume with suppressor architecture (`baffle` vs `flow-through`) for closed-shell suppressor meshes that lack interior baffle geometry.
+- Keep the existing runtime classifier (or an optional fast lightweight mesh fallback) active for unseen third-party modded muzzle devices.
+
+## 17. Internal Shoulder Brace Stamina (Sustained High-Energy Magdump Fatigue)
+
+- Add a dedicated fast-recovering internal shoulder-brace stamina reserve (distinct from EFT's slower `HandsStamina` arm-hold endurance, optionally scaled by the PMC's Strength skill) that drains from cumulative absorbed shoulder recoil energy (`J` / `N*s`) during sustained fire and recovers quickly between bursts.
+- Keep short controlled bursts (and low-energy SMG / 5.56 strings) 100% identical to current crisp behavior, while long high-energy magdumps (`7.62x51`, `6.8x51`, `7.62x54R`, `12ga`, standing LMG belts) progressively soften shoulder spring stiffness (`kP0`, `kZ0`, `tauCapP`) and loosen yaw discipline as the shoulder fatigues.
+- Scale drain naturally with stance support (prone / loaded bipod offloads energy to the ground for near-zero fatigue), muzzle braking, and buttpad cushioning, with F12 tuning dials and a clear gauge on the PAR telemetry HUD.
 
 ---
 
