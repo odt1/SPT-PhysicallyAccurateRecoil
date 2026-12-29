@@ -348,7 +348,7 @@ internal static class InvariantAuditor
                 $"M4A1(braked 30rd)={m4PerRd:F2}d/rd (>=0.15), X-17(.308 braked 20rd)={x17PerRd:F2}d/rd (>=0.34)");
         }
 
-        // 15. Heavy-Rifle Upward-Flip Floor (heavyReturnScale must never freeze upward Peak HandP on .338 LM)
+        // 15. Heavy-Rifle Upward-Flip & Standing Knockback (3D-Rigid I_p~4.5 Mk-18 .338 LM)
         {
             var mk18Spec = new WeaponArchetype { Name = "Mk18", Action = ActionType.ShortStrokePiston, Rpm = 450, BoreOffsetInlineM = 0.019, BcgMassKg = 0.70, BcgHeightOffsetM = 0.003, RefBarrelLengthIn = 24.0, DefaultStockType = StockType.Inline };
             var lmAmmo = new AmmoPhysicsInput { Name = ".338 LM FMJ", Caliber = "Caliber86x70", BulletMassGrams = 16.2, InitialSpeedMps = 910, CartridgeWeightKg = 0.044, BulletDiameterMm = 8.6 };
@@ -356,7 +356,15 @@ internal static class InvariantAuditor
             {
                 UseDirectLiveTotals = true, TotalWeaponWeightKg = 10.45, BarrelLengthIn = 24.0, PresetBarrelLengthIn = 24.0, RefBarrelLengthIn = 24.0,
                 MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -8.0, StockType = StockType.Inline, StockRecoilPct = -25.0,
-                HasButtpad = true, HandguardReachM = 0.30, MeasuredMuzzleDistM = 1.15, TotalErgonomics = 25
+                HasButtpad = true, HandguardReachM = 0.30, MeasuredMuzzleDistM = 1.15, TotalErgonomics = 25,
+                // Realistic 3D-Rigid inertia (I_p ~ 4.5 kg*m^2) matching live suppressed Mk-18 capture
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 6, fixedModMassKg: 7.45,
+                    sumMx: 0.0, sumMy: -0.05, sumMz: 7.45 * 0.62,
+                    sumMxx: 0.004, sumMyy: 0.025, sumMzz: 7.45 * (0.62 * 0.62 + 0.075),
+                    magX: 0.0, magY: -0.08, magZ: 0.38, receiverZ: 0.40,
+                    aboveBoreMassKg: 0.85, belowBoreMassKg: 4.50, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: true, receiverX: 0.0, receiverY: -0.02)
             };
             var simMk18 = new RecoilSimulator(mk18Spec, lmAmmo, mk18Mods, seed: 13);
             simMk18.Operator.Stance = Stance.Standing;
@@ -368,9 +376,10 @@ internal static class InvariantAuditor
                 simMk18.Step(0.005, isTriggerHeld: false);
                 peakHandP = Math.Max(peakHandP, simMk18.ElasticPitchRad * SafeMath.RadToDeg);
             }
+            double climbDeg = simMk18.TotalMuzzlePitchRad * SafeMath.RadToDeg;
             double endSplit = Math.Abs(simMk18.ElasticPitchRad * SafeMath.RadToDeg);
-            Record("Heavy-Rifle Upward Flip & Settle (Mk-18 .338 LM)", peakHandP >= 0.42 && endSplit < 0.08,
-                $"Mk-18(10.45kg, I_p={simMk18.Snapshot.PitchInertia:F2}): Peak HandP={peakHandP:F2}d (>=0.42), EndSplit={endSplit:F3}d (<0.08)");
+            Record("Heavy-Rifle Upward Flip & Settle (Mk-18 .338 LM)", peakHandP >= 0.70 && climbDeg >= 2.8 && endSplit < 0.08,
+                $"Mk-18(10.45kg, I_p={simMk18.Snapshot.PitchInertia:F2}): Climb={climbDeg:F2}d (>=2.8), Peak HandP={peakHandP:F2}d (>=0.70), EndSplit={endSplit:F3}d (<0.08)");
         }
 
         // 16. Bullpup Barrel-Overhang Invariance (adding barrel/suppressor length must NOT penalize RFB reach)
@@ -469,6 +478,86 @@ internal static class InvariantAuditor
             var sM249 = PhysicsSynthesizer.Synthesize(m249Spec, a556, m249Mods);
             Record("LMG Belt-Box SideRailMx Isolation (AsymYaw == 0)", Math.Abs(sM249.AsymYawLeverM) < 1e-6,
                 $"M249(CoM_x={sM249.ComXMeters * 100:+0.0;-0.0}cm, sideRailMx=0): AsymYawLeverM={sM249.AsymYawLeverM * 1000:F2}mm");
+        }
+
+        // 21. Anti-Materiel Standing Knockback vs Bipod Offload (CheyTac M200 .408, 14.6kg, I_p~7.5)
+        {
+            var m200Spec = new WeaponArchetype { Name = "CheyTacM200", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.020, BcgMassKg = 0.0, RefBarrelLengthIn = 29.0, DefaultStockType = StockType.Inline };
+            var ammo408 = new AmmoPhysicsInput { Name = ".408 CheyTac", Caliber = "Caliber408CheyTac", BulletMassGrams = 27.15, InitialSpeedMps = 915, CartridgeWeightKg = 0.068, BulletDiameterMm = 10.36 };
+            var m200Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 14.60, BarrelLengthIn = 29.0, PresetBarrelLengthIn = 29.0, RefBarrelLengthIn = 29.0,
+                MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -10.0, StockType = StockType.Inline, StockRecoilPct = -25.0,
+                HasButtpad = true, HandguardReachM = 0.34, MeasuredMuzzleDistM = 1.38, TotalErgonomics = 18,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 6, fixedModMassKg: 10.60,
+                    sumMx: 0.0, sumMy: -0.08, sumMz: 10.60 * 0.68,
+                    sumMxx: 0.008, sumMyy: 0.045, sumMzz: 10.60 * (0.68 * 0.68 + 0.14),
+                    magX: 0.0, magY: -0.09, magZ: 0.42, receiverZ: 0.44,
+                    aboveBoreMassKg: 1.10, belowBoreMassKg: 6.50, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: true, receiverX: 0.0, receiverY: -0.02)
+            };
+
+            var simStand = new RecoilSimulator(m200Spec, ammo408, m200Mods, seed: 21);
+            simStand.Operator.Stance = Stance.Standing;
+            simStand.Operator.Ads = true;
+            simStand.FireShot();
+            double peakStandHandP = 0.0;
+            for (int t = 0; t < 240; t++)
+            {
+                simStand.Step(0.005, isTriggerHeld: false);
+                peakStandHandP = Math.Max(peakStandHandP, simStand.ElasticPitchRad * SafeMath.RadToDeg);
+            }
+            double standClimb = simStand.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+            double standSplit = Math.Abs(simStand.ElasticPitchRad * SafeMath.RadToDeg);
+
+            var simBipod = new RecoilSimulator(m200Spec, ammo408, m200Mods, seed: 21);
+            simBipod.Operator.Stance = Stance.BipodLoaded;
+            simBipod.Operator.Ads = true;
+            simBipod.FireShot();
+            for (int t = 0; t < 240; t++) simBipod.Step(0.005, isTriggerHeld: false);
+            double bipodClimb = simBipod.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+
+            bool ok = standClimb >= 7.0 && peakStandHandP >= 1.20 && standSplit < 0.08 && bipodClimb <= standClimb * 0.40;
+            Record("Anti-Materiel Standing Knockback vs Bipod (M200 .408)", ok,
+                $"M200(14.6kg, I_p={simStand.Snapshot.PitchInertia:F2}, p={simStand.Snapshot.TotalImpulseNs:F1}Ns): Stand Climb={standClimb:F2}d (>=7.0), PeakP={peakStandHandP:F2}d (>=1.20), Split={standSplit:F3}d | Bipod={bipodClimb:F2}d (<=40%)");
+        }
+
+        // 22. Stockless TOZ-106 ADS/Sway Penalty & Neuromuscular Pistol ADS Cap
+        {
+            var tozSpec = new WeaponArchetype { Name = "TOZ106", Action = ActionType.BoltAction, Rpm = 45, BoreOffsetInlineM = 0.022, BcgMassKg = 0.0, RefBarrelLengthIn = 11.6, DefaultStockType = StockType.FoldedOrNone };
+            var a20g = new AmmoPhysicsInput { Name = "20/70 Buck", Caliber = "Caliber20g", BulletMassGrams = 24.0, InitialSpeedMps = 400, CartridgeWeightKg = 0.036, BulletDiameterMm = 15.6 };
+            var tozMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.80, BarrelLengthIn = 11.6, PresetBarrelLengthIn = 11.6, RefBarrelLengthIn = 11.6, StockType = StockType.FoldedOrNone, TotalErgonomics = 62 };
+            var sToz = PhysicsSynthesizer.Synthesize(tozSpec, a20g, tozMods);
+            var hToz = WeaponHandlingModel.EvaluateHandling(sToz, 62, isPistol: false, Stance.Standing, 1.0, 1.0);
+            double cappedHigh = WeaponHandlingModel.ApplyNeuromuscularAimSpeedCap(4.0);
+            double cappedMid = WeaponHandlingModel.ApplyNeuromuscularAimSpeedCap(1.5);
+            bool ok = hToz.AdsSpeedMult <= 0.92 && hToz.SwayPitchMult >= 1.02 && cappedHigh <= 2.35 && Math.Abs(cappedMid - 1.5) < 1e-9;
+            Record("Stockless Carbine ADS/Sway & Neuromuscular ADS Cap", ok,
+                $"TOZ-106(folded 2.8kg): ADS={hToz.AdsSpeedMult:F3}x (<=0.92), SwayP={hToz.SwayPitchMult:F3}x (>=1.02) | Cap(4.0)={cappedHigh:F2} (<=2.35), Cap(1.5)={cappedMid:F2}");
+        }
+
+        // 23. Extreme Duplet Obrez Anatomical Stops (no 160mm shoulder clip or 14 deg cervical snap)
+        {
+            var obrezSpec = new WeaponArchetype { Name = "MP43Obrez", Action = ActionType.BoltAction, Rpm = 120, BoreOffsetInlineM = 0.026, BcgMassKg = 0.0, RefBarrelLengthIn = 12.2, DefaultStockType = StockType.FoldedOrNone };
+            var a12g = new AmmoPhysicsInput { Name = "12/70 Slug", Caliber = "Caliber12g", BulletMassGrams = 32.0, InitialSpeedMps = 430, CartridgeWeightKg = 0.050, BulletDiameterMm = 18.5 };
+            var obrezMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.20, BarrelLengthIn = 12.2, PresetBarrelLengthIn = 12.2, RefBarrelLengthIn = 12.2, StockType = StockType.FoldedOrNone, TotalErgonomics = 58 };
+            var simOb = new RecoilSimulator(obrezSpec, a12g, obrezMods, seed: 23);
+            simOb.Operator.Stance = Stance.Standing;
+            simOb.Operator.Ads = true;
+            simOb.FireShot(externalStrengthScale: 1.85);
+            double maxZMm = 0.0, maxShockDeg = 0.0, maxHandPDeg = 0.0;
+            for (int t = 0; t < 260; t++)
+            {
+                var o = simOb.Step(0.005, isTriggerHeld: false);
+                maxZMm = Math.Max(maxZMm, o.HandPosZMeters * 1000.0);
+                maxShockDeg = Math.Max(maxShockDeg, Math.Abs(o.CheekShockDeg));
+                maxHandPDeg = Math.Max(maxHandPDeg, Math.Abs(o.HandPitchDeg));
+            }
+            double endSplit = Math.Abs(simOb.ElasticPitchRad * SafeMath.RadToDeg);
+            bool ok = maxZMm <= 105.5 && maxShockDeg <= 5.8 && maxHandPDeg <= 32.5 && endSplit < 0.15;
+            Record("Duplet Obrez Anatomical Stops (HandZ/Shock/HandP)", ok,
+                $"Obrez(2.2kg duplet): HandZ={maxZMm:F1}mm (<=105.5), Shock={maxShockDeg:F2}d (<=5.8), HandP={maxHandPDeg:F1}d (<=32.5), Split={endSplit:F3}d");
         }
 
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");

@@ -30,7 +30,7 @@ Items intentionally deferred from the current pass so core gunplay, 3D X-Ray cla
 
 ## 6. FIKA & Headless Client Compatibility Audit
 
-- Audit every runtime Harmony patch, session-state cache, and `IsYourPlayer` / `ReferenceEquals` guard under FIKA co-op and dedicated headless setups to guarantee remote player clones never run local PAR recoil, handling, stamina, or walk-drag logic and that clean disconnect/reconnect resets leave zero stale references.
+- Audit every runtime Harmony patch, session-state cache, and `IsYourPlayer` / `ReferenceEquals` guard under FIKA co-op (host, peer client, spectator/FreeCam) and dedicated headless setups to guarantee remote player clones never run local PAR recoil, handling, stamina, or walk-drag logic and that clean disconnect/reconnect resets leave zero stale references.
 
 ## 7. Forward Blast Shroud / Diffuser Rework
 
@@ -43,3 +43,15 @@ Items intentionally deferred from the current pass so core gunplay, 3D X-Ray cla
 ## 9. Differentiate Individual Buttpads
 
 - Move beyond generic rubber-buttpad bonuses by differentiating thin vs thick pads, material softness, and physical LOP extension (for example `6516e9d7e239bd0c487e3766` Daniel Defense TCS 20mm Buttpad vs `6516e9bc5901745209404287` Daniel Defense TCS 12mm Buttpad, and `5cc700cae4a949035e43ba72` FN P90 standard buttpad vs `5cc700d4e4a949000f0f0f28` FN P90 Damage Industries buttpad) in shoulder-slip damping, cheek-shock cushioning, and Length of Pull.
+
+## 10. Suppression & Supersonic Crack Overhaul
+
+- Overhaul suppressor acoustics and AI detection behavior so supersonic rounds (`v > ~343 m/s`) fired through a suppressor still produce an authentic supersonic ballistic crack rather than behaving nearly silent like vanilla, giving genuinely subsonic calibers and loads (`9x39`, `.300 BLK` subsonic, `7.62x39 US`, `.45 ACP`, `9x19` subsonic) a distinct stealth advantage.
+
+## 11. Stances Mod Compatibility
+
+- Audit and integrate compatibility with third-party Stances / tactical posture mods (custom crouch heights, high/low ready, point-shooting or stance overrides) so PAR's `StanceProfile`, two-arm biomechanics, and `LiveHandTracker` stay accurate without fighting mod-driven posture transforms.
+
+## 12. Extended Ergonomics Gameplay Utility
+
+- Expand Ergonomics beyond ADS comfort and sway polish into broader weapon-handling utility where build ergonomics genuinely shines (e.g. faster tactical leaning, crisper run-and-gun / sprint-to-fire recovery, and smoother shoulder/sight transitions) so high-ergo builds remain rewarding alongside 3D mass/inertia physics.

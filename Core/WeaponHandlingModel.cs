@@ -85,6 +85,7 @@ public static class WeaponHandlingModel
             : TwoArmEvaluation.Neutral;
 
         bool unstockedPistol = isPistol && s.ActiveStockType == StockType.FoldedOrNone;
+        bool stocklessCarbine = !isPistol && s.ActiveStockType == StockType.FoldedOrNone;
         StanceProfile stProf = StanceProfile.Get(stance);
         double gravSupport = stProf.HandlingGravitySupport;
 
@@ -107,17 +108,24 @@ public static class WeaponHandlingModel
 
         // ADS Speed multiplier: light carbines/SMGs stay crisp; heavy 8-12 kg rifles/LMGs and stacked-optic towers
         // genuinely take much longer to hoist onto target standing even if raw Ergo is 40+.
-        // Unstocked pistols already get EFT's maximum lightweight native AimingSpeed -> no extra lightBonus double-dip
-        // (they stay ~1.00x bare and still slow down naturally when burdened with heavy suppressors/optics).
+        // - Unstocked pistols already get EFT's maximum lightweight native AimingSpeed -> no lightBonus double-dip.
+        // - Unstocked carbines/shotguns (e.g. folded TOZ-106, Obrez, PM-9) lack a shoulder/cheek index point, so
+        //   aligning iron sights takes slightly LONGER than a stocked carbine rather than getting a speed bonus!
         double excess = Math.Max(0.0, handlingEffort - 1.0);
-        double lightBonus = unstockedPistol ? 0.0 : (Math.Max(0.0, 1.0 - handlingEffort) * 0.16 * inertiaScale);
+        double lightBonus = (unstockedPistol || stocklessCarbine)
+            ? 0.0
+            : (Math.Max(0.0, 1.0 - handlingEffort) * 0.09 * inertiaScale);
+        double noStockAlignMult = stocklessCarbine
+            ? (1.0 - (0.10 + Math.Min(0.08, s.WeaponMassKg * 0.015)) * inertiaScale)
+            : 1.0;
         double armAdsRaw = s.ArmRig.Active ? liveArm.CombinedAdsSpeedMult : s.SupportArm.AdsSpeedMult;
         double armAdsMult = 1.0 + (armAdsRaw - 1.0) * (0.45 + 0.55 * gravSupport);
         double adsSpeedMult = SafeMath.Clamp(
-            ((1.0 + lightBonus) / (1.0 + 0.56 * excess * inertiaScale)) * armAdsMult,
-            0.22, 1.25);
+            ((1.0 + lightBonus) / (1.0 + 0.56 * excess * inertiaScale)) * noStockAlignMult * armAdsMult,
+            0.22, 1.15);
 
         // 3D Mass Swinging & Roll Sway (scales MotionReact.SwayFactors X/Y/Z, SwaySpring damping/freq, and standing ADS idle sway).
+        // Unstocked pistols and stockless carbines have no shoulder/cheek anchor so they must never get a -23% sway discount.
         double swingPosture = stProf.SwingPosture;
 
         double iyRatio = s.YawInertia / 0.62;
@@ -126,15 +134,16 @@ public static class WeaponHandlingModel
         double iyDelta = Math.Max(-0.55, iyTerm - 1.0);
         double irExcess = Math.Max(0.0, (s.RollInertia / 0.028) - 1.0);
 
+        double minSwayFloor = unstockedPistol ? 0.96 : (stocklessCarbine ? 1.04 : 0.86);
         double armPanRaw = s.ArmRig.Active ? liveArm.CombinedPanSwayMult : s.SupportArm.PanSwayMult;
         double armPanMult = 1.0 + (armPanRaw - 1.0) * swingPosture;
         double armPitchMult = 1.0 + (armPanRaw - 1.0) * 0.50 * swingPosture;
         double swayPitchMult = SafeMath.Clamp(
             (1.0 + (ipDelta * 0.38 + s.RailClutterLoad * 0.35 + effTopHeavy * 0.30) * swingScale * swingPosture) * armPitchMult,
-            0.76, 2.80);
+            minSwayFloor, 2.80);
         double swayYawMult = SafeMath.Clamp(
             (1.0 + (iyDelta * 0.42 + s.RailClutterLoad * 0.42 + effTopHeavy * 0.32) * swingScale * swingPosture) * armPanMult,
-            0.76, 3.00);
+            minSwayFloor, 3.00);
         double swayRollMult = SafeMath.Clamp(
             1.0 + (effTopHeavy * 2.10 + irExcess * 0.45 + s.RailClutterLoad * 0.55 - s.KeelStabilityBonus) * swingScale * swingPosture,
             0.70, 4.20);
@@ -319,5 +328,21 @@ public static class WeaponHandlingModel
         //   PKM 650 RPM (~135 N)  -> ~34% forward walk slowdown
         double ratio = sustainedThrustN / (mass * 9.81);
         return SafeMath.Clamp(ratio * 2.2 * scale, 0.0, 0.55);
+    }
+
+    /// <summary>
+    /// Smooth C^1 human neuromuscular sight-acquisition speed ceiling applied to EFT's final <c>AimingSpeed</c>.
+    /// Leaves all normal rifles and SMGs (<c>&lt;= 1.75</c>) 100% untouched while preventing 99-ergo Elite-skill
+    /// pistols and folded shotguns (vanilla raw ~3.5-4.5) from teleporting into ADS in 2 frames.
+    /// </summary>
+    public static double ApplyNeuromuscularAimSpeedCap(double rawAimSpeed)
+    {
+        if (!SafeMath.IsFinite(rawAimSpeed) || rawAimSpeed <= 0.25)
+            return 0.25;
+        const double knee = 1.75;
+        const double headroom = 0.55;
+        if (rawAimSpeed <= knee)
+            return rawAimSpeed;
+        return knee + headroom * Math.Tanh((rawAimSpeed - knee) / headroom);
     }
 }

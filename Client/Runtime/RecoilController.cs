@@ -237,7 +237,7 @@ internal static partial class RecoilController
                     op.LiveSupportDropBelowBoreM,
                     isCantedSight: Math.Abs(op.ReceiverCantRad) > 0.35);
                 _lastHandlingEval = eval;
-                float adjAimSpeed = Mathf.Clamp(_vanillaAimSpeed * (float)eval.AdsSpeedMult, 0.25f, 8.0f);
+                float adjAimSpeed = (float)WeaponHandlingModel.ApplyNeuromuscularAimSpeedCap(_vanillaAimSpeed * eval.AdsSpeedMult);
                 float adjAimSway = Mathf.Clamp(_vanillaAimSway + (float)eval.AimInSwayAdd, 0f, 1.0f);
                 pwa.ManualSetVariables(adjAimSpeed, adjAimSway, _vanillaOverweight, _vanillaErgoWeight);
             }

@@ -872,14 +872,19 @@ public sealed class RecoilSimulator
         double shockScale = SafeMath.FiniteClamp(Multipliers.CheekShockScale, 0.0, 2.5, 1.0);
         double kickZScale = SafeMath.FiniteClamp(Multipliers.KickBackZScale, 0.0, 3.0, 1.0);
 
+        double rawShDeg = _shock * SafeMath.RadToDeg * shockScale;
+        // Soft anatomical cervical shock saturation (~5.6 deg ceiling): preserves normal 0.1..3.0 deg shock
+        // accurately while preventing extreme duplet sawed-off shots from snapping the camera 14+ deg.
+        double satShDeg = Math.Sign(rawShDeg) * 5.6 * Math.Tanh(Math.Abs(rawShDeg) / 5.6);
+
         return new SimOutput(
-            handPosZMeters: SafeMath.Clamp(_z * DefaultVisualKickBackGain * kickZScale, -0.05, 0.16),
-            handPitchDeg: SafeMath.Clamp(HandPitchViewRad * SafeMath.RadToDeg, -25.0, 45.0),
+            handPosZMeters: SafeMath.Clamp(_z * DefaultVisualKickBackGain * kickZScale, -0.05, 0.105),
+            handPitchDeg: SafeMath.Clamp(HandPitchViewRad * SafeMath.RadToDeg, -25.0, 32.0),
             handYawDeg: SafeMath.Clamp(HandYawViewRad * SafeMath.RadToDeg, -30.0, 30.0),
             handRollDeg: SafeMath.Clamp(_roll * SafeMath.RadToDeg, -25.0, 25.0),
             deltaCamPitchDeg: deltaCamP,
             deltaCamYawDeg: deltaCamY,
-            cheekShockDeg: SafeMath.Clamp(_shock * SafeMath.RadToDeg * shockScale, -10.0, 14.0),
+            cheekShockDeg: satShDeg,
             torsoPitchDeg: _torsoPitch * SafeMath.RadToDeg,
             torsoYawDeg: _torsoYaw * SafeMath.RadToDeg,
             elasticPitchDeg: _pitch * SafeMath.RadToDeg,
@@ -1082,8 +1087,11 @@ public sealed class RecoilSimulator
         double armDamp = 1.0 + (liveArm.CombinedDampingMult - 1.0) * (Operator.Stance == Stance.BipodLoaded ? 0.5 : 1.0);
         double ergoDampBoost = 0.94 + 0.12 * (effErgo / 100.0);
 
-        // Linear shoulder compression with anatomical collarbone soft-tissue progression
-        double kZ = kZ0 * (1.0 + Math.Min(8.0, 2900.0 * _z * _z));
+        // Linear shoulder compression with anatomical collarbone soft-tissue progression + skeletal bottom-out wall
+        // above 56 mm physical compression (~84 mm visual) so extreme duplet sawed-offs never clip 16 cm into the camera.
+        double zStopExcess = Math.Max(0.0, Math.Abs(_z) - 0.056);
+        double zStopTerm = zStopExcess > 0.0 ? Math.Min(32.0, 22000.0 * zStopExcess * zStopExcess) : 0.0;
+        double kZ = kZ0 * (1.0 + Math.Min(8.0, 2900.0 * _z * _z) + zStopTerm);
         double cZ = 2.0 * 0.78 * Math.Sqrt(kZ0 * mEff) * cM * (1.0 + s.ButtpadDampingBonus) * armDamp;
 
         // Hill-type Active Muscle Saturation + Passive Anatomical Joint Stiffness:
@@ -1177,14 +1185,40 @@ public sealed class RecoilSimulator
             ? (effTauY / etaY)
             : -(effTauY / etaY);
 
-        // Rigid-body rearward shoulder-thrust torso rocking (only during active rearward compression _vz > 0
-        // past forward athletic stance lean margin; rotates torso + weapon together so elastic _pitch is untouched!)
+        // Rigid-body rearward shoulder-thrust torso rocking + Newtonian standing shoulder-shove knockback:
+        // - Elastic shoulder travel (zRockFrac <= 1.15) produces normal modest upright recoil rock on everyday rifles.
+        // - Once actual horizontal buttstock force F_shoulder = kZ*z + 0.35*cZ*max(0,vz) exceeds the shooter's static
+        //   standing postural brace limit F_brace (~340 N scaled by stance & cantilever braceMargin), excess linear
+        //   thrust rocks the standing torso backward by exact Newtonian impulse conservation (L_torso / eta_rock),
+        //   regardless of rifle mass! Prone/Bipod offloads ~85%+ of this thrust directly into the ground via stanceYieldMult.
+        // - During the active rearward impact stroke (_vz > 0), excess shoulder thrust also breaks cheek weld and
+        //   visibly hops the optic/barrel upward (sightHopVelP) so 10-15 kg .338/.408 rifles never look frozen at 0.3 deg.
         double zRockThresh = (unstockedPistol ? 0.022 : (stocklessCarbine ? 0.015 : 0.0145)) * torsoBrace;
-        double zRockFrac = SafeMath.Clamp((_z - zRockThresh) / 0.018, 0.0, 2.0);
+        double zRockRaw = Math.Max(0.0, (_z - zRockThresh) / 0.018);
+        double zRockFrac = Math.Min(unstockedPistol || stocklessCarbine ? 2.15 : 1.15, zRockRaw);
+
         double stocklessBlastRock = stocklessCarbine ? (1.0 + Math.Max(0.0, s.BlastConcussion - 0.35) * 0.55) : 1.0;
+        double stanceRockScale = SafeMath.Clamp(stanceYieldMult, 0.08, 1.85);
         double torsoRockVelP = (_vz > 0.0 && zRockFrac > 0.0)
-            ? (_vz * zRockFrac * (unstockedPistol ? 0.16 : (stocklessCarbine ? 1.68 * stocklessBlastRock : 0.56)) * SafeMath.Clamp(stanceYieldMult, 0.08, 1.85))
+            ? (_vz * zRockFrac * (unstockedPistol ? 0.16 : (stocklessCarbine ? 1.68 * stocklessBlastRock : 0.56)) * stanceRockScale)
             : 0.0;
+
+        double sightHopVelP = 0.0;
+        if (!unstockedPistol && !stocklessCarbine && _z > 0.0)
+        {
+            double fShoulder = kZ * _z + 0.35 * cZ * Math.Max(0.0, _vz);
+            double fBrace = 340.0 * torsoBrace * (0.60 + 0.40 * braceMargin);
+            double fExcess = Math.Max(0.0, fShoulder - fBrace);
+            if (fExcess > 0.0)
+            {
+                // L_torso (~0.55 m) / eta_shove (~170 N*m*s/rad) = 0.0032 rad/(N*s) standing knockback rate
+                torsoRockVelP += (fExcess / 310.0) * stanceRockScale;
+                if (_vz > 0.0)
+                {
+                    sightHopVelP = (fExcess / 260.0) * SafeMath.Clamp(stanceYieldMult, 0.14, 1.65);
+                }
+            }
+        }
 
         // Anticipatory sustained-burst shoulder effort resists positive muzzle rise and relaxes cleanly on trigger release
         // (never drags elastic pitch negative after burst end!).
@@ -1206,7 +1240,7 @@ public sealed class RecoilSimulator
         _torsoPitch += dTorsoP;
         _uncompPitch += dTorsoP;
         physYieldP += dTorsoP;
-        _pitch += (_vpitch - torsoVelP) * h;
+        _pitch += (_vpitch - torsoVelP + sightHopVelP) * h;
 
         double ay = (ty - tauSpringY - cY * _vyaw - _activeYawEffort) / iY;
         _vyaw += ay * h;

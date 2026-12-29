@@ -280,8 +280,8 @@ internal static class GripPoseAnalyzer
     {
         return TryFindValidatedWeaponHandMarker(
             weaponTf, fireportRigidPos, rightLocal, fwdLocal,
-            primaryName: "weapon_L_hand_marker",
-            secondaryName: "weapon_L_IK_marker",
+            primaryName: "weapon_L_IK_marker",
+            secondaryName: "weapon_L_hand_marker",
             maxLateralAbsM: 0.10f,
             minBehindMuzzleM: 0.02f,
             applyLeftPalmOffset: true,

@@ -156,7 +156,7 @@ internal static class WeaponArchetypeDatabase
         ["676176d362e0497044079f4c"] = ShortPiston308, // SCAR-H X-17
         ["5c488a752e221602b412af63"] = ShortPiston556.WithBullpup(16.0), // MDR 5.56
         ["5dcbd56fdbd3d91b3e5468d5"] = ShortPiston308.WithBullpup(16.0), // MDR 7.62
-        ["623063e994fc3f7b302a9696"] = ShortPiston556, // HK G36
+        ["623063e994fc3f7b302a9696"] = new(ActionType.ShortStrokePiston, 0.021, 0.42, 0.006, 0.095, false, 0.178, StockType.WireOrFolding, 18.9), // HK G36 (polymer folding stock + elevated piston bore)
         ["62e7c4fba689e8c9c50dfc38"] = ShortPiston556.WithBullpup(20.0), // AUG A1
         ["63171672192e68c5460cebc5"] = ShortPiston556.WithBullpup(16.0), // AUG A3
         ["6718817435e3cfd9550d2c27"] = ShortPiston556.WithBullpup(16.0), // AUG A3 Black
@@ -231,7 +231,7 @@ internal static class WeaponArchetypeDatabase
         ["57d14d2524597714373db789"] = BlowbackSmg.WithRefBarrel(4.7), // Kedr
         ["57f3c6bd24597738e730fa2f"] = BlowbackSmg.WithRefBarrel(4.7), // Kedr-B
         ["57f4c844245977379d5c14d1"] = BlowbackSmg.WithRefBarrel(4.7), // Klin
-        ["5ea03f7400685063ec28bfa8"] = new(ActionType.StraightBlowback, 0.022, 0.62, 0.005, 0.110, false, 0.240, StockType.DropComb, 10.6), // PPSh-41
+        ["5ea03f7400685063ec28bfa8"] = new(ActionType.StraightBlowback, 0.018, 0.54, 0.004, 0.105, false, 0.240, StockType.DropComb, 10.6), // PPSh-41 (high-comb inline wood stock + integral slanted shroud)
         ["6680304edadb7aa61d00cef0"] = BlowbackSmg.WithRefBarrel(4.5), // UZI PRO Pistol
         ["668e71a8dadf42204c032ce1"] = BlowbackSmg.WithRefBarrel(4.5), // UZI PRO SMG
         ["66992b349950f5f4cd06029f"] = BlowbackSmg.WithRefBarrel(10.2), // UZI

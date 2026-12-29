@@ -497,7 +497,7 @@ public static class PhysicsSynthesizer
             {
                 double dropTrim = mods.StockType switch
                 {
-                    StockType.Inline => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.028) * 0.22, -0.004, 0.003),
+                    StockType.Inline => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.028) * 0.22, -0.0015, 0.003),
                     StockType.WireOrFolding => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.042) * 0.25, -0.004, 0.005),
                     _ => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.036) * 0.36, -0.005, 0.009),
                 };
