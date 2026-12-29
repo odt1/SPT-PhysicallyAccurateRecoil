@@ -90,12 +90,17 @@
     background: #131c2e;
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 0.28rem 0.55rem;
+    padding: 0.18rem 0.45rem;
     font-size: 0.86rem;
     color: #cbd5e1;
   }
-  .ui-scale-box input[type="range"] { width: calc(64px * var(--ui-scale)); accent-color: var(--com); }
-  .ui-scale-box span { color: var(--com); font-weight: 700; font-variant-numeric: tabular-nums; min-width: 2.7rem; text-align: right; }
+  .ui-scale-box select {
+    padding: 0.22rem 0.45rem;
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--com);
+    background: #1a2438;
+  }
 
   .layout {
     display: grid;
@@ -309,9 +314,17 @@
       <option value="0.04">Speed: 0.04x Frame Study</option>
     </select>
     <div class="ui-scale-box">
-      <label for="rngUiScale" style="display:inline-flex;align-items:center;gap:0.25rem;">UI <span class="info-tip" tabindex="0" data-tip="Scales text, controls, and telemetry panels smoothly for 1080p, 1440p, or 4K monitors while keeping the 3D canvas razor sharp.">i</span></label>
-      <input id="rngUiScale" type="range" min="80" max="145" step="5" value="100" />
-      <span id="valUiScale">100%</span>
+      <label for="selUiScale" style="display:inline-flex;align-items:center;gap:0.25rem;">UI <span class="info-tip" tabindex="0" data-tip="Scales text, controls, and telemetry panels smoothly in 10% steps for 1080p, 1440p, or 4K monitors while keeping the 3D canvas razor sharp.">i</span></label>
+      <select id="selUiScale" title="UI scale">
+        <option value="80">80%</option>
+        <option value="90">90%</option>
+        <option value="100" selected>100%</option>
+        <option value="110">110%</option>
+        <option value="120">120%</option>
+        <option value="130">130%</option>
+        <option value="140">140%</option>
+        <option value="150">150%</option>
+      </select>
     </div>
   </div>
 </header>
@@ -695,8 +708,7 @@
     aimReset: document.getElementById('selAimReset'),
     compAware: document.getElementById('chkCompAware'),
     speed: document.getElementById('selSpeed'),
-    uiScale: document.getElementById('rngUiScale'),
-    valUiScale: document.getElementById('valUiScale'),
+    uiScale: document.getElementById('selUiScale'),
     sprayScale: document.getElementById('rngSprayScale'),
     valSprayScale: document.getElementById('valSprayScale'),
     btnConstFire: document.getElementById('btnConstFire'),
@@ -2105,11 +2117,11 @@
   }
 
   function applyUiScale(pct) {
-    const clamped = clamp(Number(pct) || 100, 80, 145);
-    document.documentElement.style.setProperty('--ui-scale', String(clamped / 100));
-    els.uiScale.value = String(clamped);
-    els.valUiScale.textContent = clamped + '%';
-    try { localStorage.setItem('par_viz_ui_scale', String(clamped)); } catch {}
+    const raw = clamp(Number(pct) || 100, 80, 150);
+    const snapped = Math.round(raw / 10) * 10;
+    document.documentElement.style.setProperty('--ui-scale', String(snapped / 100));
+    els.uiScale.value = String(snapped);
+    try { localStorage.setItem('par_viz_ui_scale', String(snapped)); } catch {}
   }
 
   // Floating (i) hover & keyboard-focus tooltips (viewport-clamped, zero clipping)
@@ -2169,7 +2181,7 @@
   els.reach.addEventListener('input', () => { els.valReach.textContent = els.reach.value + ' cm'; updateUI(); });
   els.fireStam.addEventListener('input', () => { els.valFireStam.textContent = Number(els.fireStam.value).toFixed(1) + 'x'; updateUI(); });
   els.sprayScale.addEventListener('input', () => { els.valSprayScale.textContent = Number(els.sprayScale.value).toFixed(2) + 'x'; });
-  els.uiScale.addEventListener('input', () => { applyUiScale(els.uiScale.value); });
+  els.uiScale.addEventListener('change', () => { applyUiScale(els.uiScale.value); });
   els.btnConstFire.addEventListener('click', () => { setConstFire(!state.constFire); });
   document.getElementById('btnFireSingle').addEventListener('click', fireShot);
   document.getElementById('btnReset').addEventListener('click', resetSim);
