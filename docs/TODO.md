@@ -65,3 +65,13 @@ Items intentionally deferred from the current pass so core gunplay, 3D X-Ray cla
 ## 14. True Ballistics Overhaul (Long-Term Vision)
 
 - Long-term scope-up beyond recoil into a unified first-principles interior and exterior ballistics model matching PAR's physics engine: real barrel-length muzzle velocity driving actual projectile flight speed, gravity drop, drag/ballistic coefficient, energy/penetration falloff at distance, supersonic-to-transonic transition, suppressor freebore boost, and real-world cartridge parity across vanilla and modded calibers.
+
+## 15. Double-Action vs Single-Action Trigger & First-Shot Mechanics
+
+- Model real mechanical differences between double-action (DA) and single-action (SA) triggers on revolvers (`Chiappa Rhino`, `RSh-12`, `MTs-255`) and DA/SA pistols (`Beretta M9A3`, `M92FS`, `CZ 75`, `USP`, `P226R`, `PM`, `APS`, `MP-443`): heavier DA trigger-pull disturbance / pre-break lateral pull on first shot or DA revolver strings vs crisp SA break after hammer cocking or slide cycling.
+- Inspect EFT's native `DoubleActionAccuracyPenalty`, `SingleAction` / `DoubleAction` fire-mode state, and hammer-cock animation hooks so PAR's pre-shot and first-shot feel stays synced with the gun's real trigger state.
+
+## 16. X-Ray UI Layering & Multi-Window Fixes
+
+- Fix X-Ray overlay ownership and clipping when multiple Weapon Inspector windows are open at the same time (each inspect window should track its own preview camera/viewport bounds cleanly instead of overlapping or fighting over a single shared overlay).
+- Fix X-Ray overlay rendering order and viewport clipping in Weapon Modding / Edit Preset so X-Ray labels, guides, and toolbar chrome sit behind attachment dropdown menus and part lists rather than covering interactive modding UI.
