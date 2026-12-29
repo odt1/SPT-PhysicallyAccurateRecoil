@@ -8,6 +8,7 @@ Items intentionally deferred from the current pass so core gunplay, 3D X-Ray cla
 - Separate thermal behavior by barrel profile (thin pencil vs heavy bull/fluted barrels) and suppressor type (high-heat baffled cans vs cooler flow-through cans).
 - Drive gas expansion / cyclic rate / Stage 2 bolt-carrier velocity ramp as chamber and baffle temperatures climb during sustained fire.
 - Model heat dissipation curves (convection cooling between bursts, open handguard vs enclosed shroud cooling) and optional thermal sway/mirage feedback.
+- Round energy, barrel length and burnt gas consideration. 
 
 ## 2. 2D Modding Spray Preview Stance & Posture Switcher
 
@@ -55,3 +56,12 @@ Items intentionally deferred from the current pass so core gunplay, 3D X-Ray cla
 ## 12. Extended Ergonomics Gameplay Utility
 
 - Expand Ergonomics beyond ADS comfort and sway polish into broader weapon-handling utility where build ergonomics genuinely shines (e.g. faster tactical leaning, crisper run-and-gun / sprint-to-fire recovery, and smoother shoulder/sight transitions) so high-ergo builds remain rewarding alongside 3D mass/inertia physics.
+
+## 13. V-Mount (Weapon Mounting) Overhaul
+
+- Reverse-engineer BSG's native V-mount state machine (`Player.MovementContext.PlayerAnimator`, `WeaponMounting`, surface contact type: horizontal ledge rest vs vertical wall/cover brace vs prone/deployed bipod, contact point along the handguard vs bare barrel vs bipod legs, and how third-party "mount anywhere" mods spoof or trigger mounted state).
+- Replace the overly generous flat recoil/yield collapse on generic `Mounted` stances with surface- and support-type-aware physics: resting a bare handguard or pistol on a window ledge or vertical doorway should damp gravity sway and part of vertical climb while still transmitting rearward shoulder kick, bolt chatter, and lateral bounce (and penalizing barrel-on-hard-cover hop), reserving near-zero climb for true loaded bipods (`BipodLoaded`) and braced prone positions so "mount anywhere" mods cannot turn every weapon into a zero-recoil laser.
+
+## 14. True Ballistics Overhaul (Long-Term Vision)
+
+- Long-term scope-up beyond recoil into a unified first-principles interior and exterior ballistics model matching PAR's physics engine: real barrel-length muzzle velocity driving actual projectile flight speed, gravity drop, drag/ballistic coefficient, energy/penetration falloff at distance, supersonic-to-transonic transition, suppressor freebore boost, and real-world cartridge parity across vanilla and modded calibers.
