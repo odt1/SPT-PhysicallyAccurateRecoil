@@ -286,7 +286,8 @@
     "6920a431c8f2ed5000c540a0": { "name": "HK XM8 5.56x45 FDE", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.40, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 12.5 },
     "68452c3da87156b67d9ec538": { "name": "Staccato XC 9x19", "action": "PistolTiltBarrel", "boreOffsetMm": 21.0, "bcgMassKg": 0.34, "bcgHeightOffsetMm": 2.0, "bcgTravelMm": 52.0, "riflingTwistM": 0.250, "defaultStock": "FoldedOrNone", "refBarrelIn": 5.0, "integralMuzzleType": "Compensator", "integralMuzzleRecoilPct": -9.0 },
     "684b257022b8260501141308": { "name": "TTI Pit Viper 9x19", "action": "PistolTiltBarrel", "boreOffsetMm": 21.0, "bcgMassKg": 0.34, "bcgHeightOffsetMm": 2.0, "bcgTravelMm": 52.0, "riflingTwistM": 0.250, "defaultStock": "FoldedOrNone", "refBarrelIn": 5.0, "integralMuzzleType": "Compensator", "integralMuzzleRecoilPct": -8.0 },
-    "684b64658c4c5f37f2c4e56a": { "name": "TTI Pit Viper 9x19 (Stainless)", "action": "PistolTiltBarrel", "boreOffsetMm": 21.0, "bcgMassKg": 0.34, "bcgHeightOffsetMm": 2.0, "bcgTravelMm": 52.0, "riflingTwistM": 0.250, "defaultStock": "FoldedOrNone", "refBarrelIn": 5.0, "integralMuzzleType": "Compensator", "integralMuzzleRecoilPct": -8.0 }
+    "684b64658c4c5f37f2c4e56a": { "name": "TTI Pit Viper 9x19 (Stainless)", "action": "PistolTiltBarrel", "boreOffsetMm": 21.0, "bcgMassKg": 0.34, "bcgHeightOffsetMm": 2.0, "bcgTravelMm": 52.0, "riflingTwistM": 0.250, "defaultStock": "FoldedOrNone", "refBarrelIn": 5.0, "integralMuzzleType": "Compensator", "integralMuzzleRecoilPct": -8.0 },
+    "68b7f4060a4536984f82cf4b": { "name": "HK MK23 .45 ACP", "action": "PistolTiltBarrel", "boreOffsetMm": 26.0, "bcgMassKg": 0.42, "bcgHeightOffsetMm": 3.0, "bcgTravelMm": 58.0, "riflingTwistM": 0.406, "defaultStock": "FoldedOrNone", "refBarrelIn": 5.87 }
   },
 
   "calibers": {}

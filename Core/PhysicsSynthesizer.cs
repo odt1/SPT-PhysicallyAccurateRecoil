@@ -207,7 +207,7 @@ public static class PhysicsSynthesizer
                 double remCore = Math.Max(0.20, weaponMassKg - scaledModMass - ammoMassKg);
                 double xCore = m3.HasMeasuredReceiver ? SafeMath.FiniteClamp(m3.ReceiverX, -0.06, 0.06, 0.0) : 0.0;
                 double yCore = m3.HasMeasuredReceiver ? SafeMath.FiniteClamp(m3.ReceiverY, -0.10, 0.10, -0.024) : -0.024;
-                double zCore = SafeMath.FiniteClamp(m3.ReceiverZ, 0.04, 0.25, rCore);
+                double zCore = SafeMath.FiniteClamp(m3.ReceiverZ, 0.04, 0.16, rCore);
 
                 double totMx = m3.SumMx * modScale + remCore * xCore + ammoMassKg * m3.MagX;
                 double totMy = m3.SumMy * modScale + remCore * yCore + ammoMassKg * m3.MagY;
@@ -561,24 +561,28 @@ public static class PhysicsSynthesizer
                 ? Math.Max(opticWt, mods.Mass3D.AboveBoreMassKg)
                 : opticWt;
             double excessAboveKg = Math.Max(0.0, aboveMassKg - 0.70);
+            // Only weapons carrying actual above-bore gear (>150 g) can be top-heavy from whole-gun CoM Y;
+            // bare iron-sight weapons never hallucinate top-heavy roll sway from receiver geometry.
+            double aboveGearBlend = SupportArmBiomechanics.SmoothStep01((aboveMassKg - 0.15) / 0.35);
 
-            if ((yAboveSupport > 0.008 || excessAboveKg > 1e-4) && balanceScale > 1e-4)
+            if (((yAboveSupport > 0.008 && aboveGearBlend > 1e-4) || excessAboveKg > 1e-4) && balanceScale > 1e-4)
             {
-                double comTopTorqueNm = weaponMassKg * 9.81 * Math.Max(0.0, yAboveSupport - 0.008);
+                double topRefNm = 3.6 + Math.Max(0.0, weaponMassKg - 8.5) * 0.55;
+                double comTopLoad = (weaponMassKg * 9.81 * Math.Max(0.0, yAboveSupport - 0.008) / topRefNm) * aboveGearBlend;
                 // Measure dedicated above-bore gear torque separately so a heavy lower chassis (e.g. Pro700)
                 // cannot mask a multi-kilogram optic tower perched 8-12 cm above the bore centerline.
-                double aboveStackTorqueNm = (usedMeasured3DMass && scaledAboveBoreMy > 0.0 && excessAboveKg > 1e-4)
-                    ? Math.Max(0.0, scaledAboveBoreMy * 9.81 - 0.55)
+                double aboveStackLoad = (usedMeasured3DMass && scaledAboveBoreMy > 0.0 && excessAboveKg > 1e-4)
+                    ? (Math.Max(0.0, scaledAboveBoreMy * 9.81 - 0.55) / 3.6)
                     : 0.0;
-                double topHeavyTorqueNm = Math.Max(comTopTorqueNm, aboveStackTorqueNm);
+                double topTorqueLoad = Math.Max(comTopLoad, aboveStackLoad);
                 double rollRef = 0.012 + weaponMassKg * 0.0038;
                 double rollBulkExcess = Math.Max(0.0, iRoll - rollRef);
                 double topBlend = Math.Max(
-                    SafeMath.Clamp((yAboveSupport - 0.008) / 0.022, 0.0, 1.0),
+                    SafeMath.Clamp((yAboveSupport - 0.008) / 0.022, 0.0, 1.0) * aboveGearBlend,
                     SafeMath.Clamp(excessAboveKg / 0.80, 0.0, 1.0));
                 double opticStackLoad = excessAboveKg * 0.42;
                 topHeavyLoad = SafeMath.Clamp(
-                    (topHeavyTorqueNm / 3.6 + opticStackLoad + (rollBulkExcess / 0.052) * topBlend) * balanceScale,
+                    (topTorqueLoad + opticStackLoad + (rollBulkExcess / 0.052) * topBlend) * balanceScale,
                     0.0, 1.0);
             }
 

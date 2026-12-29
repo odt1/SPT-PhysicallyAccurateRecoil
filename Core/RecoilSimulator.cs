@@ -1250,27 +1250,30 @@ public sealed class RecoilSimulator
         double stocklessBlastRock = stocklessCarbine ? (1.0 + Math.Max(0.0, s.BlastConcussion - 0.38) * 2.40) : 1.0;
         double stanceRockScale = SafeMath.Clamp(stanceYieldMult, 0.08, 1.85);
         double torsoRockVelP = (_vz > 0.0 && zRockFrac > 0.0)
-            ? (_vz * zRockFrac * (unstockedPistol ? 0.16 : (stocklessCarbine ? 0.92 * stocklessBlastRock : 0.56)) * stanceRockScale)
+            ? (_vz * zRockFrac * (unstockedPistol ? 0.42 : (stocklessCarbine ? 0.92 * stocklessBlastRock : 0.56)) * stanceRockScale)
             : 0.0;
 
         double sightHopDrive = 0.0;
-        if (!unstockedPistol && _z > 0.0)
+        // Unified rearward arm/shoulder-shove law across ALL weapon classes (monotonic human anatomy:
+        // 230 N shouldered lean-in > 155 N two-hand push-pull carbine > 140 N outstretched pistol grip):
+        // - Standard 9mm/.45 pistols stay below the ~140 N active outstretched-arm brace threshold,
+        //   while .50 AE Deagle & 12.7x55 RSh-12 (especially low-bore 6-o'clock RSh-12!) slam straight back!
+        if (_z > 0.0 && (!unstockedPistol || _vz > 0.0))
         {
             double fShoulder = Math.Max(0.0, kZSoft * _z + 0.50 * cZSoft * _vz);
             double groundBraceMult = prof.IsSupported ? (1.0 / Math.Max(0.40, Math.Sqrt(Math.Max(0.05, yM)))) : 1.0;
-            // Shoulder-pocket lean-in brace (~230 N ~ 23.5 kgf); unsupported push-pull arms on a stockless carbine
-            // brace ~155 N on active rearward shock (_vz > 0) and ~205 N static hold so 9mm/.45/5.56 full-auto never
-            // stacks phantom Z-creep while 10+ N*s sawed-off rifles & 12ga Obrez shove the whole upper body back!
-            double fBraceBase = stocklessCarbine ? (_vz > 0.0 ? 155.0 : 205.0) : 230.0;
+            double fBraceBase = unstockedPistol
+                ? 140.0
+                : (stocklessCarbine ? (_vz > 0.0 ? 155.0 : 205.0) : 230.0);
             double fBrace = fBraceBase * torsoBrace * Math.Sqrt(Math.Max(0.35, kM)) * groundBraceMult * (0.60 + 0.40 * braceMargin);
             double fExcess = Math.Max(0.0, fShoulder - fBrace);
             if (fExcess > 0.0)
             {
                 // Smooth concave whole-body shove saturation keeps standing .50 BMG / 25x59mm physically plausible
-                // while preserving crisp standing knockback on .338 LM / .408 CheyTac and stockless rifle/shotgun Obrez.
+                // while preserving crisp standing knockback on .338 LM / .408 CheyTac, Obrez, and 12.7mm hand-cannons.
                 double fShoveEff = 280.0 * Math.Tanh(fExcess / 280.0);
                 torsoRockVelP += (fShoveEff / 145.0) * stanceRockScale;
-                if (!stocklessCarbine && _vz > 0.0)
+                if (!unstockedPistol && !stocklessCarbine && _vz > 0.0)
                 {
                     sightHopDrive = Math.Min(0.11, (fShoveEff / 280.0) * 0.070 * SafeMath.Clamp(stanceYieldMult, 0.12, 1.65)) * vertScale;
                 }

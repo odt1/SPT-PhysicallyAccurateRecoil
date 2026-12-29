@@ -1041,12 +1041,12 @@ internal static partial class EftWeaponSynthesizer
                             }
                         }
 
-                        // Exact physical distance from buttpad/shoulder to Fireport: when 3D buttpad was measured,
-                        // compute buttpad-to-fireport directly (100% invariant to grip/trigger bone origin!).
+                        // Exact physical distance from buttpad/shoulder (or radiocarpal wrist pivot on pistols, ~4.5 cm
+                        // behind mod_pistol_grip) to Fireport: when 3D buttpad was measured, compute directly!
                         double pgToMuzzle = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
                         double palmTrimMuz = isPalmAnchor ? 0.02 : 0.0;
                         double shoulderBehindGrip = unstockedPistol
-                            ? (0.08 - palmTrimMuz)
+                            ? (0.045 - palmTrimMuz)
                             : (hasEffectiveStock
                                 ? (hasMeasuredLop3D
                                     ? measuredBaseLopM
@@ -1069,7 +1069,7 @@ internal static partial class EftWeaponSynthesizer
                         // When fpDot > 0.55 on stocked rifles, weapon_root is ALREADY at the buttpad (rearMargin = 0.00,
                         // preventing the +8 cm double-count on integral-stock guns!).
                         double rearMargin = unstockedPistol
-                            ? 0.11
+                            ? 0.065
                             : (hasEffectiveStock
                                 ? (fpDot > 0.55 ? 0.00 : 0.20)
                                 : (fpDot > 0.55 ? -0.20 : 0.10));
@@ -1274,49 +1274,43 @@ internal static partial class EftWeaponSynthesizer
                                 stockGeoInfo = stockGeoInfo == "std" ? lopNote : $"{stockGeoInfo} ({lopNote})";
                             }
 
-                            // C. True 3D Rigid-Body Point-Mass Accumulation relative to fireport bore centerline (X=0, Y=0)
-                            //    and shoulder/wrist pivot (Z=0). Feeds true 3D CoM, (I_pitch, I_yaw, I_roll), above/below bore
-                            //    attenuation, top-heavy roll inertia, and asymmetric side-rail yaw pull!
+                            // Anchor base receiver/action steel mass (remCore) cleanly to the measured firing-hand / breech
+                            // bone rather than weaponTf's root mesh AABB: root AABBs frequently include thin tube mags
+                            // (M1894), 14" shrouds (RSh-12), carry handles (PM-9), or custom modded mesh origins that shift
+                            // base CoM wildly, whereas modular attachments below use exact 3D mesh positions.
                             double pivotFwd = fpDot - baseMeasuredMuzzleDist;
-                            double defaultRecZ = hasPistolGripBone
-                                ? SafeMath.Clamp(Vector3.Dot(pistolGripRigidPos, fwdLocal) - pivotFwd + (arch.IsBullpup ? -0.02 : 0.06), 0.05, baseMeasuredMuzzleDist * 0.85)
-                                : SafeMath.Clamp(unstockedPistol ? 0.07 : (hasEffectiveStock ? (arch.IsBullpup ? 0.24 : 0.30) : 0.15), 0.05, baseMeasuredMuzzleDist * 0.85);
+                            double receiverZ;
+                            if (hasPistolGripBone)
+                            {
+                                double gripZ = Vector3.Dot(pistolGripRigidPos, fwdLocal) - pivotFwd;
+                                if (unstockedPistol)
+                                {
+                                    receiverZ = SafeMath.Clamp(gripZ + 0.035, 0.04, 0.13);
+                                }
+                                else if (arch.IsBullpup)
+                                {
+                                    receiverZ = SafeMath.Clamp(gripZ - 0.03, 0.08, baseMeasuredMuzzleDist * 0.75);
+                                }
+                                else
+                                {
+                                    // Trigger bone sits ~3.5 cm ahead of mod_pistol_grip screw; receiver/action breech
+                                    // sits right above/just forward of the trigger on all conventional firearms.
+                                    double breechAhead = pistolGripFromTrigger ? 0.055 : 0.085;
+                                    receiverZ = SafeMath.Clamp(gripZ + breechAhead, 0.08, baseMeasuredMuzzleDist * 0.75);
+                                }
+                            }
+                            else
+                            {
+                                receiverZ = SafeMath.Clamp(
+                                    unstockedPistol ? 0.07 : (hasEffectiveStock ? (arch.IsBullpup ? 0.24 : 0.30) : 0.15),
+                                    0.04, baseMeasuredMuzzleDist * 0.75);
+                            }
                             double barrelLenEstM = SafeMath.Clamp(mods.BarrelLengthIn * 0.0254, 0.06, 0.95);
                             Mod? activeBarrelMod = (Mod?)barrelMod ?? pseudoBarrelMod;
 
-                            // Measure base weapon root's OWN direct LOD0 meshes (stopping at mod_* child sockets)
-                            // so remCore sits at the real receiver/slide/chassis centroid rather than a hardcoded guess.
-                            // On elongated root meshes that include thin forward gas/magazine tubes (e.g. M1A op-rod,
-                            // Marlin 1894 tube mag), apply smooth rear-weighted taper and bound detached-barrel receivers
-                            // near the firing-hand receiver block so AABB midpoint never drags steel core mass forward.
-                            bool hasMeasuredReceiver = false;
-                            double receiverX = 0.0;
+                            const bool hasMeasuredReceiver = false;
+                            const double receiverX = 0.0;
                             double receiverY = unstockedPistol ? -0.024 : -0.015;
-                            double receiverZ = defaultRecZ;
-                            if (TryGetModOwnMeshCenterRigid(weaponTf, weaponTf, fwdLocal, out Vector3 rootMeshPos, out double rootSpanM))
-                            {
-                                double rx = Vector3.Dot(rootMeshPos - fireportRigidPos, rightLocal);
-                                double ry = Vector3.Dot(rootMeshPos - fireportRigidPos, upLocal);
-                                double rootRearBias = rootSpanM > 0.30
-                                    ? (rootSpanM * 0.15 * SupportArmBiomechanics.SmoothStep01((rootSpanM - 0.30) / 0.26))
-                                    : 0.0;
-                                double rz = Vector3.Dot(rootMeshPos, fwdLocal) - pivotFwd - rootRearBias;
-                                if (barrelMod != null && !arch.IsBullpup && !unstockedPistol && hasPistolGripBone)
-                                {
-                                    double maxDetachedRecZ = Math.Max(0.10, (Vector3.Dot(pistolGripRigidPos, fwdLocal) - pivotFwd) + 0.16);
-                                    if (rz > maxDetachedRecZ)
-                                        rz = maxDetachedRecZ;
-                                }
-                                double maxRecZ = unstockedPistol ? 0.30 : (baseMeasuredMuzzleDist * 0.90);
-                                if (SafeMath.IsFinite(rx) && SafeMath.IsFinite(ry) && SafeMath.IsFinite(rz)
-                                    && Math.Abs(rx) <= 0.12 && ry >= -0.18 && ry <= 0.18 && rz >= 0.03 && rz <= maxRecZ)
-                                {
-                                    hasMeasuredReceiver = true;
-                                    receiverX = SafeMath.Clamp(rx, -0.08, 0.08);
-                                    receiverY = SafeMath.Clamp(ry, -0.12, 0.12);
-                                    receiverZ = SafeMath.Clamp(rz, 0.04, maxRecZ);
-                                }
-                            }
 
                             int measuredCount = 0;
                             double fixedModMass = 0.0;
@@ -1452,7 +1446,7 @@ internal static partial class EftWeaponSynthesizer
                                 magY = unstockedPistol ? -0.055 : -0.075;
                             }
 
-                            if ((measuredCount > 0 && fixedModMass > 0.01) || hasMeasuredReceiver)
+                            if (measuredCount > 0 && fixedModMass > 0.01)
                             {
                                 mods.Mass3D = new MassDistribution3D(
                                     measuredModCount: measuredCount,

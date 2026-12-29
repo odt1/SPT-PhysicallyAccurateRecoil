@@ -1056,6 +1056,95 @@ internal static class InvariantAuditor
                 $"AUG A3(4.56kg)={augPer:F3}d/rd vs M4A1(3.95kg)={m4Per:F3}d/rd (ratio={ratio:F2}x, target 0.78..1.28x)");
         }
 
+        // 39. Unified Pistol Arm-Shove & Low-Bore Hand-Cannon Physics (RSh-12 vs Deagle .50 AE & Glock 19X)
+        {
+            (double flip, double climb, double zMm, double ip) FirePistol(WeaponArchetype sp, AmmoPhysicsInput am, WeaponModInput md)
+            {
+                var sim = new RecoilSimulator(sp, am, md, seed: 39);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = true;
+                sim.FireShot();
+                double pkP = 0.0, pkZ = 0.0;
+                for (int t = 0; t < 200; t++)
+                {
+                    var o = sim.Step(0.005, isTriggerHeld: false);
+                    if (o.HandPitchDeg > pkP) pkP = o.HandPitchDeg;
+                    if (o.HandPosZMeters * 1000.0 > pkZ) pkZ = o.HandPosZMeters * 1000.0;
+                }
+                return (pkP, sim.TotalMuzzlePitchRad * SafeMath.RadToDeg, pkZ, sim.Snapshot.PitchInertia);
+            }
+
+            var rshSpec = new WeaponArchetype { Name = "RSh-12", Action = ActionType.BoltAction, Rpm = 200, IsPistol = true, BoreOffsetInlineM = 0.014, BcgMassKg = 0.0, RefBarrelLengthIn = 5.0, DefaultStockType = StockType.FoldedOrNone };
+            var a127 = new AmmoPhysicsInput { Name = "PS12B", Caliber = "Caliber127x55", BulletMassGrams = 18.0, InitialSpeedMps = 570.0, CartridgeWeightKg = 0.056, BulletDiameterMm = 12.7 };
+            var rshMods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.47, BarrelLengthIn = 5.0, PresetBarrelLengthIn = 5.0, RefBarrelLengthIn = 5.0,
+                StockType = StockType.FoldedOrNone, TotalErgonomics = 43, AmmoMassKg = 0.27,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 2, fixedModMassKg: 0.41,
+                    sumMx: 0.0, sumMy: -0.01, sumMz: 0.41 * 0.14,
+                    sumMxx: 0.0005, sumMyy: 0.0005, sumMzz: 0.41 * 0.02,
+                    magX: 0.0, magY: -0.02, magZ: 0.11, receiverZ: 0.08,
+                    aboveBoreMassKg: 0.0, belowBoreMassKg: 0.0, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: false)
+            };
+
+            var deSpec = new WeaponArchetype { Name = "Deagle L5", Action = ActionType.ShortStrokePiston, Rpm = 300, IsPistol = true, BoreOffsetInlineM = 0.032, BcgMassKg = 0.48, BcgHeightOffsetM = 0.004, RefBarrelLengthIn = 5.0, DefaultStockType = StockType.FoldedOrNone };
+            var a50ae = new AmmoPhysicsInput { Name = ".50 AE", Caliber = "Caliber127x33", BulletMassGrams = 19.4, InitialSpeedMps = 440.0, CartridgeWeightKg = 0.028, BulletDiameterMm = 12.7 };
+            var deMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 1.73, BarrelLengthIn = 5.0, PresetBarrelLengthIn = 5.0, RefBarrelLengthIn = 5.0, StockType = StockType.FoldedOrNone, TotalErgonomics = 74 };
+
+            var gSpec = new WeaponArchetype { Name = "Glock 19X", Action = ActionType.PistolTiltBarrel, Rpm = 300, IsPistol = true, BoreOffsetInlineM = 0.019, BcgMassKg = 0.34, BcgHeightOffsetM = 0.002, RefBarrelLengthIn = 4.0, DefaultStockType = StockType.FoldedOrNone };
+            var a9 = new AmmoPhysicsInput { Name = "9x19", Caliber = "Caliber9x19PARA", BulletMassGrams = 7.5, InitialSpeedMps = 360.0, CartridgeWeightKg = 0.012, BulletDiameterMm = 9.02 };
+            var gMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 0.95, BarrelLengthIn = 4.0, PresetBarrelLengthIn = 4.0, RefBarrelLengthIn = 4.0, StockType = StockType.FoldedOrNone, TotalErgonomics = 78 };
+
+            var rsh = FirePistol(rshSpec, a127, rshMods);
+            var de = FirePistol(deSpec, a50ae, deMods);
+            var g19 = FirePistol(gSpec, a9, gMods);
+            bool ok = rsh.ip <= 0.065 && rsh.flip >= 8.5 && rsh.flip < de.flip && rsh.climb >= 2.8 && g19.climb <= 0.30;
+            Record("Unified Pistol Arm-Shove & Low-Bore Hand-Cannon (RSh-12 vs Deagle/G19X)", ok,
+                $"RSh-12(I_p={rsh.ip:F3}): flip={rsh.flip:F1}d (<Deagle {de.flip:F1}d), climb={rsh.climb:F2}d (>=2.8d), Z={rsh.zMm:F0}mm | G19X climb={g19.climb:F2}d (<=0.30d)");
+        }
+
+        // 40. Bare Receiver Zero-TopH Immunity & Heavy Chassis Single-Scope Sanity (PM-9 & AK-50)
+        {
+            var pm9Spec = new WeaponArchetype { Name = "PM-9", Action = ActionType.StraightBlowback, Rpm = 1100, BoreOffsetInlineM = 0.018, BcgMassKg = 0.48, RefBarrelLengthIn = 4.7, DefaultStockType = StockType.FoldedOrNone };
+            var a9 = new AmmoPhysicsInput { Name = "9x19", Caliber = "Caliber9x19PARA", BulletMassGrams = 4.1, InitialSpeedMps = 560.0, CartridgeWeightKg = 0.011, BulletDiameterMm = 9.02 };
+            var pm9Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.09, BarrelLengthIn = 4.7, PresetBarrelLengthIn = 4.7, RefBarrelLengthIn = 4.7,
+                StockType = StockType.FoldedOrNone, OpticWeightKg = 0.0, HandguardReachM = 0.13, TotalErgonomics = 76,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 2, fixedModMassKg: 0.58,
+                    sumMx: 0.0, sumMy: 0.0, sumMz: 0.58 * 0.22,
+                    sumMxx: 0.001, sumMyy: 0.001, sumMzz: 0.58 * 0.05,
+                    magX: 0.0, magY: -0.05, magZ: 0.18, receiverZ: 0.16,
+                    aboveBoreMassKg: 0.0, belowBoreMassKg: 0.0, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: true, receiverX: 0.0, receiverY: 0.045)
+            };
+
+            var ak50Spec = new WeaponArchetype { Name = "AK-50", Action = ActionType.LongStrokePiston, Rpm = 30, BoreOffsetInlineM = 0.022, BcgMassKg = 1.35, RefBarrelLengthIn = 24.0, DefaultStockType = StockType.Inline };
+            var a50 = new AmmoPhysicsInput { Name = "Mk211", Caliber = "Caliber127x99", BulletMassGrams = 44.0, InitialSpeedMps = 905.0, CartridgeWeightKg = 0.115, BulletDiameterMm = 12.95 };
+            var ak50Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 14.49, BarrelLengthIn = 24.1, PresetBarrelLengthIn = 24.1, RefBarrelLengthIn = 24.0,
+                MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -8.0, MuzzleWeightKg = 0.22,
+                StockType = StockType.Inline, StockRecoilPct = -22.0, OpticWeightKg = 1.34, HandguardReachM = 0.33, TotalErgonomics = 22,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 6, fixedModMassKg: 4.40,
+                    sumMx: 0.0, sumMy: 1.34 * 0.075 - 0.03, sumMz: 4.40 * 0.45,
+                    sumMxx: 0.004, sumMyy: 0.015, sumMzz: 4.40 * 0.25,
+                    magX: 0.0, magY: -0.09, magZ: 0.42, receiverZ: 0.39,
+                    aboveBoreMassKg: 1.34, belowBoreMassKg: 0.50, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: false, aboveBoreMy: 1.34 * 0.075)
+            };
+
+            var snPm9 = PhysicsSynthesizer.Synthesize(pm9Spec, a9, pm9Mods);
+            var snAk50 = PhysicsSynthesizer.Synthesize(ak50Spec, a50, ak50Mods);
+            bool ok = snPm9.TopHeavyLoad == 0.0 && snAk50.TopHeavyLoad >= 0.15 && snAk50.TopHeavyLoad <= 0.55;
+            Record("Bare Receiver Zero-TopH Immunity & Heavy Chassis Single-Scope (PM-9 & AK-50)", ok,
+                $"PM-9(0kg opt, RecY=+4.5cm): TopH={snPm9.TopHeavyLoad * 100:F0}% (==0%) | AK-50(14.5kg, 1.34kg scope): TopH={snAk50.TopHeavyLoad * 100:F0}% (15..55%)");
+        }
+
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");
         return (strict && failed > 0) ? 1 : 0;
     }
