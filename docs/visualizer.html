@@ -860,7 +860,7 @@
     }
     const comX = sMx / M, comY = sMy / M, comZ = sMz / M;
 
-    let hBase = pr.isPistol ? 0.052 : (stk === 'inline' ? 0.019 : (stk === 'drop' ? 0.028 : 0.037));
+    let hBase = pr.isPistol ? 0.052 : (stk === 'inline' ? 0.019 : (stk === 'drop' ? 0.032 : 0.037));
     const boreComShift = clamp(-(comY - (-0.020)) * 0.10, -0.0035, 0.0030);
     const boreOffsetM = clamp(hBase + boreComShift, 0.008, 0.065);
     const yPivot = -boreOffsetM;

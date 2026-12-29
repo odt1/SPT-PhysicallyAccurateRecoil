@@ -983,11 +983,10 @@ internal static partial class EftWeaponSynthesizer
                             mods.MeasuredFiringHandDropM = firingDrop;
 
                         // Normalize all firing-hand anchor bones into the canonical mod_pistol_grip LOP plane
-                        // expected by SupportArmBiomechanics: trigger sits ~3.5 cm ahead of mod_pistol_grip,
-                        // and Right GripPose/IK markers sit ~2.0 cm ahead of the rear grip screw.
-                        double boneLopOffset = pistolGripFromTrigger
-                            ? 0.035
-                            : (isPalmAnchor ? 0.020 : 0.0);
+                        // expected by SupportArmBiomechanics: TryResolveFiringHandAnchor already shifted TriggerBone
+                        // -2.0 cm rearward onto the mod_pistol_grip plane, while Right GripPose/IK palm anchors sit
+                        // ~2.0 cm ahead of the rear grip screw.
+                        double boneLopOffset = isPalmAnchor ? 0.020 : 0.0;
 
                         bool allStockModsMatchedSameItem = stockSubtreeMods.Count > 0;
                         if (isCompareClone && stockSubtreeMods.Count > 0 && ccv != null)
@@ -1111,7 +1110,7 @@ internal static partial class EftWeaponSynthesizer
                                 double pgToMuz = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
                                 double chamberAheadOfGripM = unstockedPistol
                                     ? 0.035
-                                    : (arch.IsBullpup ? -0.10 : (pistolGripFromTrigger ? 0.185 : 0.14));
+                                    : (arch.IsBullpup ? -0.10 : 0.14);
                                 double geomBarrelIn = (pgToMuz - chamberAheadOfGripM) / 0.0254;
                                 double minB = unstockedPistol ? 2.0 : 4.0;
                                 double maxB = unstockedPistol ? 10.0 : 32.0;
@@ -1297,9 +1296,9 @@ internal static partial class EftWeaponSynthesizer
                                 }
                                 else
                                 {
-                                    // Trigger bone sits ~3.5 cm ahead of mod_pistol_grip screw; receiver/action breech
-                                    // sits right above/just forward of the trigger on all conventional firearms.
-                                    double breechAhead = pistolGripFromTrigger ? 0.055 : 0.085;
+                                    // TryResolveFiringHandAnchor already normalized TriggerBone onto the mod_pistol_grip
+                                    // plane, so conventional receiver/action breech sits ~8.5 cm ahead of gripZ.
+                                    const double breechAhead = 0.085;
                                     receiverZ = SafeMath.Clamp(gripZ + breechAhead, 0.08, baseMeasuredMuzzleDist * 0.75);
                                 }
                             }

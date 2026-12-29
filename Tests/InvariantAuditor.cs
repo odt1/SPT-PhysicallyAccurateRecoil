@@ -1338,6 +1338,28 @@ internal static class InvariantAuditor
                 $"G28 M61 Semi: 1rd={g28One:F2}d -> 15rd={g28Rapid:F2}d/rd (ratio={g28Rapid / g28One:F2}x) | M9A3 9mm: 1rd={m9One:F2}d -> 13rd={m9Rapid:F2}d/rd (ratio={m9Rapid / m9One:F2}x)");
         }
 
+        // 46. Drop-Comb Full-Length Stock Continuity (Template vs 3D Drop3D <= 5mm, Mosin vs M700 Parity)
+        {
+            var boltSpec = new WeaponArchetype { Name = "Bolt20", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.021, BcgMassKg = 0.0, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.DropComb };
+            var m80 = new AmmoPhysicsInput { Name = "M80", Caliber = "Caliber762x51", BulletMassGrams = 9.5, InitialSpeedMps = 820.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 };
+            var t46m = new AmmoPhysicsInput { Name = "T-46M", Caliber = "Caliber762x54R", BulletMassGrams = 9.6, InitialSpeedMps = 800.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.92 };
+
+            var tplMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.70, BarrelLengthIn = 20.0, PresetBarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0, StockType = StockType.DropComb, StockRecoilPct = -20.0, MeasuredButtpadDropM = 0.0, MeasuredLopM = 0.335, HandguardReachM = 0.242, TotalErgonomics = 28 };
+            var drop50Mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.70, BarrelLengthIn = 20.0, PresetBarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0, StockType = StockType.DropComb, StockRecoilPct = -20.0, MeasuredButtpadDropM = 0.050, MeasuredLopM = 0.335, HandguardReachM = 0.242, TotalErgonomics = 28 };
+            var drop74Mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.70, BarrelLengthIn = 20.0, PresetBarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0, StockType = StockType.DropComb, StockRecoilPct = -20.0, MeasuredButtpadDropM = 0.074, MeasuredLopM = 0.335, HandguardReachM = 0.242, TotalErgonomics = 28 };
+
+            var sTpl = PhysicsSynthesizer.Synthesize(boltSpec, t46m, tplMods);
+            var s50 = PhysicsSynthesizer.Synthesize(boltSpec, m80, drop50Mods);
+            var s74 = PhysicsSynthesizer.Synthesize(boltSpec, m80, drop74Mods);
+
+            double jump50Mm = Math.Abs(s50.BoreOffsetM - sTpl.BoreOffsetM) * 1000.0;
+            double jump74Mm = Math.Abs(s74.BoreOffsetM - sTpl.BoreOffsetM) * 1000.0;
+            bool ok = sTpl.BoreOffsetM * 1000.0 >= 29.0 && sTpl.BoreOffsetM * 1000.0 <= 33.0
+                && jump50Mm <= 1.5 && jump74Mm <= 5.0;
+            Record("Drop-Comb Stock Bore-Offset Continuity (No +8mm Template->3D Jump)", ok,
+                $"h_Tpl={sTpl.BoreOffsetM * 1000:F1}mm | h(50mm)={s50.BoreOffsetM * 1000:F1}mm (dh={jump50Mm:F1}mm <=1.5mm) | h(74mm)={s74.BoreOffsetM * 1000:F1}mm (dh={jump74Mm:F1}mm <=5.0mm)");
+        }
+
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");
         return (strict && failed > 0) ? 1 : 0;
     }

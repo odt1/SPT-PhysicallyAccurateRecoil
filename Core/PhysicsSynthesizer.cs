@@ -496,7 +496,7 @@ public static class PhysicsSynthesizer
             }
             else if (mods.StockType == StockType.DropComb)
             {
-                dropAdd = 0.007;
+                dropAdd = 0.0115;
                 cheekShockFactor = 0.85 / Math.Max(0.5, stockQuality);
             }
             else
@@ -508,9 +508,10 @@ public static class PhysicsSynthesizer
 
             double effBoreTrim = StockBoreTrimGain * (0.55 + 0.45 * parity);
             double baseBoreOffset = (effInlineOffset + dropAdd) * (1.04 - effBoreTrim * stockMag);
-            // Real 3D buttpad upper-pocket height refinement when measured from the rearmost stock buttplate slice
-            // (upper 68% of buttplate face): Inline buffer-tube stocks read ~24-30 mm below bore, while genuine
-            // drop-comb / wire stocks (Mosin ~50 mm, MP-153 ~57 mm, APS ~75 mm) read proportionally deeper.
+            // Real 3D buttpad upper-pocket height refinement when measured from a modular rear buttstock or
+            // dedicated buttpad (<= 45 cm span): Inline buffer-tube stocks read ~24-30 mm below bore, while genuine
+            // drop-comb / wire stocks read ~45-75 mm below bore. One-piece full-length stocks skip vertical AABB
+            // slicing (MeasuredButtpadDropM == 0) and stay cleanly anchored on the calibrated DropComb baseline (~31 mm).
             if (SafeMath.IsFinite(mods.MeasuredButtpadDropM)
                 && mods.MeasuredButtpadDropM > 0.005 && mods.MeasuredButtpadDropM < 0.14)
             {
@@ -518,7 +519,7 @@ public static class PhysicsSynthesizer
                 {
                     StockType.Inline => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.028) * 0.22, -0.0015, 0.003),
                     StockType.WireOrFolding => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.042) * 0.25, -0.004, 0.005),
-                    _ => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.036) * 0.36, -0.005, 0.0068),
+                    _ => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.048) * 0.25, -0.005, 0.0025),
                 };
                 baseBoreOffset += dropTrim;
             }

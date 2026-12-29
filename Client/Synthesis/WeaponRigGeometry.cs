@@ -19,8 +19,13 @@ internal static partial class EftWeaponSynthesizer
     // Human shoulder pocket contacts the upper ~68% of the buttpad face (below the top heel, well above the toe).
     private const double ButtpadUpperPocketFraction = 0.68;
 
-    private static readonly List<(double Fwd, double YRel)> ButtpadStockCornersBuffer = new(64);
-    private static readonly List<(double Fwd, double YRel)> ButtpadDedicatedCornersBuffer = new(32);
+    // Single-mesh stocks longer than 45 cm are full-length one-piece rifle stocks/chassis (Mosin wood, M700 Hogue,
+    // SKS, SV-98) whose single GPU AABB spans from buttplate to forend/upper handguard: their rearmost X/Z plane
+    // still gives exact 3D LOP, but their global minY/maxY cannot isolate the rear buttplate height cleanly.
+    private const double MaxModularButtstockSpanM = 0.45;
+
+    private static readonly List<(double Fwd, double YRel, bool ValidVerticalSlice)> ButtpadStockCornersBuffer = new(64);
+    private static readonly List<(double Fwd, double YRel, bool ValidVerticalSlice)> ButtpadDedicatedCornersBuffer = new(32);
     private static readonly List<MeshFilter> OwnMeshFilterBuffer = new(16);
 
     /// <summary>
@@ -193,6 +198,11 @@ internal static partial class EftWeaponSynthesizer
 
                     Vector3 c = bb.center;
                     Vector3 e = bb.extents;
+                    double meshAxialSpan = 2.0 * (
+                        Math.Abs(e.x * Vector3.Dot(m.GetColumn(0), fwdLocal))
+                        + Math.Abs(e.y * Vector3.Dot(m.GetColumn(1), fwdLocal))
+                        + Math.Abs(e.z * Vector3.Dot(m.GetColumn(2), fwdLocal)));
+                    bool validVertical = isDedicatedButtpad || meshAxialSpan <= MaxModularButtstockSpanM;
 
                     for (int cx = -1; cx <= 1; cx += 2)
                     {
@@ -209,12 +219,12 @@ internal static partial class EftWeaponSynthesizer
                                 double yRel = Vector3.Dot(rigidPt - fireportRigidPos, upLocal);
                                 if (fwd < stockMinFwd)
                                     stockMinFwd = fwd;
-                                ButtpadStockCornersBuffer.Add((fwd, yRel));
+                                ButtpadStockCornersBuffer.Add((fwd, yRel, validVertical));
                                 if (isDedicatedButtpad)
                                 {
                                     if (fwd < dedicatedMinFwd)
                                         dedicatedMinFwd = fwd;
-                                    ButtpadDedicatedCornersBuffer.Add((fwd, yRel));
+                                    ButtpadDedicatedCornersBuffer.Add((fwd, yRel, true));
                                 }
                             }
                         }
@@ -227,7 +237,7 @@ internal static partial class EftWeaponSynthesizer
             bool useDedicated = ButtpadDedicatedCornersBuffer.Count > 0
                 && !double.IsInfinity(dedicatedMinFwd)
                 && (double.IsInfinity(stockMinFwd) || dedicatedMinFwd <= stockMinFwd + 0.030);
-            List<(double Fwd, double YRel)> corners = useDedicated
+            List<(double Fwd, double YRel, bool ValidVerticalSlice)> corners = useDedicated
                 ? ButtpadDedicatedCornersBuffer
                 : ButtpadStockCornersBuffer;
             double bestMinFwd = useDedicated ? dedicatedMinFwd : stockMinFwd;
@@ -235,13 +245,15 @@ internal static partial class EftWeaponSynthesizer
             if (corners.Count == 0 || double.IsInfinity(bestMinFwd))
                 return false;
 
-            // Pass 2: isolate corners within the rearmost 8 cm buttplate slice
+            // Pass 2: isolate rear-slice vertical buttplate bounds strictly from modular rear stocks or dedicated
+            // buttpads (<= 45 cm span); full-length one-piece rifle stocks still return exact buttpadRearFwd for 3D LOP
+            // while leaving buttpadDropBelowBore = 0 so upper handguards and forends never corrupt bore-offset h.
             double sliceMaxFwd = bestMinFwd + ButtpadRearSliceDepthM;
             double rearSliceMinY = double.PositiveInfinity;
             double rearSliceMaxY = double.NegativeInfinity;
             for (int i = 0; i < corners.Count; i++)
             {
-                if (corners[i].Fwd <= sliceMaxFwd)
+                if (corners[i].ValidVerticalSlice && corners[i].Fwd <= sliceMaxFwd)
                 {
                     double y = corners[i].YRel;
                     if (y < rearSliceMinY) rearSliceMinY = y;
@@ -249,12 +261,16 @@ internal static partial class EftWeaponSynthesizer
                 }
             }
 
-            if (double.IsInfinity(rearSliceMinY) || double.IsInfinity(rearSliceMaxY))
-                return false;
-
-            double pocketY = rearSliceMinY + ButtpadUpperPocketFraction * (rearSliceMaxY - rearSliceMinY);
             buttpadRearFwd = bestMinFwd;
-            buttpadDropBelowBore = -pocketY;
+            if (!double.IsInfinity(rearSliceMinY) && !double.IsInfinity(rearSliceMaxY))
+            {
+                double pocketY = rearSliceMinY + ButtpadUpperPocketFraction * (rearSliceMaxY - rearSliceMinY);
+                buttpadDropBelowBore = -pocketY;
+            }
+            else
+            {
+                buttpadDropBelowBore = 0.0;
+            }
             return true;
         }
         finally
