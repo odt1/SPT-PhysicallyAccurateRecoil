@@ -11,9 +11,9 @@ namespace PhysicallyAccurateRecoil.Core;
 public static class PhysicsSynthesizer
 {
     public const double DefaultErgoInfluenceHalfSpan = 0.04;
-    private const double MuzzleBrakeMaxGasCut = 0.82;
+    private const double MuzzleBrakeMaxGasCut = 0.87;
     private const double CompensatorMaxPortFrac = 0.014;
-    private const double SuppressorMaxGasCut = 0.55;
+    private const double SuppressorMaxGasCut = 0.50;
     private const double StockBaseQuality = 0.79;
     private const double StockBoreTrimGain = 0.28;
     private const double ForegripRecoilGain = 1.95;
@@ -170,10 +170,10 @@ public static class PhysicsSynthesizer
             ? (0.12 + barrelLenM)
             : (hasStock ? (0.34 + slotButtpadShift + barrelLenM) : (0.14 + barrelLenM * 0.85));
 
-        double muzzleDistM = (mods.MeasuredMuzzleDistM >= 0.12 && mods.MeasuredMuzzleDistM <= 1.60 && SafeMath.IsFinite(mods.MeasuredMuzzleDistM))
+        double muzzleDistM = (mods.MeasuredMuzzleDistM >= 0.12 && mods.MeasuredMuzzleDistM <= 1.90 && SafeMath.IsFinite(mods.MeasuredMuzzleDistM))
             ? mods.MeasuredMuzzleDistM + stockAxialDeltaM
             : defaultMuzzleDistM + lopPivotDeltaM;
-        muzzleDistM = SafeMath.Clamp(muzzleDistM, 0.12, 1.65);
+        muzzleDistM = SafeMath.Clamp(muzzleDistM, 0.12, 1.90);
 
         double iPitch;
         double iYaw;
@@ -187,6 +187,8 @@ public static class PhysicsSynthesizer
         double scaledAboveBoreMy = 0.0;
         double scaledAboveBoreMyy = 0.0;
         double scaledAboveBoreMassKg = 0.0;
+        double scaledOffAxisMassKg = 0.0;
+        double scaledSideRailMx = 0.0;
         bool usedMeasured3DMass = false;
         double baseInlineOffsetEst = SafeMath.FiniteClamp(spec.BoreOffsetInlineM, 0.005, 0.065, 0.019);
         double yPivotEst = -(unstockedPistol
@@ -206,6 +208,7 @@ public static class PhysicsSynthesizer
                     ? (fixedBudget / m3.FixedModMassKg)
                     : 1.0;
                 double scaledModMass = m3.FixedModMassKg * modScale;
+                scaledSideRailMx = m3.SideRailMx * modScale;
                 double remCore = Math.Max(0.20, weaponMassKg - scaledModMass - ammoMassKg);
                 double xCore = m3.HasMeasuredReceiver ? SafeMath.FiniteClamp(m3.ReceiverX, -0.06, 0.06, 0.0) : 0.0;
                 double yCore = m3.HasMeasuredReceiver ? SafeMath.FiniteClamp(m3.ReceiverY, -0.10, 0.10, -0.024) : -0.024;
@@ -268,6 +271,8 @@ public static class PhysicsSynthesizer
                 double scaledModMass = m3.FixedModMassKg * modScale;
                 scaledAboveBoreMy = m3.AboveBoreMy * modScale;
                 scaledAboveBoreMassKg = m3.AboveBoreMassKg * modScale;
+                scaledOffAxisMassKg = m3.OffAxisMassKg * modScale;
+                scaledSideRailMx = m3.SideRailMx * modScale;
                 scaledAboveBoreMyy = m3.AboveBoreMyy > 0.0
                     ? (m3.AboveBoreMyy * modScale)
                     : ((scaledAboveBoreMassKg > 0.05 && scaledAboveBoreMy > 0.0)
@@ -354,7 +359,7 @@ public static class PhysicsSynthesizer
                 standingOverload = SafeMath.Clamp((torqueOverload + massOverload) * balanceScale, 0.0, 0.90);
 
                 double effOffAxisKg = usedMeasured3DMass
-                    ? Math.Max(frontAccWt, mods.Mass3D.OffAxisMassKg)
+                    ? Math.Max(frontAccWt, scaledOffAxisMassKg)
                     : frontAccWt;
                 double excessFrontKg = Math.Max(0.0, effOffAxisKg - 0.30);
                 int excessFrontCnt = Math.Max(0, frontAccCount - 1);
@@ -398,14 +403,14 @@ public static class PhysicsSynthesizer
                 // cancellation than compact 90-deg carbine side-baffle brakes.
                 double amrBrakeBlend = SupportArmBiomechanics.SmoothStep01((pGasRaw - 8.0) / 8.0)
                     * SupportArmBiomechanics.SmoothStep01((muzzleWt - 0.16) / 0.16);
-                double effBrakeMaxCut = MuzzleBrakeMaxGasCut + 0.18 * amrBrakeBlend;
-                // Smooth Hill ramp cleanly separates modest OEM/WWII slotted brakes (-5%..-7%: ~25-40% gas cut,
-                // e.g. AK-74 / SVT-40 / AVT-40) from modern multi-baffle competition tank brakes (-10%..-14%:
-                // ~59-72% gas cut, e.g. DTK-1 / JP Tactical / RRD-4C), while massive AMR brakes keep high
-                // swept-baffle efficiency via amrBrakeBlend.
-                double brakeFloor = Math.Min(0.12 + 0.26 * amrBrakeBlend, effBrakeMaxCut);
-                double brakeRatio = Math.Max(0.0, muzzleMag) / 0.082;
-                double brakePow = Math.Pow(brakeRatio, 3.6);
+                double effBrakeMaxCut = MuzzleBrakeMaxGasCut + 0.13 * amrBrakeBlend;
+                // Smooth Hill ramp keeps MuzzleBrake axial gas deflection strictly >= Compensator and Suppressor
+                // across -4%..-15% while separating modest OEM/WWII slotted brakes (-5% ~29%, -7% ~37%, e.g.
+                // SVT-40 / AVT-40 / AK-74M) from multi-baffle competition tank brakes (-11.5%..14% ~65-75%,
+                // e.g. DTK-1 / JP Tactical / RRD-4C) and massive swept-back AMR brakes (via amrBrakeBlend).
+                double brakeFloor = Math.Min(0.250 + 0.130 * amrBrakeBlend, effBrakeMaxCut);
+                double brakeRatio = Math.Max(0.0, muzzleMag) / 0.099;
+                double brakePow = Math.Pow(brakeRatio, 4.0);
                 double brakeHill = brakePow / (1.0 + brakePow);
                 double amrCurve = 1.0 - Math.Exp(-muzzleMag / 0.078);
                 double effBrakeCurve = brakeHill + (amrCurve - brakeHill) * amrBrakeBlend;
@@ -416,14 +421,16 @@ public static class PhysicsSynthesizer
                 blastConcussion *= 1.45;
                 break;
             case MuzzleType.Compensator:
-                double compGasCap = Math.Min(0.68, MuzzleBrakeMaxGasCut * 0.72);
-                double compFloor = Math.Min(0.16, compGasCap);
+                // Dedicated top-port compensators derive their primary identity from downward muzzle-climb torque
+                // (compPortFrac), with lower axial gas cancellation than open side-baffle MuzzleBrakes.
+                double compGasCap = 0.45;
+                double compFloor = Math.Min(0.12, compGasCap);
                 brakeGasEff = compFloor + (compGasCap - compFloor) * (1.0 - Math.Exp(-muzzleMag / 0.095));
                 compPortFrac = Math.Min(CompensatorMaxPortFrac, CompensatorMaxPortFrac * 0.28 + (CompensatorMaxPortFrac * 0.72) * (1.0 - Math.Exp(-muzzleMag / 0.085)));
                 blastConcussion *= 1.25;
                 break;
             case MuzzleType.Suppressor:
-                double suppFloor = Math.Min(0.22, SuppressorMaxGasCut);
+                double suppFloor = Math.Min(0.14, SuppressorMaxGasCut);
                 brakeGasEff = suppFloor + (SuppressorMaxGasCut - suppFloor) * (1.0 - Math.Exp(-muzzleMag / 0.110));
                 if (mods.MuzzleSealedAdapterPresent)
                     brakeGasEff = Math.Min(SuppressorMaxGasCut, brakeGasEff + 0.03);
@@ -432,7 +439,7 @@ public static class PhysicsSynthesizer
                 break;
             case MuzzleType.FlowSuppressor:
                 double flowCap = SuppressorMaxGasCut * 0.72;
-                double flowFloor = Math.Min(0.16, flowCap);
+                double flowFloor = Math.Min(0.10, flowCap);
                 brakeGasEff = flowFloor + (flowCap - flowFloor) * (1.0 - Math.Exp(-muzzleMag / 0.110));
                 if (mods.MuzzleSealedAdapterPresent)
                     brakeGasEff = Math.Min(flowCap, brakeGasEff + 0.025);
@@ -512,9 +519,12 @@ public static class PhysicsSynthesizer
             }
             else
             {
-                dropAdd = 0.005;
-                stockCoupling *= 0.92;
-                cheekShockFactor = 0.88 / Math.Max(0.5, stockQuality);
+                // Rifle wire/underfolder/triangle struts sit nearly as low in the shoulder pocket as a solid
+                // drop-comb wood stock (with weaker shoulder weld and zero cheek weld), while clip-on pistol
+                // stocks (GLR-17 / APS) extend straight off the rear grip tang.
+                dropAdd = spec.IsPistol ? 0.0055 : 0.0110;
+                stockCoupling *= 0.86;
+                cheekShockFactor = 0.90 / Math.Max(0.5, stockQuality);
             }
 
             double effBoreTrim = StockBoreTrimGain * (0.55 + 0.45 * parity);
@@ -529,13 +539,18 @@ public static class PhysicsSynthesizer
                 double dropTrim = mods.StockType switch
                 {
                     StockType.Inline => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.028) * 0.22, -0.0015, 0.003),
-                    StockType.WireOrFolding => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.042) * 0.25, -0.004, 0.005),
+                    StockType.WireOrFolding => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.045) * 0.28, -0.006, 0.004),
                     _ => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.048) * 0.25, -0.005, 0.0025),
                 };
                 baseBoreOffset += dropTrim;
             }
             boreOffsetM = SafeMath.Clamp(baseBoreOffset - stockVerticalDeltaM, 0.006, 0.095);
-            shoulderLateralM = mods.StockType == StockType.Inline ? 0.0045 : 0.0065;
+            shoulderLateralM = mods.StockType switch
+            {
+                StockType.Inline => 0.0045,
+                StockType.DropComb => 0.0065,
+                _ => 0.0075,
+            };
 
             if (activeButtpad)
             {
@@ -568,7 +583,7 @@ public static class PhysicsSynthesizer
             // Lateral recoil drift comes from unbalanced off-axis side-rail attachments (when measured separately
             // by 3D-Rigid) rather than native belt-fed LMG ammo boxes (M249/RPD) or double-barrel fireport offsets.
             double asymComX = (usedMeasured3DMass && mods.Mass3D.HasSideRailMx)
-                ? SafeMath.Clamp(mods.Mass3D.SideRailMx / weaponMassKg, -0.08, 0.08)
+                ? SafeMath.Clamp(scaledSideRailMx / weaponMassKg, -0.08, 0.08)
                 : comXMeters;
             asymYawLeverM = SafeMath.Clamp(-asymComX * 0.60 * boreComScale, -0.016, 0.016);
         }
@@ -578,22 +593,23 @@ public static class PhysicsSynthesizer
             double rollAxisDropM = Math.Min(boreOffsetM, 0.020);
             double yAboveSupport = comYMeters + rollAxisDropM;
             double aboveMassKg = usedMeasured3DMass
-                ? Math.Max(opticWt, mods.Mass3D.AboveBoreMassKg)
+                ? Math.Max(opticWt, scaledAboveBoreMassKg)
                 : opticWt;
             double excessAboveKg = Math.Max(0.0, aboveMassKg - 0.70);
             // Only weapons carrying actual above-bore gear (>150 g) can be top-heavy from whole-gun CoM Y;
             // bare iron-sight weapons never hallucinate top-heavy roll sway from receiver geometry.
             double aboveGearBlend = SupportArmBiomechanics.SmoothStep01((aboveMassKg - 0.15) / 0.35);
+            bool hasAboveStackTorque = usedMeasured3DMass && scaledAboveBoreMy * 9.81 > 0.55 && aboveGearBlend > 1e-4;
 
-            if (((yAboveSupport > 0.008 && aboveGearBlend > 1e-4) || excessAboveKg > 1e-4) && balanceScale > 1e-4)
+            if (((yAboveSupport > 0.008 && aboveGearBlend > 1e-4) || excessAboveKg > 1e-4 || hasAboveStackTorque) && balanceScale > 1e-4)
             {
                 double topRefNm = 3.6 + Math.Max(0.0, weaponMassKg - 8.5) * 0.55;
                 double comTopLoad = (weaponMassKg * 9.81 * Math.Max(0.0, yAboveSupport - 0.008) / topRefNm) * aboveGearBlend;
                 // Measure dedicated above-bore gear torque separately so a heavy lower chassis (e.g. Pro700)
                 // cannot mask a multi-kilogram optic tower perched 8-12 cm above the bore centerline, while
-                // normalizing by mass-scaled topRefNm so a single normal scope on a 15-17 kg AMR stays realistic.
-                double aboveStackLoad = (usedMeasured3DMass && scaledAboveBoreMy > 0.0 && excessAboveKg > 1e-4)
-                    ? (Math.Max(0.0, scaledAboveBoreMy * 9.81 - 0.55) / topRefNm)
+                // normalizing by mass-scaled topRefNm and blending smoothly via aboveGearBlend (zero 0.70 kg cliff).
+                double aboveStackLoad = (usedMeasured3DMass && scaledAboveBoreMy > 0.0)
+                    ? ((Math.Max(0.0, scaledAboveBoreMy * 9.81 - 0.55) / topRefNm) * aboveGearBlend)
                     : 0.0;
                 double topTorqueLoad = Math.Max(comTopLoad, aboveStackLoad);
                 // Measure roll-bulk strictly from above-bore mass inertia (never whole-gun iRoll, which includes

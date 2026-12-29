@@ -140,7 +140,8 @@ public static class BallisticCatalog
             isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 2.35, testBarrelIn: 20.0),
         new("Caliber20g", "20ga", new[] { "20g", "20/70", "20x70" },
             defaultBulletMassG: 24.0, defaultVelocityMps: 410.0, defaultCartridgeWeightKg: 0.036, defaultDiameterMm: 15.6,
-            isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 1.65, testBarrelIn: 20.0),
+            isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 1.65,
+            maxProjectileMassG: 24.0, testBarrelIn: 20.0),
         new("Caliber23x75", "23x75mm", new[] { "23x75" },
             defaultBulletMassG: 50.0, defaultVelocityMps: 350.0, defaultCartridgeWeightKg: 0.080, defaultDiameterMm: 23.0,
             isSmoothbore: true, isPistolCaliber: false, maxCaseEnergyJ: 0.0, maxPowderMassG: 3.40, testBarrelIn: 20.0),
@@ -215,7 +216,7 @@ public static class BallisticCatalog
         // --- PDW / High-Velocity Small Bore ---
         new("Caliber57x28", "5.7x28mm", new[] { "57x28" },
             defaultBulletMassG: 2.0, defaultVelocityMps: 650.0, defaultCartridgeWeightKg: 0.006, defaultDiameterMm: 5.70,
-            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 660.0, maxPowderMassG: 0.58, testBarrelIn: 10.4),
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 545.0, maxPowderMassG: 0.58, testBarrelIn: 10.4),
         new("Caliber46x30", "4.6x30mm", new[] { "46x30" },
             defaultBulletMassG: 2.0, defaultVelocityMps: 680.0, defaultCartridgeWeightKg: 0.007, defaultDiameterMm: 4.65,
             isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 600.0, maxPowderMassG: 0.55, testBarrelIn: 7.1),
@@ -373,6 +374,7 @@ public static class AmmoDataSanitizer
         double shellG = SafeMath.FiniteClamp(ammo.CartridgeWeightKg, 0.0, 0.500, 0.012) * 1000.0;
         double dia = SafeMath.FiniteClamp(ammo.BulletDiameterMm, 0.0, 40.0, 0.0);
         string name = ammo.Name ?? string.Empty;
+        string templateName = ammo.TemplateName ?? string.Empty;
 
         // Explicit override bypass (used by unit tests / sandbox presets)
         if (ammo.OverrideEjectaGrams.HasValue && SafeMath.IsFinite(ammo.OverrideEjectaGrams.Value) && ammo.OverrideEjectaGrams.Value > 0.0)
@@ -395,17 +397,17 @@ public static class AmmoDataSanitizer
 
             bool looksRubberBaton = bm <= 0.01
                 && v <= 300.0
-                && (ContainsIgnoreCase(name, "volna")
-                    || ContainsIgnoreCase(name, "wave_r")
-                    || ContainsIgnoreCase(name, "wave-r")
-                    || ContainsIgnoreCase(name, "rubber")
-                    || ContainsIgnoreCase(name, "волна")
-                    || ContainsIgnoreCase(name, "резин"));
+                && (ContainsAnyName(name, templateName, "volna")
+                    || ContainsAnyName(name, templateName, "wave_r")
+                    || ContainsAnyName(name, templateName, "wave-r")
+                    || ContainsAnyName(name, templateName, "rubber")
+                    || ContainsAnyName(name, templateName, "волна")
+                    || ContainsAnyName(name, templateName, "резин"));
 
             bool looks20gClonedFlechette = count > 1
                 && hasCalSpec && spec.CanonicalKey == "Caliber20g"
                 && rawG > 22.0
-                && (ContainsIgnoreCase(name, "flechette") || ContainsIgnoreCase(name, "флешет"));
+                && (ContainsAnyName(name, templateName, "flechette") || ContainsAnyName(name, templateName, "флешет"));
 
             // Threshold 0.36 preserves real 12/70 8.5mm Magnum 00 buckshot (8 x 3.38g = 27.04g / 59g = 0.458)
             // and 6.5mm Express (0.394), while catching BSG decimal typos (< 8g: 7mm, Flechette, Piranha)
@@ -438,6 +440,13 @@ public static class AmmoDataSanitizer
                 ruleTag = "sg-shell-in-bullet";
             }
 
+            // Hard per-gauge payload ceiling (e.g. 20/70 7.5mm BSG copy-paste 8x3.5g=28g -> 24g realistic 20ga load).
+            if (hasCalSpec && spec.MaxProjectileMassG > 0.0 && rawG > spec.MaxProjectileMassG)
+            {
+                rawG = spec.MaxProjectileMassG;
+                ruleTag = AppendTag(ruleTag, "proj-mass-cap");
+            }
+
             double ejectaKg = SafeMath.Clamp((rawG + wadG) * 1e-3, 0.005, 0.160);
             double powderKg = ComputePowderKg(ejectaKg, v, isShotgun: true, hasCalSpec, in spec, out bool powClamped);
             if (powClamped)
@@ -449,7 +458,7 @@ public static class AmmoDataSanitizer
         // Rule 1: Ultra-low-velocity plastic/toy projectiles (e.g. 6mm Airsoft BB: 0.02g @ 70 m/s, Weight=20g)
         // Must NOT trigger the missing-mass cartridge-weight fallback!
         bool isToyBb = v < 120.0 && rawG > 0.0 && rawG < 0.5
-            && (ContainsIgnoreCase(name, "bb") || ContainsIgnoreCase(name, "airsoft") || v < 90.0);
+            && (ContainsAnyName(name, templateName, "bb") || ContainsAnyName(name, templateName, "airsoft") || v < 90.0);
 
         if (isToyBb)
         {
@@ -482,11 +491,12 @@ public static class AmmoDataSanitizer
                 rawG = spec.DefaultBulletMassG;
                 ruleTag = AppendTag(ruleTag, "cal-clone-under");
 
-                bool looksSubsonic = ContainsIgnoreCase(name, "subsonic")
-                    || ContainsIgnoreCase(name, "whisper")
-                    || ContainsIgnoreCase(name, "quiet")
-                    || ContainsIgnoreCase(name, " us")
-                    || ContainsIgnoreCase(name, "ус");
+                bool looksSubsonic = ContainsAnyName(name, templateName, "subsonic")
+                    || ContainsAnyName(name, templateName, "whisper")
+                    || ContainsAnyName(name, templateName, "quiet")
+                    || ContainsAnyName(name, templateName, " us")
+                    || ContainsAnyName(name, templateName, "_us")
+                    || ContainsAnyName(name, templateName, "ус");
                 if (!looksSubsonic && spec.DefaultVelocityMps > 0.0 && v < spec.DefaultVelocityMps * 0.90)
                 {
                     v = spec.DefaultVelocityMps;
@@ -574,6 +584,11 @@ public static class AmmoDataSanitizer
         }
 
         return SafeMath.Clamp(powG * 1e-3, 0.00002, 0.050);
+    }
+
+    private static bool ContainsAnyName(string name, string templateName, string needle)
+    {
+        return ContainsIgnoreCase(name, needle) || ContainsIgnoreCase(templateName, needle);
     }
 
     private static bool ContainsIgnoreCase(string haystack, string needle)

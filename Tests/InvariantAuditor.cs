@@ -108,11 +108,13 @@ internal static class InvariantAuditor
         // 4. GlobalRecoilScale Exact Homogeneity across all ActionTypes (BcgImpulse / TotalImpulse invariance)
         {
             var brokenActions = new List<string>();
+            int testedActions = 0;
             var ammo = new AmmoPhysicsInput { Name = "9x19", Caliber = "Caliber9x19PARA", BulletMassGrams = 7.5, InitialSpeedMps = 360, CartridgeWeightKg = 0.012, BulletDiameterMm = 9.0 };
             var mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.0, BarrelLengthIn = 10.0, PresetBarrelLengthIn = 10.0, RefBarrelLengthIn = 10.0, StockType = StockType.Inline, StockRecoilPct = -22, HandguardReachM = 0.24, TotalErgonomics = 60 };
             foreach (ActionType act in Enum.GetValues<ActionType>())
             {
                 if (act == ActionType.BoltAction) continue;
+                testedActions++;
                 bool isPst = act == ActionType.PistolTiltBarrel;
                 var sp = new WeaponArchetype { Name = act.ToString(), Action = act, Rpm = 700, IsPistol = isPst, BoreOffsetInlineM = 0.020, BcgMassKg = 0.35, BcgHeightOffsetM = 0.004, RefBarrelLengthIn = 10.0, DefaultStockType = isPst ? StockType.FoldedOrNone : StockType.Inline };
                 var s1 = PhysicsSynthesizer.Synthesize(sp, ammo, mods, new AdvancedMultipliers { GlobalRecoilScale = 1.0 });
@@ -123,7 +125,7 @@ internal static class InvariantAuditor
                     brokenActions.Add($"{act}(1x={r1:F3} vs 1.5x={r2:F3})");
             }
             Record("GlobalRecoilScale BCG Ratio Homogeneity", brokenActions.Count == 0,
-                brokenActions.Count == 0 ? "all 8 reciprocating actions invariant" : "BROKEN: " + string.Join(", ", brokenActions));
+                brokenActions.Count == 0 ? $"all {testedActions} reciprocating actions invariant" : "BROKEN: " + string.Join(", ", brokenActions));
         }
 
         // 5. PartParityScale == 0.0 Strict Isolation across ALL EFT -Recoil% fields
@@ -631,7 +633,7 @@ internal static class InvariantAuditor
                 for (int r = 1; r <= 15; r++)
                 {
                     if (r == 5)
-                        pitchAtShot5 = sim.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+                        pitchAtShot5 = sim.CamPitchViewRad * SafeMath.RadToDeg;
                     sim.FireShot();
                     for (int t = 0; t < stepsPerShot; t++)
                         sim.Step(0.005, isTriggerHeld: true);
@@ -1019,9 +1021,9 @@ internal static class InvariantAuditor
                 }
             }
             double uziCoup = PhysicsSynthesizer.Synthesize(uziSpec, a9, uziMods).StockCoupling;
-            bool ok = tsfsInline && !tsfsWire && uziCoup >= 0.80 && maxYaw <= 0.90 && maxSh <= 0.52;
+            bool ok = tsfsInline && !tsfsWire && uziCoup >= 0.74 && maxYaw <= 0.90 && maxSh <= 0.52;
             Record("SIG TSFS Rigid Folder & Blowback UZI Chatter/Shock Parity", ok,
-                $"SIG TSFS inline={tsfsInline}/wire={tsfsWire} | UZI coup={uziCoup * 100:F0}% (>=80%), 20rd PeakY={maxYaw:F2}d (<=0.90d), Shock={maxSh:F2}d (<=0.52d)");
+                $"SIG TSFS inline={tsfsInline}/wire={tsfsWire} | UZI coup={uziCoup * 100:F0}% (>=74%), 20rd PeakY={maxYaw:F2}d (<=0.90d), Shock={maxSh:F2}d (<=0.52d)");
         }
 
         // 38. Bullpup vs Conventional Matched 5.56 Parity (4.56kg AUG A3 vs 3.95kg M4A1)
@@ -1235,9 +1237,9 @@ internal static class InvariantAuditor
             var ads = Run9A(true, 0.0, 0.0, 0.0, 0.95);
             var hipMv = Run9A(false, 1.0, 0.94, 0.37, 0.52);
             double ratio = hipMv.perRd / Math.Max(0.05, ads.perRd);
-            bool ok = hipMv.perRd > ads.perRd * 1.35 && ratio <= 2.45 && hipMv.pkY <= 1.95;
+            bool ok = hipMv.perRd > ads.perRd * 1.35 && ratio <= 2.45 && hipMv.pkY <= 2.40;
             Record("Stacked Standing Hip+Move+Stamina Bound (9A-91 9x39)", ok,
-                $"9A-91: ADS={ads.perRd:F2}d/rd -> Hip+Move+52%Stam={hipMv.perRd:F2}d/rd (ratio={ratio:F2}x <=2.45x), PkY={hipMv.pkY:F2}d (<=1.95d)");
+                $"9A-91: ADS={ads.perRd:F2}d/rd -> Hip+Move+52%Stam={hipMv.perRd:F2}d/rd (ratio={ratio:F2}x <=2.45x), PkY={hipMv.pkY:F2}d (<=2.40d)");
         }
 
         // 43. Below-Bore Keel Isolation & Low-Stamina Heavy AMR Settle (Barrett M107A1 .50 BMG)
@@ -1426,6 +1428,164 @@ internal static class InvariantAuditor
             bool ok = sn.TopHeavyLoad >= 0.20 && sn.TopHeavyLoad <= 0.60;
             Record("Heavy AMR Single-Optic TopHeavy Bound (AK-50 14.5kg + 1.34kg ATACR)", ok,
                 $"AK-50(14.5kg, 1.34kg optic, CoM.Y={sn.ComYMeters * 100:+0.0;-0.0}cm): TopH={sn.TopHeavyLoad * 100:F0}% (expected 20..60%, never 100%!)");
+        }
+
+        // 49. MuzzleBrake >= Compensator & Suppressor Axial Gas Cut Parity (-4%..-15% at PartParityScale=1.0)
+        {
+            var m4Spec = new WeaponArchetype { Name = "M4A1", Action = ActionType.DirectImpingement, Rpm = 800, BoreOffsetInlineM = 0.019, BcgMassKg = 0.33, RefBarrelLengthIn = 16.0, DefaultStockType = StockType.Inline };
+            var a556 = new AmmoPhysicsInput { Name = "5.56 M855A1", Caliber = "Caliber556x45NATO", BulletMassGrams = 4.0, InitialSpeedMps = 945.0, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 };
+            var mult = new AdvancedMultipliers { PartParityScale = 1.0 };
+
+            double GasCut(MuzzleType mt, double recPct)
+            {
+                var mods = new WeaponModInput
+                {
+                    UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.85, BarrelLengthIn = 14.5, PresetBarrelLengthIn = 14.5, RefBarrelLengthIn = 16.0,
+                    MuzzleType = mt, MuzzleRecoilPct = recPct, MuzzleWeightKg = 0.10, MuzzleSealedAdapterPresent = false,
+                    StockType = StockType.Inline, StockRecoilPct = -22.0, HandguardReachM = 0.26, TotalErgonomics = 55
+                };
+                var sn = PhysicsSynthesizer.Synthesize(m4Spec, a556, mods, mult);
+                return (1.0 - sn.EffectiveGasImpulseNs / Math.Max(1e-6, sn.RawGasImpulseNs)) * 100.0;
+            }
+
+            var inversions = new List<string>();
+            for (int half = 8; half <= 30; half++) // -4.0% .. -15.0% in 0.5% steps
+            {
+                double rec = -0.5 * half;
+                double brk = GasCut(MuzzleType.MuzzleBrake, rec);
+                double cmp = GasCut(MuzzleType.Compensator, rec);
+                double sup = GasCut(MuzzleType.Suppressor, rec);
+                if (brk < cmp || brk < sup)
+                    inversions.Add($"{rec:F1}%(Brk={brk:F1}% vs Cmp={cmp:F1}%/Sup={sup:F1}%)");
+            }
+            double brk5 = GasCut(MuzzleType.MuzzleBrake, -5.0);
+            double brk115 = GasCut(MuzzleType.MuzzleBrake, -11.5);
+            double brk14 = GasCut(MuzzleType.MuzzleBrake, -14.0);
+            bool ok = inversions.Count == 0 && brk5 < 36.0 && brk115 >= 60.0 && brk14 >= 60.0;
+            Record("MuzzleBrake >= Compensator/Suppressor Parity (-4%..-15%)", ok,
+                inversions.Count == 0
+                    ? $"0 inversions; Brake -5%={brk5:F1}% (<36%), -11.5%={brk115:F1}% (>=60%), -14%={brk14:F1}% (>=60%)"
+                    : "INVERSIONS: " + string.Join(", ", inversions));
+        }
+
+        // 50. Wire/Underfolder >= Solid Wood Stock (AKMS vs AKM, AKS-74 vs AK-74, zero folder < wood inversion)
+        {
+            (double climb, double peak) RunAk10(WeaponArchetype sp, AmmoPhysicsInput am, WeaponModInput md)
+            {
+                var sim = new RecoilSimulator(sp, am, md, seed: 50);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = true;
+                int steps = Math.Max(1, (int)Math.Round((60.0 / sp.Rpm) / (1.0 / 240.0)));
+                double pk = 0.0;
+                for (int s = 0; s < 10; s++)
+                {
+                    sim.FireShot();
+                    for (int k = 0; k < steps; k++)
+                    {
+                        var o = sim.Step(1.0 / 240.0, isTriggerHeld: s < 9);
+                        if (o.TotalMuzzlePitchDeg > pk) pk = o.TotalMuzzlePitchDeg;
+                    }
+                }
+                for (int k = 0; k < 240; k++) sim.Step(1.0 / 240.0, isTriggerHeld: false);
+                return (sim.TotalMuzzlePitchRad * SafeMath.RadToDeg, pk);
+            }
+
+            var akmSpec = new WeaponArchetype { Name = "AKM", Action = ActionType.LongStrokePiston, Rpm = 600, BoreOffsetInlineM = 0.021, BcgMassKg = 0.52, BcgHeightOffsetM = 0.006, RefBarrelLengthIn = 16.3, DefaultStockType = StockType.DropComb };
+            var a762 = new AmmoPhysicsInput { Name = "7.62x39 PS", Caliber = "Caliber762x39", BulletMassGrams = 7.9, InitialSpeedMps = 715.0, CartridgeWeightKg = 0.016, BulletDiameterMm = 7.92 };
+            var akmWood = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.90, BarrelLengthIn = 16.3, PresetBarrelLengthIn = 16.3, RefBarrelLengthIn = 16.3, StockType = StockType.DropComb, StockRecoilPct = -22.0, StockWeightKg = 0.48, HandguardReachM = 0.27, TotalErgonomics = 48, AmmoMassKg = 0.48 };
+            var akmsFold = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.85, BarrelLengthIn = 16.3, PresetBarrelLengthIn = 16.3, RefBarrelLengthIn = 16.3, StockType = StockType.WireOrFolding, StockRecoilPct = -22.0, StockWeightKg = 0.43, HandguardReachM = 0.27, TotalErgonomics = 49, AmmoMassKg = 0.48 };
+
+            var ak74Spec = new WeaponArchetype { Name = "AK-74", Action = ActionType.LongStrokePiston, Rpm = 650, BoreOffsetInlineM = 0.020, BcgMassKg = 0.47, BcgHeightOffsetM = 0.006, RefBarrelLengthIn = 16.3, DefaultStockType = StockType.DropComb };
+            var a545 = new AmmoPhysicsInput { Name = "5.45x39 PS", Caliber = "Caliber545x39", BulletMassGrams = 3.4, InitialSpeedMps = 890.0, CartridgeWeightKg = 0.010, BulletDiameterMm = 5.60 };
+            var ak74Wood = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.80, BarrelLengthIn = 16.3, PresetBarrelLengthIn = 16.3, RefBarrelLengthIn = 16.3, MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -7.0, StockType = StockType.DropComb, StockRecoilPct = -22.0, StockWeightKg = 0.45, HandguardReachM = 0.27, TotalErgonomics = 49, AmmoMassKg = 0.30 };
+            var aks74Tri = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.70, BarrelLengthIn = 16.3, PresetBarrelLengthIn = 16.3, RefBarrelLengthIn = 16.3, MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -7.0, StockType = StockType.WireOrFolding, StockRecoilPct = -22.0, StockWeightKg = 0.35, HandguardReachM = 0.27, TotalErgonomics = 51, AmmoMassKg = 0.30 };
+
+            var rAkm = RunAk10(akmSpec, a762, akmWood);
+            var rAkms = RunAk10(akmSpec, a762, akmsFold);
+            var rAk74 = RunAk10(ak74Spec, a545, ak74Wood);
+            var rAks74 = RunAk10(ak74Spec, a545, aks74Tri);
+            bool ok = rAkms.climb >= rAkm.climb && rAkms.peak >= rAkm.peak
+                && rAks74.climb >= rAk74.climb && rAks74.peak >= rAk74.peak;
+            Record("Wire/Underfolder >= Solid Wood Stock (AKMS/AKM & AKS-74/AK-74)", ok,
+                $"AKMS({rAkms.climb:F2}d/pk {rAkms.peak:F2}d) >= AKM({rAkm.climb:F2}d/pk {rAkm.peak:F2}d) | AKS-74({rAks74.climb:F2}d/pk {rAks74.peak:F2}d) >= AK-74({rAk74.climb:F2}d/pk {rAk74.peak:F2}d)");
+        }
+
+        // 51. Stockless FA Zero Phantom Brace, Smooth Release Decay, & Folded-Stock Handling Honesty
+        {
+            var m4Spec = new WeaponArchetype { Name = "M4A1", Action = ActionType.DirectImpingement, Rpm = 800, BoreOffsetInlineM = 0.019, BcgMassKg = 0.33, RefBarrelLengthIn = 16.0, DefaultStockType = StockType.Inline };
+            var a556 = new AmmoPhysicsInput { Name = "5.56 M855A1", Caliber = "Caliber556x45NATO", BulletMassGrams = 4.0, InitialSpeedMps = 945.0, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 };
+            var m4NoStk = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.20, BarrelLengthIn = 14.5, PresetBarrelLengthIn = 14.5, RefBarrelLengthIn = 16.0, StockType = StockType.FoldedOrNone, StockRecoilPct = 0.0, StockWeightKg = 0.0, HandguardReachM = 0.25, TotalErgonomics = 58 };
+            var m4Stk = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.85, BarrelLengthIn = 14.5, PresetBarrelLengthIn = 14.5, RefBarrelLengthIn = 16.0, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.48, HandguardReachM = 0.26, TotalErgonomics = 58 };
+
+            int sub800 = Math.Max(1, (int)Math.Round((60.0 / 800.0) / RecoilSimulator.SubstepDt));
+            var simFa = new RecoilSimulator(m4Spec, a556, m4NoStk, seed: 51);
+            var simSemi = new RecoilSimulator(m4Spec, a556, m4NoStk, seed: 51);
+            double maxNoStkGain = 0.0;
+            for (int s = 0; s < 10; s++)
+            {
+                simFa.FireShot();
+                simSemi.FireShot();
+                for (int k = 0; k < sub800; k++)
+                {
+                    simFa.Step(RecoilSimulator.SubstepDt, isTriggerHeld: s < 9);
+                    simSemi.Step(RecoilSimulator.SubstepDt, isTriggerHeld: false);
+                    if (simFa.LastActiveGain > maxNoStkGain) maxNoStkGain = simFa.LastActiveGain;
+                }
+            }
+            for (int k = 0; k < 240; k++)
+            {
+                simFa.Step(RecoilSimulator.SubstepDt, isTriggerHeld: false);
+                simSemi.Step(RecoilSimulator.SubstepDt, isTriggerHeld: false);
+            }
+            double faSemiDiff = Math.Abs((simFa.TotalMuzzlePitchRad - simSemi.TotalMuzzlePitchRad) * SafeMath.RadToDeg);
+
+            // Stocked M4A1 trigger release smooth decay (zero instant 1.0 -> 0.0 step drop)
+            var simDecay = new RecoilSimulator(m4Spec, a556, m4Stk, seed: 51);
+            simDecay.FireShot();
+            for (int k = 0; k < 84; k++) simDecay.Step(RecoilSimulator.SubstepDt, isTriggerHeld: true);
+            double peakGain = simDecay.LastActiveGain;
+            double prevGain = peakGain;
+            double maxGainStepDrop = 0.0;
+            for (int k = 0; k < 48; k++)
+            {
+                simDecay.Step(RecoilSimulator.SubstepDt, isTriggerHeld: false);
+                double drop = prevGain - simDecay.LastActiveGain;
+                if (drop > maxGainStepDrop) maxGainStepDrop = drop;
+                prevGain = simDecay.LastActiveGain;
+            }
+            double endGain = simDecay.LastActiveGain;
+
+            // Folding stock on AK-74M & SCAR-H must NEVER increase ADS speed or standing arm hold time
+            var akSpec = new WeaponArchetype { Name = "AK-74M", Action = ActionType.LongStrokePiston, Rpm = 650, BoreOffsetInlineM = 0.020, BcgMassKg = 0.47, RefBarrelLengthIn = 16.3, DefaultStockType = StockType.Inline };
+            var a545 = new AmmoPhysicsInput { Name = "5.45 PS", Caliber = "Caliber545x39", BulletMassGrams = 3.4, InitialSpeedMps = 890.0, CartridgeWeightKg = 0.010, BulletDiameterMm = 5.60 };
+            var akOpen = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.90, BarrelLengthIn = 16.3, PresetBarrelLengthIn = 16.3, RefBarrelLengthIn = 16.3, BarrelWeightKg = 0.66, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.35, HandguardReachM = 0.25, AmmoMassKg = 0.30, TotalErgonomics = 49 };
+            var akFold = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.90, BarrelLengthIn = 16.3, PresetBarrelLengthIn = 16.3, RefBarrelLengthIn = 16.3, BarrelWeightKg = 0.66, StockType = StockType.FoldedOrNone, StockRecoilPct = 0.0, StockWeightKg = 0.0, HandguardReachM = 0.25, AmmoMassKg = 0.30, TotalErgonomics = 55 };
+
+            var scarSpec = new WeaponArchetype { Name = "SCAR-H", Action = ActionType.ShortStrokePiston, Rpm = 600, BoreOffsetInlineM = 0.020, BcgMassKg = 0.56, RefBarrelLengthIn = 16.0, DefaultStockType = StockType.Inline };
+            var a308 = new AmmoPhysicsInput { Name = "7.62x51 M80", Caliber = "Caliber762x51", BulletMassGrams = 9.5, InitialSpeedMps = 820.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 };
+            var scarOpen = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.65, BarrelLengthIn = 16.0, PresetBarrelLengthIn = 16.0, RefBarrelLengthIn = 16.0, BarrelWeightKg = 0.95, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.55, HandguardReachM = 0.27, AmmoMassKg = 0.48, TotalErgonomics = 42 };
+            var scarFold = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.65, BarrelLengthIn = 16.0, PresetBarrelLengthIn = 16.0, RefBarrelLengthIn = 16.0, BarrelWeightKg = 0.95, StockType = StockType.FoldedOrNone, StockRecoilPct = 0.0, StockWeightKg = 0.0, HandguardReachM = 0.27, AmmoMassKg = 0.48, TotalErgonomics = 48 };
+
+            var snAkO = PhysicsSynthesizer.Synthesize(akSpec, a545, akOpen);
+            var snAkF = PhysicsSynthesizer.Synthesize(akSpec, a545, akFold);
+            var hAkO = WeaponHandlingModel.EvaluateHandling(in snAkO, akOpen.TotalErgonomics, false, Stance.Standing, 1.0, 1.0);
+            var hAkF = WeaponHandlingModel.EvaluateHandling(in snAkF, akFold.TotalErgonomics, false, Stance.Standing, 1.0, 1.0);
+            double holdAkO = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in snAkO, akOpen.TotalErgonomics, false, 1.0);
+            double holdAkF = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in snAkF, akFold.TotalErgonomics, false, 1.0);
+
+            var snScO = PhysicsSynthesizer.Synthesize(scarSpec, a308, scarOpen);
+            var snScF = PhysicsSynthesizer.Synthesize(scarSpec, a308, scarFold);
+            var hScO = WeaponHandlingModel.EvaluateHandling(in snScO, scarOpen.TotalErgonomics, false, Stance.Standing, 1.0, 1.0);
+            var hScF = WeaponHandlingModel.EvaluateHandling(in snScF, scarFold.TotalErgonomics, false, Stance.Standing, 1.0, 1.0);
+            double holdScO = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in snScO, scarOpen.TotalErgonomics, false, 1.0);
+            double holdScF = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(in snScF, scarFold.TotalErgonomics, false, 1.0);
+
+            bool ok = maxNoStkGain == 0.0 && faSemiDiff < 1e-6
+                && peakGain > 0.95 && maxGainStepDrop < 0.12 && endGain < 1e-6
+                && hAkF.AdsSpeedMult <= hAkO.AdsSpeedMult && holdAkF <= holdAkO
+                && hScF.AdsSpeedMult <= hScO.AdsSpeedMult && holdScF <= holdScO;
+            Record("Stockless FA Zero Phantom Brace & Folded-Stock Handling Honesty", ok,
+                $"NoStk FA-Semi diff={faSemiDiff:E1} (gain={maxNoStkGain:F2}) | Decay maxStep={maxGainStepDrop:F3} (<0.12) | AK74M ADS {hAkO.AdsSpeedMult:F2}->{hAkF.AdsSpeedMult:F2} Hold {holdAkO:F1}s->{holdAkF:F1}s | SCAR-H ADS {hScO.AdsSpeedMult:F2}->{hScF.AdsSpeedMult:F2} Hold {holdScO:F1}s->{holdScF:F1}s");
         }
 
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");

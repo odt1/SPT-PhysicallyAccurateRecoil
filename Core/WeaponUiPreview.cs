@@ -183,7 +183,7 @@ public static class WeaponUiPreviewEvaluator
         int shots;
         double rpm;
 
-        if (arch.Action == ActionType.BoltAction || arch.Rpm <= 105.0)
+        if (arch.Action == ActionType.BoltAction)
         {
             mode = PreviewBurstMode.SingleShot1Rd;
             shots = 1;
@@ -199,8 +199,17 @@ public static class WeaponUiPreviewEvaluator
         {
             mode = PreviewBurstMode.SemiRapid5Rd;
             shots = 5;
-            double cap = am.IsShotgunCaliber() ? 200.0 : 320.0;
-            rpm = SafeMath.FiniteClamp(arch.Rpm, 120.0, cap, 260.0);
+            bool isHeavyOrShotgun = am.IsShotgunCaliber() || arch.IsSmoothbore
+                || PhysicsSynthesizer.Synthesize(arch, am, md, mult).TotalImpulseNs >= 16.0;
+            if (!SafeMath.IsFinite(arch.Rpm) || arch.Rpm <= 105.0)
+            {
+                rpm = isHeavyOrShotgun ? 180.0 : 260.0;
+            }
+            else
+            {
+                double cap = isHeavyOrShotgun ? 200.0 : 320.0;
+                rpm = SafeMath.FiniteClamp(arch.Rpm, 120.0, cap, 260.0);
+            }
         }
 
         BurstEval primary = RunDeterministicBurst(arch, am, md, mult, op, assists, mode, shots, rpm, PrimarySeed, recordTrace: true);
@@ -389,11 +398,9 @@ public static class WeaponUiPreviewEvaluator
         }
 
         double nextShotTime = 0.0;
-        double lastShotTime = -999.0;
         int fired = 0;
         double elapsed = 0.0;
         double burstActiveEndS = (shots - 1) * intervalS + (shots > 1 ? 0.04 : 0.01);
-        double tapHoldS = burstMode == PreviewBurstMode.SemiRapid5Rd ? 0.045 : 0.01;
         double peakTorsoPitch = 0.0;
         int traceStride = recordTrace ? Math.Max(1, (int)Math.Ceiling((totalDurationS / StepChunkDt) / 72.0)) : 1;
         int stepIdx = 0;
@@ -414,15 +421,13 @@ public static class WeaponUiPreviewEvaluator
                 if (Math.Abs(shotYaw) > peakTraceAbsYaw) peakTraceAbsYaw = Math.Abs(shotYaw);
 
                 sim.FireShot();
-                lastShotTime = elapsed;
                 fired++;
                 nextShotTime += intervalS;
             }
 
-            // Hold trigger continuously only for FullAuto10Rd; tap-fire SemiRapid5Rd & SingleShot1Rd realistically.
-            bool triggerHeld = burstMode == PreviewBurstMode.FullAuto10Rd
-                ? (elapsed <= burstActiveEndS)
-                : (fired > 0 && (elapsed - lastShotTime) <= tapHoldS);
+            // Hold trigger continuously only for FullAuto10Rd; never hold for SemiRapid5Rd or SingleShot1Rd
+            // so semi-auto previews never leak full-auto shoulder bracing (physActiveGain).
+            bool triggerHeld = burstMode == PreviewBurstMode.FullAuto10Rd && elapsed <= burstActiveEndS;
             lastOut = sim.Step(StepChunkDt, triggerHeld);
             elapsed += StepChunkDt;
             stepIdx++;

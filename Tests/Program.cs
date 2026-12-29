@@ -507,6 +507,9 @@ internal static class Program
         // 21. Wave 1-3 Multi-Agent Review Regression Suite
         RunWaveReviewRegressionTests();
 
+        // 21b. Preflight Wave 1 Core Regressions (UI preview semi-auto, locale sanitizer, continuity, reach, rules)
+        RunPreflightWave1RegressionTests();
+
         // 22. Real Assembly-CSharp.dll Harmony target, parameter-name, and private-field verification
         VerifyHarmonyTargets();
 
@@ -3644,5 +3647,213 @@ internal static class Program
         AssertNear(hTozZero.SwayPitchMult, 1.0, 1e-12, "Stockless carbine respects massSwingScale=0");
 
         Console.WriteLine($"[PASS] Wave 1-3 review regressions: ProneRoll(55d/70d), SimpleJson(depth/\\uXXXX), PartialWeaponOverride+Warnings, Mass3D({mass3DCount})+IntSupp, VelContinuity(350/415/2.0\"), ClipAppliedCam(0.75x), HandlingZeroBypass!");
+    }
+
+    private static void RunPreflightWave1RegressionTests()
+    {
+        // 1. WeaponUiPreview: low-bFirerate BSG semi-autos resolve to SemiRapid5Rd, BoltAction stays SingleShot1Rd,
+        //    and SemiRapid5Rd never activates physActiveGain.
+        var a12g = new AmmoPhysicsInput { Name = "12/70 Lead Slug", Caliber = "Caliber12g", BulletMassGrams = 36.6, ProjectileCount = 1, InitialSpeedMps = 370.0, CartridgeWeightKg = 0.050, BulletDiameterMm = 18.5 };
+        var a762x39 = new AmmoPhysicsInput { Name = "7.62x39 PS", Caliber = "Caliber762x39", BulletMassGrams = 7.9, InitialSpeedMps = 715.0, CartridgeWeightKg = 0.016, BulletDiameterMm = 7.92 };
+        var a338 = new AmmoPhysicsInput { Name = ".338 LM FMJ", Caliber = "Caliber86x70", BulletMassGrams = 16.2, InitialSpeedMps = 900.0, CartridgeWeightKg = 0.044, BulletDiameterMm = 8.60 };
+        var stdMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.20, BarrelLengthIn = 18.5, PresetBarrelLengthIn = 18.5, RefBarrelLengthIn = 18.5, StockType = StockType.DropComb, StockRecoilPct = -20.0, HandguardReachM = 0.27, TotalErgonomics = 45 };
+
+        var benelliSpec = new WeaponArchetype { Name = "Benelli M3", Action = ActionType.ShortStrokePiston, Rpm = 60, IsSmoothbore = true, BoreOffsetInlineM = 0.022, BcgMassKg = 0.50 };
+        var sksSpec = new WeaponArchetype { Name = "SKS", Action = ActionType.ShortStrokePiston, Rpm = 40, BoreOffsetInlineM = 0.021, BcgMassKg = 0.45 };
+        var saigaLowRpmSpec = new WeaponArchetype { Name = "Saiga-12K", Action = ActionType.LongStrokePiston, Rpm = 40, IsSmoothbore = true, BoreOffsetInlineM = 0.022, BcgMassKg = 0.60 };
+        var mk18Spec = new WeaponArchetype { Name = "Mk-18 Mjolnir", Action = ActionType.ShortStrokePiston, Rpm = 30, BoreOffsetInlineM = 0.019, BcgMassKg = 0.68 };
+        var sv98BoltSpec = new WeaponArchetype { Name = "SV-98", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.021, BcgMassKg = 0.0 };
+
+        var pBenelli = WeaponUiPreviewEvaluator.Evaluate(benelliSpec, a12g, stdMods, hasAutoOrBurst: false);
+        var pSks = WeaponUiPreviewEvaluator.Evaluate(sksSpec, a762x39, stdMods, hasAutoOrBurst: false);
+        var pSaigaLow = WeaponUiPreviewEvaluator.Evaluate(saigaLowRpmSpec, a12g, stdMods, hasAutoOrBurst: false);
+        var pMk18 = WeaponUiPreviewEvaluator.Evaluate(mk18Spec, a338, stdMods, hasAutoOrBurst: false);
+        var pBolt = WeaponUiPreviewEvaluator.Evaluate(sv98BoltSpec, a338, stdMods, hasAutoOrBurst: false);
+
+        Assert(pBenelli.BurstMode == PreviewBurstMode.SemiRapid5Rd && pBenelli.BurstShots == 5 && Math.Abs(pBenelli.EffectiveRpm - 180.0) < 1e-6,
+            $"Benelli M3 (60 RPM semi) must resolve to SemiRapid5Rd @ 180 RPM: got {pBenelli.BurstMode} @ {pBenelli.EffectiveRpm}");
+        Assert(pSks.BurstMode == PreviewBurstMode.SemiRapid5Rd && pSks.BurstShots == 5 && Math.Abs(pSks.EffectiveRpm - 260.0) < 1e-6,
+            $"SKS (40 RPM semi) must resolve to SemiRapid5Rd @ 260 RPM: got {pSks.BurstMode} @ {pSks.EffectiveRpm}");
+        Assert(pSaigaLow.BurstMode == PreviewBurstMode.SemiRapid5Rd && pSaigaLow.BurstShots == 5 && Math.Abs(pSaigaLow.EffectiveRpm - 180.0) < 1e-6,
+            $"Saiga-12K (40 RPM semi) must resolve to SemiRapid5Rd @ 180 RPM: got {pSaigaLow.BurstMode} @ {pSaigaLow.EffectiveRpm}");
+        Assert(pMk18.BurstMode == PreviewBurstMode.SemiRapid5Rd && pMk18.BurstShots == 5 && Math.Abs(pMk18.EffectiveRpm - 180.0) < 1e-6,
+            $"Mk-18 Mjolnir (30 RPM semi) must resolve to SemiRapid5Rd @ 180 RPM: got {pMk18.BurstMode} @ {pMk18.EffectiveRpm}");
+        Assert(pBolt.BurstMode == PreviewBurstMode.SingleShot1Rd && pBolt.BurstShots == 1,
+            $"Genuine BoltAction must stay SingleShot1Rd: got {pBolt.BurstMode}");
+
+        // Verify SemiRapid5Rd never activates physActiveGain (matches exact isTriggerHeld=false schedule at PrimarySeed)
+        var simSemiCheck = new RecoilSimulator(sksSpec, a762x39, stdMods, seed: 20260401);
+        double intervalS = 60.0 / pSks.EffectiveRpm;
+        double stepDt = 1.0 / 120.0;
+        double totalS = 4 * intervalS + 0.14;
+        double nextShot = 0.0, elapsed = 0.0, maxSemiGain = 0.0, peakTorso = 0.0;
+        int fired = 0;
+        while (elapsed <= totalS + 1e-6)
+        {
+            if (fired < 5 && elapsed + 1e-6 >= nextShot)
+            {
+                simSemiCheck.FireShot();
+                fired++;
+                nextShot += intervalS;
+            }
+            var o = simSemiCheck.Step(stepDt, isTriggerHeld: false);
+            if (simSemiCheck.LastActiveGain > maxSemiGain) maxSemiGain = simSemiCheck.LastActiveGain;
+            double netClimb = o.TotalMuzzlePitchDeg - o.ElasticPitchDeg;
+            if (netClimb > peakTorso) peakTorso = netClimb;
+            elapsed += stepDt;
+        }
+        AssertNear(maxSemiGain, 0.0, 1e-12, "SemiRapid5Rd must never activate physActiveGain");
+        AssertNear(pSks.BurstClimbDeg, peakTorso, 1e-6, "WeaponUiPreview SemiRapid5Rd must match zero-physActiveGain semi-auto");
+
+        // 2. AmmoDataSanitizer locale invariance + 20/70 7.5mm cap + 5.7x28 SS197SR case energy bound
+        var volnaEn = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "23x75mm Volna-R", TemplateName = "patron_23x75_volna_r", Caliber = "Caliber23x75", BulletMassGrams = 0.0, ProjectileCount = 8, InitialSpeedMps = 270.0, CartridgeWeightKg = 0.080 });
+        var volnaDe = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "23x75mm Gummigeschoss", TemplateName = "patron_23x75_volna_r", Caliber = "Caliber23x75", BulletMassGrams = 0.0, ProjectileCount = 8, InitialSpeedMps = 270.0, CartridgeWeightKg = 0.080 });
+        var volnaZh = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "23x75毫米 橡胶弹", TemplateName = "patron_23x75_volna_r", Caliber = "Caliber23x75", BulletMassGrams = 0.0, ProjectileCount = 8, InitialSpeedMps = 270.0, CartridgeWeightKg = 0.080 });
+        Assert(volnaDe.RuleTag == "sg-rubber-baton" && volnaZh.RuleTag == "sg-rubber-baton"
+            && Math.Abs(volnaDe.EjectaKg - volnaEn.EjectaKg) < 1e-9 && Math.Abs(volnaZh.EjectaKg - volnaEn.EjectaKg) < 1e-9,
+            $"patron_23x75_volna_r locale invariance failed: DE={volnaDe.RuleTag}, ZH={volnaZh.RuleTag}");
+
+        var flech20En = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "20/70 Flechette", TemplateName = "patron_20x70_flechette", Caliber = "Caliber20g", BulletMassGrams = 3.5, ProjectileCount = 8, InitialSpeedMps = 400.0, CartridgeWeightKg = 0.035 });
+        var flech20De = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "20/70 Pfeilgeschoss", TemplateName = "patron_20x70_flechette", Caliber = "Caliber20g", BulletMassGrams = 3.5, ProjectileCount = 8, InitialSpeedMps = 400.0, CartridgeWeightKg = 0.035 });
+        var flech20Zh = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "20/70 箭形弹", TemplateName = "patron_20x70_flechette", Caliber = "Caliber20g", BulletMassGrams = 3.5, ProjectileCount = 8, InitialSpeedMps = 400.0, CartridgeWeightKg = 0.035 });
+        Assert(flech20De.RuleTag == "sg-20g-flechette-clone" && flech20Zh.RuleTag == "sg-20g-flechette-clone"
+            && Math.Abs(flech20De.EjectaKg - flech20En.EjectaKg) < 1e-9 && Math.Abs(flech20Zh.EjectaKg - flech20En.EjectaKg) < 1e-9,
+            $"patron_20x70_flechette locale invariance failed: DE={flech20De.RuleTag}, ZH={flech20Zh.RuleTag}");
+
+        var us939En = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "9x39mm US gs", TemplateName = "patron_9x39_us", Caliber = "Caliber9x39", BulletMassGrams = 16.0, InitialSpeedMps = 290.0, CartridgeWeightKg = 0.023, BulletDiameterMm = 9.25 });
+        var us939De = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "9x39mm Unterschall", TemplateName = "patron_9x39_us", Caliber = "Caliber9x39", BulletMassGrams = 16.0, InitialSpeedMps = 290.0, CartridgeWeightKg = 0.023, BulletDiameterMm = 9.25 });
+        var us939Zh = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "9x39毫米 亚音速", TemplateName = "patron_9x39_us", Caliber = "Caliber9x39", BulletMassGrams = 16.0, InitialSpeedMps = 290.0, CartridgeWeightKg = 0.023, BulletDiameterMm = 9.25 });
+        AssertNear(us939De.EjectaKg, us939En.EjectaKg, 1e-9, "patron_9x39_us DE ejecta parity");
+        AssertNear(us939Zh.PowderKg, us939En.PowderKg, 1e-9, "patron_9x39_us ZH powder parity");
+        // Also verify _us TemplateName subsonic detection suppresses vel-floor on a wrong-caliber cloned round in non-English locales
+        var subUsDe = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = ".44 Unterschall", TemplateName = "patron_44_us", Caliber = "Caliber11x33R", BulletMassGrams = 10.2, InitialSpeedMps = 310.0, CartridgeWeightKg = 0.020, BulletDiameterMm = 10.09 });
+        Assert(subUsDe.WasSanitized && !subUsDe.RuleTag.Contains("vel-floor") && Math.Abs(subUsDe.EffectiveVelocityMps - 310.0) < 1e-6,
+            $"TemplateName _us subsonic token must suppress vel-floor in German locale: tag='{subUsDe.RuleTag}', v={subUsDe.EffectiveVelocityMps}");
+
+        var buck20 = new AmmoPhysicsInput { Name = "20/70 7.5mm buckshot", Caliber = "Caliber20g", BulletMassGrams = 3.625, ProjectileCount = 8, InitialSpeedMps = 415.0, CartridgeWeightKg = 0.042, BulletDiameterMm = 15.6 };
+        var buck12Mag = new AmmoPhysicsInput { Name = "12/70 8.5mm Magnum", Caliber = "Caliber12g", BulletMassGrams = 3.38, ProjectileCount = 8, InitialSpeedMps = 385.0, CartridgeWeightKg = 0.059, BulletDiameterMm = 18.5 };
+        var san20 = AmmoDataSanitizer.Evaluate(buck20);
+        Assert(san20.SanitizedProjectileGrams <= 24.0 + 1e-6 && san20.RuleTag.Contains("proj-mass-cap"),
+            $"20/70 7.5mm (29g BSG input) must cap to <= 24g: got {san20.SanitizedProjectileGrams:F2}g, tag='{san20.RuleTag}'");
+        var sg20Snap = PhysicsSynthesizer.Synthesize(benelliSpec, buck20, stdMods);
+        var sg12Snap = PhysicsSynthesizer.Synthesize(benelliSpec, buck12Mag, stdMods);
+        Assert(sg20Snap.TotalImpulseNs < sg12Snap.TotalImpulseNs,
+            $"20/70 7.5mm ({sg20Snap.TotalImpulseNs:F2} Ns) must have lower impulse than 12ga 8.5mm Magnum ({sg12Snap.TotalImpulseNs:F2} Ns)");
+
+        var ss197 = new AmmoPhysicsInput { Name = "5.7x28mm SS197SR", Caliber = "Caliber57x28", BulletMassGrams = 4.0, InitialSpeedMps = 594.0, CartridgeWeightKg = 0.006, BulletDiameterMm = 5.70 };
+        var san57 = AmmoDataSanitizer.Evaluate(ss197);
+        double ss197EnergyJ = 0.5 * san57.EjectaKg * ss197.InitialSpeedMps * ss197.InitialSpeedMps;
+        Assert(san57.WasSanitized && san57.RuleTag.Contains("case-E-cap") && ss197EnergyJ <= 545.1,
+            $"5.7x28 SS197SR must stay bounded <= 545 J: got {ss197EnergyJ:F1} J (m={san57.SanitizedProjectileGrams:F2}g, tag='{san57.RuleTag}')");
+
+        // 3. Curve continuity: TopHeavyLoad across 0.699 -> 0.701 kg, heavyReturnScale across iP = 1.349 -> 1.351,
+        //    and WeaponHandlingModel ipTerm/balTerm/iyTerm strictly <= r for r = 1.15, 1.50, 2.00
+        var (m4Spec, m4Ammo, _) = MakeM4A1();
+        WeaponModInput MakeTopHMods(double optKg) => new WeaponModInput
+        {
+            UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.20 + optKg, BarrelLengthIn = 16.0, PresetBarrelLengthIn = 16.0, RefBarrelLengthIn = 16.0,
+            StockType = StockType.Inline, StockRecoilPct = -22.0, OpticWeightKg = optKg, HandguardReachM = 0.28, TotalErgonomics = 55,
+            Mass3D = new MassDistribution3D(
+                measuredModCount: 4, fixedModMassKg: 2.20 + optKg,
+                sumMx: 0.0, sumMy: optKg * 0.09 - 0.04, sumMz: (2.20 + optKg) * 0.44,
+                sumMxx: 0.002, sumMyy: optKg * (0.09 * 0.09) + 0.004, sumMzz: (2.20 + optKg) * 0.20,
+                magX: 0.0, magY: -0.08, magZ: 0.34, receiverZ: 0.32,
+                aboveBoreMassKg: optKg, belowBoreMassKg: 0.40, offAxisMassKg: 0.0,
+                hasMeasuredReceiver: true, receiverX: 0.0, receiverY: -0.015,
+                aboveBoreMy: optKg * 0.09, aboveBoreMyy: optKg * (0.09 * 0.09))
+        };
+        double thLow = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, MakeTopHMods(0.699)).TopHeavyLoad;
+        double thHigh = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, MakeTopHMods(0.701)).TopHeavyLoad;
+        Assert(Math.Abs(thHigh - thLow) < 0.005,
+            $"TopHeavyLoad discontinuity across 0.699->0.701 kg: {thLow:F5} -> {thHigh:F5} (jump={Math.Abs(thHigh - thLow):F5} >= 0.005)");
+
+        // heavyReturnScale continuity across iP = 1.349 -> 1.351 at low kM (Hip + 20% Stamina -> kM < 0.85)
+        double EvalHeavyReturnScale(double iP, double kM)
+        {
+            double blend = SupportArmBiomechanics.SmoothStep01((iP - 1.35) / 0.65);
+            double lowK = (blend > 0.0 && kM < 0.85) ? (1.0 + ((0.85 / Math.Max(0.35, kM)) - 1.0) * blend) : 1.0;
+            return iP > 1.35 ? (1.0 + (iP / 1.35 - 1.0) * 0.96) * lowK : 1.0;
+        }
+        double hrsLow = EvalHeavyReturnScale(1.349, 0.55);
+        double hrsHigh = EvalHeavyReturnScale(1.351, 0.55);
+        Assert(Math.Abs(hrsHigh - hrsLow) < 0.01,
+            $"heavyReturnScale cliff across iP=1.349->1.351: {hrsLow:F5} -> {hrsHigh:F5}");
+        // Also verify live RecoilSimulator sweep crossing iP = 1.35 under low kM has smooth climb & settle
+        double prevHrClimb = -1.0, maxHrJump = 0.0;
+        var a308 = new AmmoPhysicsInput { Name = "M80", Caliber = "Caliber762x51", BulletMassGrams = 9.5, InitialSpeedMps = 820.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 };
+        var hrSpec = new WeaponArchetype { Name = "HeavySweep", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.020, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.Inline };
+        for (int step = 0; step <= 10; step++)
+        {
+            double mzz = 1.50 + step * 0.04; // sweeps effective iP smoothly across 1.35
+            var hm = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 6.50, BarrelLengthIn = 20.0, PresetBarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0,
+                StockType = StockType.Inline, StockRecoilPct = -22.0, HandguardReachM = 0.28, TotalErgonomics = 40,
+                Mass3D = new MassDistribution3D(4, 4.50, 0, -0.05, 4.50 * 0.50, 0.002, 0.005, mzz, 0, -0.08, 0.36, 0.35, 0, 0.5, 0, true, 0, -0.015)
+            };
+            var simHr = new RecoilSimulator(hrSpec, a308, hm, seed: 99);
+            simHr.Operator.Stance = Stance.Standing;
+            simHr.Operator.Ads = false;
+            simHr.Operator.Stamina = 0.20;
+            simHr.FireShot();
+            for (int k = 0; k < 240; k++) simHr.Step(0.005, isTriggerHeld: false);
+            double c = simHr.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+            if (prevHrClimb > 0.0) maxHrJump = Math.Max(maxHrJump, Math.Abs(c - prevHrClimb));
+            prevHrClimb = c;
+        }
+        Assert(maxHrJump < 0.08, $"RecoilSimulator heavyReturnScale sweep jumped {maxHrJump:F4}d across iP=1.35");
+
+        // WeaponHandlingModel ipTerm/balTerm/iyTerm strictly <= r for r = 1.15, 1.50, 2.00
+        foreach (double r in new[] { 1.15, 1.50, 2.00 })
+        {
+            var snapR = new WeaponPhysicsSnapshot(
+                weaponMassKg: 4.0, pitchInertia: r * 0.58, yawInertia: r * 0.62, rollInertia: 0.028,
+                boreOffsetM: 0.019, shoulderLateralM: 0.0045, muzzleDistM: 0.80,
+                actualVelocityMps: 900.0, bulletImpulseNs: 3.6, rawGasImpulseNs: 2.0, effectiveGasImpulseNs: 2.0, totalImpulseNs: 5.6,
+                gasFraction: 0.35, brakeReductionPct: 0.0, compTorqueNms: 0.0, freeRecoilVelMps: 1.4, freeRecoilEnergyJ: 3.9,
+                bcgImpulseNs: 0.0, bcgReturnNs: 0.0, bcgBottomTimeS: 0.0, bcgBottomDurS: 0.01, bcgReturnTimeS: 0.0, bcgPitchLeverM: 0.0,
+                riflingRollImpulseNms: 0.0, stockCoupling: 0.88, handLeverage: 1.0, ergoFactor: 1.0, cheekShockFactor: 0.65,
+                blastConcussion: 0.35, effectiveMoa: 1.5, activeMuzzleType: MuzzleType.Bare, activeStockType: StockType.Inline,
+                effectiveBackpressure: 0.0, effectiveHandguardReachM: 0.28, appliedStockAxialDeltaM: 0.0, appliedStockVerticalDeltaM: 0.0,
+                ammoSanitizerTag: string.Empty, standingCantileverNm: r * 13.0, standingOverload: 0.0, railClutterLoad: 0.0,
+                comXMeters: 0.0, comYMeters: -0.02, comZMeters: 0.35, topHeavyLoad: 0.0, keelStabilityBonus: 0.0, asymYawLeverM: 0.0,
+                usedMeasured3DMass: false, supportArm: SupportArmEvaluation.Neutral, firingArm: FiringArmEvaluation.Neutral, armRig: TwoArmRigParams.Inactive);
+            var hR = WeaponHandlingModel.EvaluateHandling(in snapR, 50.0, isPistol: false, Stance.Standing, 1.0, 1.0);
+            double ipTerm = 1.0 + (hR.SwayPitchMult - 1.0) / 0.38;
+            double iyTerm = 1.0 + (hR.SwayYawMult - 1.0) / 0.42;
+            double balTerm = (hR.HandlingEffort - 0.52 * ipTerm) / 0.48;
+            Assert(ipTerm > 1.0 && ipTerm <= r, $"ipTerm({r}) must stay in (1, {r}]: got {ipTerm:F5}");
+            Assert(balTerm > 1.0 && balTerm <= r, $"balTerm({r}) must stay in (1, {r}]: got {balTerm:F5}");
+            Assert(iyTerm > 1.0 && iyTerm <= r, $"iyTerm({r}) must stay in (1, {r}]: got {iyTerm:F5}");
+        }
+
+        // 4. SupportArmBiomechanics.ComputeLiveReachRatio: negative/rearward liveReachM = -0.06 drops below 0.75 toward deepFloor = 0.67
+        double rearFactor = SupportArmBiomechanics.ComputeSupportReachFactor(
+            isBullpup: false, hasStock: true, muzzleDistM: 0.80, effectiveLopM: 0.32, reachM: -0.06, allowDeepRearPenalty: true);
+        double rearRatio = SupportArmBiomechanics.ComputeLiveReachRatio(
+            isBullpup: false, hasStock: true, muzzleDistM: 0.80, effectiveLopM: 0.32, baseReachM: 0.24, liveReachM: -0.06);
+        Assert(rearFactor < 0.75 && Math.Abs(rearFactor - 0.67) < 0.01 && rearRatio < 0.75,
+            $"Rearward support reach (-0.06m) must drop below 0.75 toward deepFloor=0.67: factor={rearFactor:F3}, ratio={rearRatio:F3}");
+
+        // 5. PartClassificationRules: IsCombinedPistolGripStock & IsPortedCompensatedBarrel
+        Assert(!PartClassificationRules.IsCombinedPistolGripStock("stock_ak_utg_sfs_adapter UTG SFS adapter"),
+            "IsCombinedPistolGripStock must reject sfs_adapter");
+        Assert(!PartClassificationRules.IsCombinedPistolGripStock("stock_xm8_end_cap HK XM8 end cap"),
+            "IsCombinedPistolGripStock must reject end_cap");
+        Assert(!PartClassificationRules.IsCombinedPistolGripStock("stock_mp5_sling_adapter MP5 sling adapter"),
+            "IsCombinedPistolGripStock must reject sling_adapter");
+        Assert(PartClassificationRules.IsCombinedPistolGripStock("stock_ar15_hera_arms_cqr Hera Arms CQR"),
+            "IsCombinedPistolGripStock must still accept Hera Arms CQR");
+
+        Assert(PartClassificationRules.IsPortedCompensatedBarrel(false, hasChildMuzzleSlot: false, -5.0, "barrel_deagle_l5_127mm_comp Desert Eagle L5 compensated barrel"),
+            "IsPortedCompensatedBarrel must accept Deagle L5 compensated barrel when hasChildMuzzleSlot=false");
+        Assert(PartClassificationRules.IsPortedCompensatedBarrel(false, hasChildMuzzleSlot: false, -5.0, "barrel_deagle_l6_152mm_ported Desert Eagle L6 ported barrel"),
+            "IsPortedCompensatedBarrel must accept Deagle L6 ported barrel when hasChildMuzzleSlot=false");
+        Assert(!PartClassificationRules.IsPortedCompensatedBarrel(false, hasChildMuzzleSlot: false, -4.0, "barrel_mp5_compact MP5 compact barrel"),
+            "IsPortedCompensatedBarrel must reject 'compact' substring false positive");
+        Assert(!PartClassificationRules.IsPortedCompensatedBarrel(false, hasChildMuzzleSlot: false, -4.0, "barrel_m4_sport_20in M4 sport barrel"),
+            "IsPortedCompensatedBarrel must reject 'sport' substring false positive");
+
+        Console.WriteLine($"[PASS] Preflight Wave 1 regressions: UiPreview(Benelli/SKS/Saiga/Mk18/Bolt), LocaleSanitizer(DE/ZH+20g+5.7), Continuity(TopH={Math.Abs(thHigh - thLow):F4}, hrs={Math.Abs(hrsHigh - hrsLow):F4}, Handling<=r), RearReach({rearRatio:F2}), PartRules!");
     }
 }

@@ -121,11 +121,31 @@ internal static partial class EftWeaponSynthesizer
         RightIkMarker,
     }
 
+    private static readonly string[] PistolGripSlotIds =
+    {
+        "mod_pistol_grip",
+        "mod_pistolgrip",
+        "mod_pistol_grip_akms",
+        "mod_pistolgrip_000",
+        "mod_pistolgrip_001",
+    };
+
+    private static bool TryFindEmptyPistolGripSlotBone(ContainerCollectionView ccv, out Transform? bone)
+    {
+        for (int i = 0; i < PistolGripSlotIds.Length; i++)
+        {
+            if (TryFindEmptySlotBone(ccv, PistolGripSlotIds[i], out bone) && bone != null)
+                return true;
+        }
+        bone = null;
+        return false;
+    }
+
     /// <summary>
     /// Single shared 5-priority firing-hand anchor resolver used by both <see cref="SynthesizeWeapon"/>
     /// and <see cref="CaptureRigOverlay3D"/> so synthesis geometry and 3D X-Ray anchors never drift apart:
     ///   1. Mounted <c>mod_pistol_grip</c> bone
-    ///   2. Empty <c>mod_pistol_grip</c> socket bone (e.g. Hera CQR thumbhole stock)
+    ///   2. Empty <c>mod_pistol_grip*</c> socket bone (e.g. Hera CQR thumbhole stock, AKMS, M60, PKM)
     ///   3. Centerline <c>weapon_trigger</c> / <c>mod_trigger</c> shifted -2.0 cm back to grip plane
     ///   4. Deepest Right-hand <c>GripPose</c> under <paramref name="weaponTf"/>
     ///   5. Last-resort centerline <c>weapon_R_IK_marker</c> / <c>weapon_R_hand_marker</c> shifted +13.5 cm forward
@@ -157,7 +177,7 @@ internal static partial class EftWeaponSynthesizer
                 return true;
             }
 
-            if (TryFindEmptySlotBone(ccv, "mod_pistol_grip", out Transform? emptyPgBone)
+            if (TryFindEmptyPistolGripSlotBone(ccv, out Transform? emptyPgBone)
                 && emptyPgBone != null
                 && TryGetRigidTransformRelativeTo(emptyPgBone, weaponTf, out firingHandLocal, out _))
             {
@@ -308,12 +328,15 @@ internal static partial class EftWeaponSynthesizer
             bool isFolded = false;
             try { isFolded = weapon.Folded; } catch { isFolded = false; }
 
-            PistolGrip? pgMod = null;
+            PistolGrip? pgMod = SelectPrimaryPistolGrip(allMods);
             Foregrip? fgMod = null;
             for (int i = 0; i < allMods.Count; i++)
             {
-                if (pgMod == null && allMods[i] is PistolGrip pg) pgMod = pg;
-                else if (fgMod == null && allMods[i] is Foregrip fg && !ModPartClassifier.ClassifyForegrip(fg).IsCarryHandle) fgMod = fg;
+                if (fgMod == null && allMods[i] is Foregrip fg && !ModPartClassifier.ClassifyForegrip(fg).IsCarryHandle)
+                {
+                    fgMod = fg;
+                    break;
+                }
             }
 
             bool GetRigidPos(Transform tf, out Vector3 loc)
@@ -461,25 +484,41 @@ internal static partial class EftWeaponSynthesizer
                     if (!usedMesh) loc += fwdLocal * 0.09f;
                     cat = RigPartCategory.CoreStock;
                 }
+                else if (m is IronSight)
+                {
+                    cat = RigPartCategory.CoreStock;
+                }
                 else if (m is SightMod)
                 {
                     if (!usedMesh) loc += upLocal * 0.020f;
                     cat = RigPartCategory.AboveBore;
                 }
-                else if (m is Bipod)
+                else if (m is Bipod || m is Launcher)
                 {
-                    if (!usedMesh) loc -= upLocal * 0.025f;
+                    if (!usedMesh && m is Bipod) loc -= upLocal * 0.025f;
                     cat = RigPartCategory.BelowBoreKeel;
                 }
-                else if (m is TacticalCombo || m is Flashlight || (m is Mount && IsMountedOnFrontRail(m, weapon)))
+                else if (m is TacticalCombo || m is Flashlight)
                 {
-                    cat = Math.Abs(relX) > 0.025f ? RigPartCategory.SideRail : (relY > 0.025f ? RigPartCategory.AboveBore : RigPartCategory.BelowBoreKeel);
+                    cat = Math.Abs(relX) > 0.028f
+                        ? RigPartCategory.SideRail
+                        : (relY > 0.025f ? RigPartCategory.AboveBore : RigPartCategory.BelowBoreKeel);
+                }
+                else if (m is Mount mnt)
+                {
+                    cat = ClassifyMountRole(mnt, weapon) switch
+                    {
+                        MountRole.OpticMount => relY > 0.025f ? RigPartCategory.AboveBore : RigPartCategory.CoreStock,
+                        MountRole.FrontOrSideRail => Math.Abs(relX) > 0.028f
+                            ? RigPartCategory.SideRail
+                            : (relY < -0.025f ? RigPartCategory.BelowBoreKeel : RigPartCategory.CoreStock),
+                        MountRole.HandguardOrFront => relY < -0.028f ? RigPartCategory.BelowBoreKeel : RigPartCategory.CoreStock,
+                        _ => RigPartCategory.CoreStock,
+                    };
                 }
                 else
                 {
-                    cat = relY > 0.028f
-                        ? RigPartCategory.AboveBore
-                        : (relY < -0.028f ? RigPartCategory.BelowBoreKeel : RigPartCategory.CoreStock);
+                    cat = relY < -0.028f ? RigPartCategory.BelowBoreKeel : RigPartCategory.CoreStock;
                 }
 
                 string shortName = WeaponArchetypeDatabase.GetLocalizedName(m.Template);

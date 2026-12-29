@@ -1158,7 +1158,12 @@ internal static class WeaponInspectorUi
                 : (rArm.Zone == FiringArmZone.Optimal ? HexGood : HexAccent);
             sb.Append($"- Left arm: <color={armTone}><b>{arm.ElbowAngleDeg:0} deg ({arm.Zone})</b></color> ({arm.ShoulderToHandZM * 100.0:0.0}/{maxCm:0.0} cm max)");
             if (arm.Zone == SupportArmZone.OverExtended)
-                sb.Append($" <color={HexWorse}>[+{arm.OverExtensionM * 100.0:0.0} cm OVER - leverage & damping drop!]</color>");
+            {
+                string overStr = arm.OverExtensionM >= 0.002
+                    ? $"+{arm.OverExtensionM * 100.0:0.0} cm OVER"
+                    : "Over-Ext";
+                sb.Append($" <color={HexWorse}>[{overStr} - leverage & damping drop!]</color>");
+            }
             sb.Append('\n');
             string lopSrc = s.UsedMeasured3DLop ? " 3D" : "";
             sb.Append($"- Right arm / LOP: <color={rTone}><b>{rArm.ElbowAngleDeg:0} deg ({rArm.Zone})</b></color> ({s.EffectiveLopM * 100.0:0.0} cm{lopSrc})");
@@ -1288,7 +1293,9 @@ internal static class WeaponInspectorUi
                 SupportArmZone.Compact => $"compact ({arm.StaminaHoldMult:0.00}x drain)",
                 SupportArmZone.Optimal => $"balanced ({arm.PanSwayMult:0.00}x pan)",
                 SupportArmZone.Extended => $"crisp braking ({arm.PanSwayMult:0.00}x pan, {arm.StaminaHoldMult:0.00}x drain)",
-                SupportArmZone.OverExtended => $"OVER +{arm.OverExtensionM * 100.0:0.0} cm! ({arm.StaminaHoldMult:0.00}x drain, {arm.LeverageEfficiency:0.00}x ctrl)",
+                SupportArmZone.OverExtended => arm.OverExtensionM >= 0.002
+                    ? $"OVER +{arm.OverExtensionM * 100.0:0.0} cm! ({arm.StaminaHoldMult:0.00}x drain, {arm.LeverageEfficiency:0.00}x ctrl)"
+                    : $"Over-Ext ({arm.StaminaHoldMult:0.00}x drain, {arm.LeverageEfficiency:0.00}x ctrl)",
                 _ => string.Empty,
             };
             string rTone = rArm.Zone == FiringArmZone.Cramped ? HexWorse

@@ -294,12 +294,14 @@ public static class PartClassificationRules
         return false;
     }
 
-    public static bool IsPortedCompensatedBarrel(bool isIntegralSilencer, bool hasChildSlots, double recoilPct, string searchText)
+    public static bool IsPortedCompensatedBarrel(bool isIntegralSilencer, bool hasChildMuzzleSlot, double recoilPct, string searchText)
     {
-        if (isIntegralSilencer || hasChildSlots || recoilPct > -0.5)
+        if (isIntegralSilencer || hasChildMuzzleSlot || recoilPct > -0.5)
             return false;
         string s = (searchText ?? string.Empty).ToLowerInvariant();
-        return s.Contains("comp") || s.Contains("port") || s.Contains("glock_18c");
+        return s.Contains("compensat") || ContainsToken(s, "comp")
+            || s.Contains("ported") || ContainsToken(s, "port")
+            || s.Contains("glock_18c");
     }
 
     public static bool TryParseBarrelLengthInches(string searchText, out double barrelLengthIn)
@@ -453,20 +455,20 @@ public static class PartClassificationRules
             || s.Contains("pistolgrip")
             || s.Contains("_pistol_")
             || s.Contains("raptor_grip")
-            || s.Contains("sfs_adapter")
             || s.Contains("пистолетн");
     }
 
     /// <summary>
-    /// Applies a clean OEM full-stock recoil floor (-18% equivalent) for fixed/mandatory rigid buttstocks
-    /// whose BSG template stores 0% vanilla recoil (e.g. M60E4/M60E6 buttstock, AA-12 stock assembly)
-    /// so they couple like solid full stocks (~87.5%) instead of dropping to the 79% wire-stock floor.
+    /// Applies a monotonic OEM full-stock recoil floor (-18% equivalent) for fixed/mandatory rigid buttstocks
+    /// whose BSG template stores 0%..-11% vanilla recoil (e.g. M60E4/M60E6, AA-12, SCAR folding stock -4%,
+    /// TRG M10 chassis -4%, P90/PS90 -6%, SKS wood -11%) so every solid full stock couples at least like a
+    /// standard full buttstock (~87.5%) with zero discontinuous step cliff.
     /// </summary>
     public static double ApplyOemFullStockRecoilFloor(double stockRecoilPct, StockType stockType)
     {
         if ((stockType == StockType.Inline || stockType == StockType.DropComb)
             && SafeMath.IsFinite(stockRecoilPct)
-            && Math.Abs(stockRecoilPct) <= 0.5)
+            && stockRecoilPct > -18.0)
         {
             return -18.0;
         }

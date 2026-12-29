@@ -715,7 +715,7 @@ internal static class PhysicsDebugHud
         double bpPctScale = arch.Action switch
         {
             ActionType.DirectImpingement or ActionType.ShortStrokePiston or ActionType.LongStrokePiston => 75.0,
-            ActionType.StraightBlowback => 55.0,
+            ActionType.StraightBlowback => 15.0,
             ActionType.DelayedBlowback => 45.0,
             _ => 0.0,
         };

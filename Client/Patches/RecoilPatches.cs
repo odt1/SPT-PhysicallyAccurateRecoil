@@ -521,3 +521,31 @@ internal sealed class CameraImageInitCameraPatch : ModulePatch
         Weapon3DPhysicsOverlay.OnCameraImageInit(__instance, cam);
     }
 }
+
+internal sealed class CameraViewporterOnEnablePatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(CameraViewporter), nameof(CameraViewporter.OnEnable));
+    }
+
+    [PatchPostfix]
+    private static void Postfix(CameraViewporter __instance)
+    {
+        Weapon3DPhysicsOverlay.OnCameraViewporterState(__instance, active: true);
+    }
+}
+
+internal sealed class CameraViewporterOnDisablePatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(CameraViewporter), nameof(CameraViewporter.OnDisable));
+    }
+
+    [PatchPostfix]
+    private static void Postfix(CameraViewporter __instance)
+    {
+        Weapon3DPhysicsOverlay.OnCameraViewporterState(__instance, active: false);
+    }
+}

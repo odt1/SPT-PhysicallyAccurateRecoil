@@ -121,6 +121,7 @@ public sealed class AmmoPhysicsInput
 {
     public string TemplateId { get; set; } = string.Empty;
     public string Name { get; set; } = "Default 5.56x45";
+    public string TemplateName { get; set; } = string.Empty;
     public string Caliber { get; set; } = "Caliber556x45NATO";
     public double BulletMassGrams { get; set; } = 4.0;
     public int ProjectileCount { get; set; } = 1;

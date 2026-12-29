@@ -92,10 +92,22 @@ public static class WeaponHandlingModel
         // Combined 3D rotational inertia + cantilever balance effort normalized to a standard 3.6-3.8 kg M4A1
         // baseline (I_p ~ 0.58 kg*m^2, Bal ~ 13.0 N*m; weights sum to exact 1.00 and avoid double-counting raw
         // weapon weight against vanilla EFT's own weight handling curve).
-        double ipRatio = s.PitchInertia / 0.58;
-        double ipTerm = ipRatio <= 1.0 ? ipRatio : (1.0 + Math.Pow(ipRatio - 1.0, 0.72));
-        double balRatio = unstockedPistol ? (s.WeaponMassKg / 3.8) : (s.StandingCantileverNm / 13.0);
-        double balTerm = balRatio <= 1.0 ? balRatio : (1.0 + Math.Pow(balRatio - 1.0, 0.78));
+        // Stockless/folded carbines pivot at the pistol grip (~24 cm ahead of the shoulder joint), so reference
+        // both gravity cantilever torque and pitch/yaw inertia (Steiner parallel-axis shift) back to the shoulder
+        // so folding a stock on a rifle NEVER speeds up ADS or extends standing hold time.
+        double shoulderTorqueNm = stocklessCarbine
+            ? (s.StandingCantileverNm + 9.81 * s.WeaponMassKg * 0.24)
+            : s.StandingCantileverNm;
+        double shoulderSteinerAdd = stocklessCarbine
+            ? (s.WeaponMassKg * 0.24 * (2.0 * s.ComZMeters + 0.24))
+            : 0.0;
+
+        // Smooth C^1 sub-linear effort curve: f(r) = 1 + (r - 1) * r^(p - 1) for r > 1
+        // (exact f(1) = 1, f'(1) = 1, strictly < r for all r > 1, zero infinite-slope overshoot in (1, 2)).
+        double ipRatio = (s.PitchInertia + shoulderSteinerAdd) / 0.58;
+        double ipTerm = ipRatio <= 1.0 ? ipRatio : (1.0 + (ipRatio - 1.0) * Math.Pow(ipRatio, 0.72 - 1.0));
+        double balRatio = unstockedPistol ? (s.WeaponMassKg / 3.8) : (shoulderTorqueNm / 13.0);
+        double balTerm = balRatio <= 1.0 ? balRatio : (1.0 + (balRatio - 1.0) * Math.Pow(balRatio, 0.78 - 1.0));
         // Tilting a top-heavy optic stack onto a 45-degree canted sight does not reduce its roll mass or wrist load
         // (keep isCantedSight parameter for signature compatibility without an inverted 0.65x discount).
         double effTopHeavy = s.TopHeavyLoad;
@@ -161,8 +173,8 @@ public static class WeaponHandlingModel
             double swingPosture = stProf.SwingPosture;
             double swingBlend = Math.Min(1.0, swingScale);
 
-            double iyRatio = s.YawInertia / 0.62;
-            double iyTerm = iyRatio <= 1.0 ? iyRatio : (1.0 + Math.Pow(iyRatio - 1.0, 0.74));
+            double iyRatio = (s.YawInertia + shoulderSteinerAdd) / 0.62;
+            double iyTerm = iyRatio <= 1.0 ? iyRatio : (1.0 + (iyRatio - 1.0) * Math.Pow(iyRatio, 0.74 - 1.0));
             double ipDelta = Math.Max(-0.55, ipTerm - 1.0);
             double iyDelta = Math.Max(-0.55, iyTerm - 1.0);
             double irExcess = Math.Max(0.0, (s.RollInertia / 0.028) - 1.0);
@@ -229,11 +241,17 @@ public static class WeaponHandlingModel
     {
         double scale = SafeMath.FiniteClamp(holdScale, 0.05, 4.0, 1.0);
         bool unstockedPistol = isPistol && s.ActiveStockType == StockType.FoldedOrNone;
+        bool stocklessCarbine = !isPistol && s.ActiveStockType == StockType.FoldedOrNone;
 
-        // Effective holding torque (N*m): real 3D buttpad gravity torque M*g*CoM_z + top-heavy wrist fighting load.
+        // Effective holding torque (N*m): real 3D shoulder-referenced gravity torque + top-heavy wrist fighting load.
+        // Stockless/folded carbines pivot at the pistol grip (~24 cm ahead of the shoulder joint), so add M*g*0.24 m
+        // so folding a stock never falsely cuts isometric holding load in half.
+        double shoulderTorqueNm = stocklessCarbine
+            ? (s.StandingCantileverNm + 9.81 * s.WeaponMassKg * 0.24)
+            : s.StandingCantileverNm;
         double baseTorqueNm = unstockedPistol
             ? Math.Max(1.8, s.WeaponMassKg * 3.0)
-            : Math.Max(2.5, s.StandingCantileverNm);
+            : Math.Max(2.5, shoulderTorqueNm);
         double effTorqueNm = baseTorqueNm + s.TopHeavyLoad * 28.0 + s.RailClutterLoad * 16.0;
 
         // Rohmert super-linear isometric endurance curve calibrated for both Level 1 (Str 0, 80 cap) and leveled PMCs:

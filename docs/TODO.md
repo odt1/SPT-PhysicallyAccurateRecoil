@@ -85,6 +85,19 @@ Items intentionally deferred from the current pass so core gunplay, 3D X-Ray cla
 - Keep short controlled bursts (and low-energy SMG / 5.56 strings) 100% identical to current crisp behavior, while long high-energy magdumps (`7.62x51`, `6.8x51`, `7.62x54R`, `12ga`, standing LMG belts) progressively soften shoulder spring stiffness (`kP0`, `kZ0`, `tauCapP`) and loosen yaw discipline as the shoulder fatigues.
 - Scale drain naturally with stance support (prone / loaded bipod offloads energy to the ground for near-zero fatigue), muzzle braking, and buttpad cushioning, with F12 tuning dials and a clear gauge on the PAR telemetry HUD.
 
+## 18. Preflight 0.3.0 Generalization & Polish Backlog (B1-B10)
+
+- **B1 (Continuous StockCoupling Unification)**: Replace the 14-way three-class (`unstockedPistol` / `stocklessCarbine` / stocked) ternary branches in `RecoilSimulator` with continuous functions of `StockCoupling` (`0.0` to `1.0`) so stocked pistols, wire/underfolder stocks, stockless carbines, and full buttstocks share a single smooth physical law with zero class discontinuities.
+- **B2 (Stockless Carbine Shove Smoothing & Lean-In Check)**: Replace the piecewise `_vz > 0 ? 155 : 205` N step in `stocklessCarbine` rearward arm-shove breakaway with a smooth velocity-blended transition and verify standing lean-in equilibrium behavior for unstocked carbines.
+- **B3 (WeaponHandlingModel Cleanup)**: Revisit the unstocked pistol `minSwayFloor` (`0.96`), include shoulder-referenced cantilever torque in firing stamina `braceTorqueTerm` for stockless carbines, replace the hard `0.55` clamp in `ComputeForwardWalkDragFraction` with smooth `Tanh` saturation, and clean up unused parameters (`rawErgonomics` in `EvaluateHandling`, `isCantedSight`).
+- **B4 (SupportArmBiomechanics Smoothness)**: Refine the stockless reach window and smooth out slope kinks around `sweetPeak` and the piecewise extension/elbow knees (`ext = 0.92`, `elbowDeg = 115 / 154`) using C^1 curves.
+- **B5 (Zero-Recovery / Split-Camera Drift Audit)**: Audit and eliminate subtle aim drift when `AutoRecovery == 0` and `CameraClimbScale < 1.0` during post-burst `_torsoPitch` alignment into `_aimPitch`.
+- **B6 (ConstantRecoil + Hydraulic Buffer `durBottom` Cap)**: Fix the `Math.Min(0.032, durBottom * bufferDurMult)` cap in `PhysicsSynthesizer` so equipping a hydraulic buffer (`1.35x`) never shortens a `40 ms` `ConstantRecoil` stroke down to `32 ms`.
+- **B7 (RecoilSimulator State & Idle Hygiene)**: Align `Reset()` and `ClearTransientState()` (including `LastStage1N`/`LastStage2N`/`LastStage3N` zeroing) and unify `IsIdle()` checks with `_physBraceTime`, `_sustainedShoulderN`, and active efforts so idle fast-exit conditions stay consistent.
+- **B8 (Reach-Ceiling Unification & `00-base.jsonc` Consolidation)**: Unify synthesis reach-ceiling constants (`0.52 m` vs `0.56 m`) across `PhysicsSynthesizer` and `SupportArmBiomechanics`, and consolidate duplicate or overlapping token entries in `Core/Rules/00-base.jsonc`.
+- **B9 (Client Runtime Polish)**: Refresh idle HUD and inspector labels on stance/fold changes, harden `AirborneDebouncer` against steep stair descents, verify `Alt+F9` toggle behavior, and deduplicate double `UpdateAttributes` rebuilds triggered by stock folding.
+- **B10 (Client Runtime Tests & RaidLogAnalyzer Grouping)**: Add pure-logic unit tests for `Client` synthesis/tracker helpers and update `RaidLogAnalyzer` to group metrics per weapon build signature instead of flattening mixed builds of the same weapon.
+
 ---
 
 ## Completed

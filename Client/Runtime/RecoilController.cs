@@ -120,6 +120,7 @@ internal static partial class RecoilController
     private static bool _wasInReloadOp;
     private static bool _resynthedDuringReload;
     private static bool _deferredReloadResynth;
+    private static float _deferredReloadSince;
 
     // Shot handoff from FirearmController.Shot / LauncherShot -> NewRecoilShotEffect.AddRecoilForce
     private static AmmoTemplate? _pendingShotAmmo;
@@ -344,6 +345,7 @@ internal static partial class RecoilController
         _wasInReloadOp = false;
         _resynthedDuringReload = false;
         _deferredReloadResynth = false;
+        _deferredReloadSince = 0f;
         _hasPendingShot = false;
         _pendingShotAmmo = null;
         _pendingShotAmmo2 = null;
@@ -403,6 +405,7 @@ internal static partial class RecoilController
         _wasInReloadOp = false;
         _resynthedDuringReload = false;
         _deferredReloadResynth = false;
+        _deferredReloadSince = 0f;
         _hasPendingShot = false;
         _pendingShotAmmo = null;
         _pendingShotAmmo2 = null;
@@ -562,6 +565,8 @@ internal static partial class RecoilController
             _hasWeaponSignature = false;
             _wasInReloadOp = false;
             _resynthedDuringReload = false;
+            _deferredReloadResynth = false;
+            _deferredReloadSince = 0f;
             _hasPendingShot = false;
             _pendingShotAmmo = null;
             _pendingShotAmmo2 = null;
@@ -667,16 +672,25 @@ internal static partial class RecoilController
                 foldChanged = sig.Folded != _lastWeaponSignature.Folded;
             }
 
-            // Defer full 3D-Rigid mesh sampling while a reload animation is in flight so an animated magazine
-            // held in the PMC's left hand never corrupts 3D CoM or pitch/roll inertia (e.g. PL-15 mag swaps).
-            // Update ammo mass & type immediately in-place, then run a clean 3D resynth once reload completes.
+            // Defer full 3D-Rigid mesh sampling while a reload operation OR weapon animation is in flight
+            // so an animated magazine held in the PMC's left hand never corrupts 3D CoM or pitch/roll inertia
+            // (e.g. PL-15 mag swaps). ReloadExternalMagOperation.SwitchToIdlingState() calls InitiateOperation<Idling>()
+            // BEFORE WeaponModified(), so IsInReloadOperation() is already false while FirearmsAnimator.IsIdling()
+            // is still false mid-clip!
             bool inReloadNow = _localFirearmController != null && _localFirearmController.IsInReloadOperation();
-            if (inReloadNow && !foldChanged && _lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal))
+            FirearmsAnimator? fa = _localFirearmController != null ? _localFirearmController.FirearmsAnimator : null;
+            bool animBusy = fa != null && !fa.IsIdling();
+            bool inReloadOrAnim = inReloadNow || animBusy;
+            if (inReloadOrAnim && !foldChanged && _lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal))
             {
                 SyncActiveWeaponAmmoMassInPlace(_activeWeapon, in sig);
-                _wasInReloadOp = true;
-                _resynthedDuringReload = true;
+                if (inReloadNow)
+                {
+                    _wasInReloadOp = true;
+                    _resynthedDuringReload = true;
+                }
                 _deferredReloadResynth = true;
+                _deferredReloadSince = Time.unscaledTime;
                 return;
             }
 
@@ -1446,24 +1460,35 @@ internal static partial class RecoilController
     }
 
     /// <summary>
-    /// Postfix of ProceduralWeaponAnimation.UpdateSwaySettings: subtly tunes SwaySpring damping & frequency
-    /// on heavy / top-heavy builds so rapid mouse pans have authentic rotational settle overshoot.
+    /// Postfix of ProceduralWeaponAnimation.UpdateSwaySettings: subtly tunes SwaySpring damping &amp; frequency
+    /// on heavy / top-heavy builds so rapid mouse pans have authentic rotational settle overshoot, and
+    /// immediately calls BetterSpring.Cache() so updated spring constants take effect with zero NaN _zb hazard.
     /// </summary>
     public static void OnAfterUpdateSwaySettings(ProceduralWeaponAnimation pwa)
     {
-        if (!ReferenceEquals(pwa, _localPwa) || !IsActive || !RecoilSettings.EnablePhysicsHandling.Value)
+        if (!ReferenceEquals(pwa, _localPwa))
             return;
-        if (pwa.HandsContainer?.SwaySpring == null)
+        if (pwa.HandsContainer == null || pwa.HandsContainer.SwaySpring == null)
             return;
 
         try
         {
+            BetterSpring swaySpring = pwa.HandsContainer.SwaySpring;
+            if (!IsActive || !RecoilSettings.EnablePhysicsHandling.Value)
+            {
+                // EFT's UpdateSwaySettings writes vanilla _dampingRatio/_angularFrequency without calling Cache();
+                // re-cache here so restored vanilla spring coefficients take effect cleanly.
+                swaySpring.Cache();
+                return;
+            }
+
             HandlingEvaluation eval = EvaluateCurrentHandling();
             _lastHandlingEval = eval;
-            pwa.HandsContainer.SwaySpring._dampingRatio = Mathf.Clamp(
-                pwa.HandsContainer.SwaySpring._dampingRatio * (float)eval.SpringDampingMult, 0.25f, 1.5f);
-            pwa.HandsContainer.SwaySpring._angularFrequency = Mathf.Clamp(
-                pwa.HandsContainer.SwaySpring._angularFrequency * (float)eval.SpringFreqMult, 2.0f, 30.0f);
+            swaySpring._dampingRatio = Mathf.Clamp(
+                swaySpring._dampingRatio * (float)eval.SpringDampingMult, 0.25f, 1.5f);
+            swaySpring._angularFrequency = Mathf.Clamp(
+                swaySpring._angularFrequency * (float)eval.SpringFreqMult, 2.0f, 30.0f);
+            swaySpring.Cache();
         }
         catch { /* non-fatal */ }
     }
@@ -1757,6 +1782,7 @@ internal static partial class RecoilController
         // Resync live loaded ammo mass once after non-external-mag reloads (tube shotguns, revolvers,
         // internal-mag rifles, double-barrels, single-shots) that never invoke UpdateWeaponVariables().
         bool inReloadNow = _localFirearmController != null && _localFirearmController.IsInReloadOperation();
+        FirearmsAnimator? fa = _localFirearmController != null ? _localFirearmController.FirearmsAnimator : null;
         if (inReloadNow)
         {
             if (!_wasInReloadOp)
@@ -1769,32 +1795,35 @@ internal static partial class RecoilController
         {
             _wasInReloadOp = false;
             bool alreadySynced = _resynthedDuringReload;
-            bool needFullResynth = _deferredReloadResynth;
             _resynthedDuringReload = false;
+            if (_activeWeapon != null && !_deferredReloadResynth)
+            {
+                WeaponStructuralSignature reloadSig = ComputeWeaponSignature(_activeWeapon);
+                if (!alreadySynced || !_hasWeaponSignature || !reloadSig.AmmoEquals(in _lastWeaponSignature))
+                {
+                    SyncActiveWeaponAmmoMassInPlace(_activeWeapon, in reloadSig);
+                }
+            }
+        }
+
+        // Drain deferred reload/animation 3D-Rigid resynth independently once both reload operation AND
+        // weapon animation have finished (or after a 2.0s safety timeout), so magazine/bolt transforms
+        // are seated at their resting idle pose before re-sampling 3D CoM and inertia.
+        if (_deferredReloadResynth
+            && !inReloadNow
+            && (fa == null || fa.IsIdling() || Time.unscaledTime - _deferredReloadSince >= 2.0f))
+        {
             _deferredReloadResynth = false;
+            _deferredReloadSince = 0f;
             if (_activeWeapon != null)
             {
-                if (needFullResynth)
-                {
-                    // Magazine/bolt are now seated in the receiver; schedule 1-frame settle resynth
-                    // so Unity's Animator has written the idle resting local transforms.
-                    _pendingDeferredResynthFrames = Math.Max(_pendingDeferredResynthFrames, 1);
-                }
-                else
-                {
-                    WeaponStructuralSignature reloadSig = ComputeWeaponSignature(_activeWeapon);
-                    if (!alreadySynced || !_hasWeaponSignature || !reloadSig.AmmoEquals(in _lastWeaponSignature))
-                    {
-                        SyncActiveWeaponAmmoMassInPlace(_activeWeapon, in reloadSig);
-                    }
-                }
+                _pendingDeferredResynthFrames = Math.Max(_pendingDeferredResynthFrames, 1);
             }
         }
 
         // Mark initial draw/equip animation settled once rigid 3D geometry is ready and animator enters idle
         if (!_liveWeaponDrawSettled && !IsPendingRigidResynth)
         {
-            FirearmsAnimator? fa = _localFirearmController != null ? _localFirearmController.FirearmsAnimator : null;
             if (fa != null && fa.IsIdling())
                 _liveWeaponDrawSettled = true;
         }
@@ -2226,6 +2255,28 @@ internal static partial class RecoilController
             if (_suppressedWeaponRecoil != null)
             {
                 _suppressedWeaponRecoil.Enable = _savedWeaponRecoilEnable;
+            }
+            if (_localPwa != null && _localPwa.HandsContainer != null && _localPwa.HandsContainer.SwaySpring != null)
+            {
+                BetterSpring swaySpring = _localPwa.HandsContainer.SwaySpring;
+                if (EFTHardSettings.Instance != null)
+                {
+                    float t = _localPwa._swayFactor + _localPwa.Overweight;
+                    float vanillaDamp = Mathf.Lerp(
+                        EFTHardSettings.Instance.SWAY_DAMPING_NORMAL_DAMAGED.x,
+                        EFTHardSettings.Instance.SWAY_DAMPING_NORMAL_DAMAGED.y,
+                        t);
+                    float vanillaFreq = Mathf.Lerp(
+                        EFTHardSettings.Instance.SWAY_FREQ_NORMAL_DAMAGED.x,
+                        EFTHardSettings.Instance.SWAY_FREQ_NORMAL_DAMAGED.y,
+                        t);
+                    if (vanillaFreq > 0.1f && !float.IsNaN(vanillaDamp) && !float.IsNaN(vanillaFreq))
+                    {
+                        swaySpring._dampingRatio = vanillaDamp;
+                        swaySpring._angularFrequency = vanillaFreq;
+                    }
+                }
+                swaySpring.Cache();
             }
         }
         catch { }

@@ -139,6 +139,7 @@ internal static partial class EftWeaponSynthesizer
         return new AmmoPhysicsInput
         {
             TemplateId = template._id.ToString(),
+            TemplateName = template._name ?? string.Empty,
             Name = name,
             Caliber = cal,
             BulletMassGrams = SafeMath.FiniteClamp(template.BulletMassGram, 0.0, 300.0, 0.0),
@@ -388,7 +389,7 @@ internal static partial class EftWeaponSynthesizer
         bool barrelIsPortedComp = barrelMod?.Template is BarrelTemplate pbt
             && PartClassificationRules.IsPortedCompensatedBarrel(
                 barrelIsIntegralSilencer,
-                barrelMod.Slots != null && barrelMod.Slots.Length > 0,
+                HasChildMuzzleSlot(barrelMod.Slots),
                 pbt.Recoil,
                 GetCanonicalSearchText(pbt));
 
@@ -545,7 +546,7 @@ internal static partial class EftWeaponSynthesizer
                 }
 
                 // Combined pistol-grip buttstocks (Hera CQR / CQR47 / Urbino / thumbhole stocks) replace mod_pistol_grip
-                if (combinedPistolGripStock == null && IsCombinedPistolGripStock(st, pieceSearch))
+                if (combinedPistolGripStock == null && PartClassificationRules.IsCombinedPistolGripStock(pieceSearch))
                     combinedPistolGripStock = st;
 
                 BufferTubeTier btTier = PartClassificationRules.ClassifyBufferTubeTier(pieceSearch, pieceRec, pieceTplId);
@@ -619,12 +620,17 @@ internal static partial class EftWeaponSynthesizer
         else
         {
             // Full precision sniper chassis with integral folding buttstock (e.g. Sako TRG M10 1.27 kg chassis,
-            // where BSG put -17% recoil on the barrel and only -4% on the chassis) and 0%-recoil OEM factory
-            // buttstocks (e.g. M60E4/M60E6, where BSG placed recoil tuning on the receiver) should never couple
-            // worse than a standard rifle stock (~-20% equivalent -> ~88-89% lock).
-            double effStockRecoilSum = (hasFullChassisStock && stockRecoilSum > -16.0)
+            // where BSG put -17% recoil on the barrel and only -4% on the chassis), mandatory rigid bullpup
+            // stock bodies (e.g. FN P90/PS90 stock at -6% recoil), and 0%-recoil OEM factory buttstocks (e.g.
+            // M60E4/M60E6, where BSG placed recoil tuning on the receiver) should never couple worse than a
+            // standard rifle stock (~-20% equivalent -> ~88-89% lock).
+            bool applyOemFullStockFloor =
+                (hasFullChassisStock && stockRecoilSum > -16.0)
+                || (arch.IsBullpup && hasRealButtstock && !realButtIsWire && stockRecoilSum > -16.0)
+                || (hasRealButtstock && !arch.IsPistol && Math.Abs(stockRecoilSum) < 0.05);
+            double effStockRecoilSum = applyOemFullStockFloor
                 ? Math.Min(stockRecoilSum, -20.0)
-                : ((hasRealButtstock && !arch.IsPistol && Math.Abs(stockRecoilSum) < 0.05) ? -20.0 : stockRecoilSum);
+                : stockRecoilSum;
             mods.StockWeightKg = stockWeight > 0.0 ? stockWeight : 0.45;
             mods.StockRecoilPct = SafeMath.Clamp(effStockRecoilSum, -50.0, 0.0);
             mods.HasButtpad = hasButtpad;
@@ -661,7 +667,7 @@ internal static partial class EftWeaponSynthesizer
         // 4. Foregrip, Handguard, PistolGrip, Receiver/Slide, & Gas Block (with heavy AK gas-tube handguard disambiguation!)
         Foregrip? foregripMod = null;
         Handguard? handguardMod = null;
-        PistolGrip? pistolGripMod = null;
+        PistolGrip? pistolGripMod = SelectPrimaryPistolGrip(allMods);
         ForegripPoseMetrics foregripPose = ForegripPoseMetrics.None;
         bool hasForegripPoseOverride = false;
         double foregripRec = 0.0;
@@ -710,10 +716,6 @@ internal static partial class EftWeaponSynthesizer
                     handguardRec += SafeMath.FiniteClamp(hg.Template.Recoil, -12.0, 10.0, 0.0);
                 }
             }
-            else if (m is PistolGrip pg)
-            {
-                pistolGripMod = pg;
-            }
             else if (m is Receiver rcv)
             {
                 if (rcv.Template != null)
@@ -750,22 +752,34 @@ internal static partial class EftWeaponSynthesizer
                 // deployed on Bipod/Prone), without triggering the stacked-flashlight off-axis rail clutter penalty.
                 bipodWt += SafeMath.FiniteClamp(m.Template?.Weight ?? 0.0, 0.0, 2.5, 0.0);
             }
-            else if (m is SightMod)
+            else if (m is Launcher)
+            {
+                // Underbarrel grenade launchers (GP-25/34, M203 ~1.36-1.40 kg) sit under the barrel/forend;
+                // account for their forward mass in Template fallback without triggering rail-clutter penalties.
+                handguardWt += SafeMath.FiniteClamp(m.Template?.Weight ?? 0.0, 0.0, 3.0, 0.0);
+            }
+            else if (m is SightMod && m is not IronSight)
             {
                 opticWt += SafeMath.FiniteClamp(m.Template?.Weight ?? 0.0, 0.0, 3.0, 0.0);
             }
-            else if (m is Mount && !ReferenceEquals(m, pistolFrameCompMount) && !stockSubtreeMods.Contains(m))
+            else if (m is Mount mnt && !ReferenceEquals(mnt, pistolFrameCompMount) && !stockSubtreeMods.Contains(mnt))
             {
-                double mntWt = SafeMath.FiniteClamp(m.Template?.Weight ?? 0.0, 0.0, 2.0, 0.0);
-                if (IsMountedOnFrontRail(m, weapon))
+                double mntWt = SafeMath.FiniteClamp(mnt.Template?.Weight ?? 0.0, 0.0, 2.0, 0.0);
+                switch (ClassifyMountRole(mnt, weapon))
                 {
-                    frontAccWt += mntWt;
-                    if (mntWt >= 0.15)
-                        frontAccCount++;
-                }
-                else
-                {
-                    opticWt += mntWt;
+                    case MountRole.OpticMount:
+                        opticWt += mntWt;
+                        break;
+                    case MountRole.FrontOrSideRail:
+                        frontAccWt += mntWt;
+                        if (mntWt >= 0.15)
+                            frontAccCount++;
+                        break;
+                    case MountRole.HandguardOrFront:
+                        handguardWt += mntWt;
+                        break;
+                    case MountRole.StockOrStructural:
+                        break;
                 }
             }
         }
@@ -969,6 +983,7 @@ internal static partial class EftWeaponSynthesizer
 
                     bool hasMeasuredLop3D = false;
                     bool hasMeasuredButtpadRearFwd = false;
+                    double boneLopOffset = 0.0;
                     double measuredBaseLopM = 0.0;
                     double measuredButtpadDropM = 0.0;
                     double measuredButtpadRearFwd = 0.0;
@@ -986,7 +1001,7 @@ internal static partial class EftWeaponSynthesizer
                         // expected by SupportArmBiomechanics: TryResolveFiringHandAnchor already shifted TriggerBone
                         // -2.0 cm rearward onto the mod_pistol_grip plane, while Right GripPose/IK palm anchors sit
                         // ~2.0 cm ahead of the rear grip screw.
-                        double boneLopOffset = isPalmAnchor ? 0.020 : 0.0;
+                        boneLopOffset = isPalmAnchor ? 0.020 : 0.0;
 
                         bool allStockModsMatchedSameItem = stockSubtreeMods.Count > 0;
                         if (isCompareClone && stockSubtreeMods.Count > 0 && ccv != null)
@@ -1042,20 +1057,21 @@ internal static partial class EftWeaponSynthesizer
 
                         // Exact physical distance from buttpad/shoulder (or radiocarpal wrist pivot on pistols, ~4.5 cm
                         // behind mod_pistol_grip) to Fireport: when 3D buttpad was measured, compute directly!
+                        // Because RightGripPose/RightIkMarker sit +boneLopOffset (~2.0 cm) AHEAD of mod_pistol_grip,
+                        // pgToMuzzle is shorter by boneLopOffset and shoulderBehindGrip must ADD boneLopOffset so
+                        // pgToMuzzle + shoulderBehindGrip stays 100% invariant across anchor types.
                         double pgToMuzzle = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
-                        double palmTrimMuz = isPalmAnchor ? 0.02 : 0.0;
+                        double defaultLop = arch.IsBullpup
+                            ? SupportArmBiomechanics.DefaultBullpupLopM
+                            : SupportArmBiomechanics.DefaultConventionalLopM;
                         double shoulderBehindGrip = unstockedPistol
-                            ? (0.045 - palmTrimMuz)
+                            ? (0.045 + boneLopOffset)
                             : (hasEffectiveStock
-                                ? (hasMeasuredLop3D
-                                    ? measuredBaseLopM
-                                    : ((arch.IsBullpup ? SupportArmBiomechanics.DefaultBullpupLopM : SupportArmBiomechanics.DefaultConventionalLopM) - palmTrimMuz))
-                                : (0.10 - palmTrimMuz));
+                                ? ((hasMeasuredLop3D ? measuredBaseLopM : defaultLop) + boneLopOffset)
+                                : (0.10 + boneLopOffset));
                         measuredMuzzleDist = hasMeasuredButtpadRearFwd
                             ? ((fpDot - measuredButtpadRearFwd) - wcStockAxialPre)
-                            : (hasMeasuredLop3D
-                                ? (pgToMuzzle + measuredBaseLopM + boneLopOffset)
-                                : (pgToMuzzle + shoulderBehindGrip));
+                            : (pgToMuzzle + shoulderBehindGrip);
                         string pgSrcTag = pistolGripFromTrigger
                             ? "trigToFp"
                             : (pistolGripFromRightPose ? "rPoseToFp" : (pistolGripFromRightMarker ? "rMkrToFp" : "pgToFp"));
@@ -1087,7 +1103,7 @@ internal static partial class EftWeaponSynthesizer
                     }
 
                     double minValidMuzzle = unstockedPistol ? 0.12 : (hasEffectiveStock ? 0.30 : 0.20);
-                    double maxValidMuzzle = unstockedPistol ? 0.55 : 1.50;
+                    double maxValidMuzzle = unstockedPistol ? 0.55 : 1.85;
 
                     if (measuredMuzzleDist >= minValidMuzzle && measuredMuzzleDist <= maxValidMuzzle)
                     {
@@ -1107,13 +1123,13 @@ internal static partial class EftWeaponSynthesizer
                         {
                             if (hasPistolGripBone)
                             {
-                                double pgToMuz = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
-                                double chamberAheadOfGripM = unstockedPistol
+                                double pgToMuz = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal) + boneLopOffset;
+                                double chamberAheadOfGripM = arch.IsPistol
                                     ? 0.035
                                     : (arch.IsBullpup ? -0.10 : 0.14);
                                 double geomBarrelIn = (pgToMuz - chamberAheadOfGripM) / 0.0254;
-                                double minB = unstockedPistol ? 2.0 : 4.0;
-                                double maxB = unstockedPistol ? 10.0 : 32.0;
+                                double minB = arch.IsPistol ? 2.0 : 4.0;
+                                double maxB = arch.IsPistol ? 10.0 : 32.0;
                                 if (geomBarrelIn >= minB && geomBarrelIn <= maxB)
                                 {
                                     mods.BarrelLengthIn = geomBarrelIn;
@@ -1188,8 +1204,8 @@ internal static partial class EftWeaponSynthesizer
                                     Transform? wcStart = gripSameItem ? gripBone : gripBone.parent;
                                     Vector3 gripWc = Vector3.zero;
                                     usedWcGrip = wcStart != null && TryGetAnyAncestorWcDelta(wcStart, weaponTf, out gripWc);
-                                    double maxReach = Math.Max(0.22, Math.Min(usedWcGrip ? 0.54 : 0.48, measuredMuzzleDist - 0.06));
-                                    double liveReachM = SafeMath.Clamp(gripAheadM, 0.14, maxReach);
+                                    double maxReach = Math.Max(0.14, Math.Min(usedWcGrip ? 0.54 : 0.48, measuredMuzzleDist - 0.06));
+                                    double liveReachM = SafeMath.Clamp(gripAheadM, 0.08, maxReach);
                                     mods.HandguardReachM = liveReachM;
                                     mods.HasCustomForegripReach = usedWcGrip;
                                     mods.ForegripAxialDeltaM = usedWcGrip ? Vector3.Dot(gripWc, fwdLocal) : 0.0;
@@ -1285,10 +1301,13 @@ internal static partial class EftWeaponSynthesizer
                             double receiverZ;
                             if (hasPistolGripBone)
                             {
-                                double gripZ = Vector3.Dot(pistolGripRigidPos, fwdLocal) - pivotFwd;
-                                if (unstockedPistol)
+                                double gripZ = (Vector3.Dot(pistolGripRigidPos, fwdLocal) - boneLopOffset) - pivotFwd;
+                                if (arch.IsPistol)
                                 {
-                                    receiverZ = SafeMath.Clamp(gripZ + 0.035, 0.04, 0.13);
+                                    receiverZ = SafeMath.Clamp(
+                                        gripZ + 0.035,
+                                        0.04,
+                                        unstockedPistol ? 0.13 : Math.Max(0.13, baseMeasuredMuzzleDist * 0.80));
                                 }
                                 else if (arch.IsBullpup)
                                 {
@@ -1313,7 +1332,7 @@ internal static partial class EftWeaponSynthesizer
 
                             const bool hasMeasuredReceiver = false;
                             const double receiverX = 0.0;
-                            double receiverY = unstockedPistol ? -0.024 : -0.015;
+                            double receiverY = arch.IsPistol ? -0.024 : -0.015;
 
                             int measuredCount = 0;
                             double fixedModMass = 0.0;
@@ -1400,7 +1419,7 @@ internal static partial class EftWeaponSynthesizer
                                     {
                                         my = SafeMath.Clamp(my - 0.055, -0.30, 0.15);
                                     }
-                                    else if (m is SightMod)
+                                    else if (m is SightMod && m is not IronSight)
                                     {
                                         my = SafeMath.Clamp(my + 0.020, -0.10, 0.45);
                                     }
@@ -1428,12 +1447,17 @@ internal static partial class EftWeaponSynthesizer
                                 sumMzz += modWt * (mz * mz);
 
                                 // Gate dedicated above-bore top-heavy mass/inertia strictly on mounted above-bore gear
-                                // (optics, mounts, rail lasers/lights) so structural upper receivers (e.g. AK-50 1.64 kg
-                                // dust cover) and top gas blocks (0.73 kg) never impersonate a multi-kilogram optic tower.
-                                bool isAboveBoreGear = m is SightMod
+                                // (real optics, optic mounts, rail lasers/lights) so iron sights, non-optic handguard/rail
+                                // mounts, structural upper receivers (e.g. AK-50 1.64 kg dust cover), and top gas blocks
+                                // never impersonate a multi-kilogram optic tower.
+                                MountRole mountRole = m is Mount mnt3d
+                                    ? ClassifyMountRole(mnt3d, weapon)
+                                    : MountRole.StockOrStructural;
+                                bool isAboveBoreGear = (m is SightMod && m is not IronSight)
                                     || m is TacticalCombo
                                     || m is Flashlight
-                                    || (m is Mount && !ReferenceEquals(m, pistolFrameCompMount) && !stockSubtreeMods.Contains(m));
+                                    || (m is Mount && !ReferenceEquals(m, pistolFrameCompMount) && !stockSubtreeMods.Contains(m)
+                                        && mountRole == MountRole.OpticMount);
                                 if (my > 0.025 && isAboveBoreGear)
                                 {
                                     aboveBoreKg += modWt;
@@ -1445,7 +1469,10 @@ internal static partial class EftWeaponSynthesizer
                                     belowBoreKg += modWt;
                                 }
 
-                                bool isSideRailGear = m is TacticalCombo || m is Flashlight || (m is Mount && IsMountedOnFrontRail(m, weapon));
+                                bool isSideRailGear = m is TacticalCombo
+                                    || m is Flashlight
+                                    || (m is Mount && !ReferenceEquals(m, pistolFrameCompMount) && !stockSubtreeMods.Contains(m)
+                                        && mountRole == MountRole.FrontOrSideRail);
                                 if (isSideRailGear && Math.Abs(mx) > 0.028)
                                 {
                                     offAxisKg += modWt;
@@ -1455,7 +1482,7 @@ internal static partial class EftWeaponSynthesizer
 
                             if (!hasMagBone)
                             {
-                                magY = unstockedPistol ? -0.055 : -0.075;
+                                magY = arch.IsPistol ? -0.055 : -0.075;
                             }
 
                             if (measuredCount > 0 && fixedModMass > 0.01)
@@ -1684,6 +1711,8 @@ internal static partial class EftWeaponSynthesizer
         return sid!.Equals("mod_stock", StringComparison.OrdinalIgnoreCase)
             || sid.Equals("mod_stock_000", StringComparison.OrdinalIgnoreCase)
             || sid.Equals("mod_stock_001", StringComparison.OrdinalIgnoreCase)
+            || sid.Equals("mod_stock_002", StringComparison.OrdinalIgnoreCase)
+            || sid.Equals("mod_stock_akms", StringComparison.OrdinalIgnoreCase)
             || sid.Equals("mod_stock_axis", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -1907,15 +1936,145 @@ internal static partial class EftWeaponSynthesizer
         return false;
     }
 
-    private static bool IsCombinedPistolGripStock(Stock st, string pieceSearch)
+    internal enum MountRole
     {
-        if (st.Template == null)
+        StockOrStructural,
+        HandguardOrFront,
+        OpticMount,
+        FrontOrSideRail,
+    }
+
+    /// <summary>
+    /// Slot-topology classifier for EFT <see cref="Mount"/> items (shared by synthesis and 3D X-Ray capture):
+    /// separates stock adapters, structural barrel/sight bands, handguard/foregrip rail extensions, optic
+    /// mounts/bridges, and side/front tactical rail sections without brittle string heuristics.
+    /// </summary>
+    internal static MountRole ClassifyMountRole(Mount m, Weapon rootWeapon, int depth = 0)
+    {
+        string parentSlotId = (m.CurrentAddress?.Container as Slot)?.ID ?? string.Empty;
+        if (parentSlotId.StartsWith("mod_stock", StringComparison.OrdinalIgnoreCase))
+            return MountRole.StockOrStructural;
+
+        bool hasForegripOrHgOrBipod = false;
+        bool hasScopeOrNvg = false;
+        bool hasTacticalOrFlashlight = false;
+        bool hasStructuralGasOrMuzzle = false;
+
+        Slot[]? slots = m.Slots;
+        if (slots != null)
+        {
+            for (int i = 0; i < slots.Length; i++)
+            {
+                Slot? slot = slots[i];
+                if (slot == null)
+                    continue;
+
+                string sid = slot.ID ?? string.Empty;
+                if (sid.StartsWith("mod_stock", StringComparison.OrdinalIgnoreCase))
+                    return MountRole.StockOrStructural;
+
+                if (sid.StartsWith("mod_gas", StringComparison.OrdinalIgnoreCase)
+                    || sid.StartsWith("mod_muzzle", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasStructuralGasOrMuzzle = true;
+                }
+
+                if (sid.StartsWith("mod_foregrip", StringComparison.OrdinalIgnoreCase)
+                    || sid.StartsWith("mod_handguard", StringComparison.OrdinalIgnoreCase)
+                    || sid.StartsWith("mod_bipod", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasForegripOrHgOrBipod = true;
+                }
+
+                if (sid.StartsWith("mod_scope", StringComparison.OrdinalIgnoreCase)
+                    || sid.StartsWith("mod_nvg", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasScopeOrNvg = true;
+                }
+
+                if (sid.StartsWith("mod_tactical", StringComparison.OrdinalIgnoreCase)
+                    || sid.StartsWith("mod_flashlight", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasTacticalOrFlashlight = true;
+                }
+
+                Item? contained = slot.ContainedItem;
+                if (contained is SightMod && contained is not IronSight)
+                {
+                    hasScopeOrNvg = true;
+                }
+                else if (depth < 2 && contained is Mount childMount
+                    && ClassifyMountRole(childMount, rootWeapon, depth + 1) == MountRole.OpticMount)
+                {
+                    hasScopeOrNvg = true;
+                }
+            }
+        }
+
+        if (hasStructuralGasOrMuzzle && !hasScopeOrNvg && !hasForegripOrHgOrBipod)
+            return MountRole.StockOrStructural;
+        if (hasForegripOrHgOrBipod)
+            return MountRole.HandguardOrFront;
+        if (hasScopeOrNvg)
+            return MountRole.OpticMount;
+        if (hasTacticalOrFlashlight || IsMountedOnFrontRail(m, rootWeapon))
+            return MountRole.FrontOrSideRail;
+        return MountRole.StockOrStructural;
+    }
+
+    /// <summary>
+    /// Selects the primary firing-hand <see cref="PistolGrip"/> deterministically when a weapon mounts
+    /// multiple <see cref="PistolGrip"/> items (e.g. M60E4/E6 trigger group + grip, AK CG101 / SVDS Lynx Arms
+    /// grip adapters, or modded carry handles), always preferring the leaf grip inside a <c>mod_pistol*</c> slot.
+    /// </summary>
+    internal static PistolGrip? SelectPrimaryPistolGrip(List<Mod> allMods)
+    {
+        PistolGrip? best = null;
+        int bestPriority = int.MinValue;
+        for (int i = 0; i < allMods.Count; i++)
+        {
+            if (allMods[i] is not PistolGrip pg)
+                continue;
+
+            int prio;
+            if (HasChildPistolGrip(pg))
+            {
+                // Parent trigger group or grip adapter hosting the real leaf PistolGrip
+                prio = 0;
+            }
+            else
+            {
+                string slotId = (pg.CurrentAddress?.Container as Slot)?.ID ?? string.Empty;
+                string search = GetCanonicalSearchText(pg.Template);
+                if (search.Contains("carry_handle") || search.Contains("carry handle"))
+                    prio = -1;
+                else if (slotId.StartsWith("mod_pistol", StringComparison.OrdinalIgnoreCase))
+                    prio = 3;
+                else if (slotId.StartsWith("mod_stock", StringComparison.OrdinalIgnoreCase))
+                    prio = 2;
+                else
+                    prio = 1;
+            }
+
+            if (best == null || prio > bestPriority)
+            {
+                best = pg;
+                bestPriority = prio;
+            }
+        }
+        return best;
+    }
+
+    private static bool HasChildPistolGrip(PistolGrip pg)
+    {
+        Slot[]? slots = pg.Slots;
+        if (slots == null)
             return false;
-        if (pieceSearch.Contains("cqr") || pieceSearch.Contains("urbino")
-            || pieceSearch.Contains("thumbhole") || pieceSearch.Contains("pistol grip")
-            || pieceSearch.Contains("pistol_grip") || pieceSearch.Contains("_pistol_")
-            || pieceSearch.Contains("пистолетн"))
-            return true;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            if (slots[i]?.ContainedItem is PistolGrip)
+                return true;
+        }
         return false;
     }
 

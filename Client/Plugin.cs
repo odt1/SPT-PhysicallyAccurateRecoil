@@ -119,7 +119,7 @@ public class Plugin : BaseUnityPlugin
         {
             if (Weapon3DPhysicsOverlay.HasActivePreview)
                 RecoilSettings.Show3DPhysicsXRay.Value = !RecoilSettings.Show3DPhysicsXRay.Value;
-            else if (liveActive)
+            else if (RecoilSettings.ShowMainCameraXRay.Value || liveActive)
                 RecoilSettings.ShowMainCameraXRay.Value = !RecoilSettings.ShowMainCameraXRay.Value;
         }
 

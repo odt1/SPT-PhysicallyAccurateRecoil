@@ -346,7 +346,8 @@ public static class SupportArmBiomechanics
             double effLop = (SafeMath.IsFinite(effectiveLopM) && effectiveLopM >= 0.14)
                 ? SafeMath.Clamp(effectiveLopM, 0.16, 0.46)
                 : defaultLop;
-            double zHand = Math.Max(0.18, effLop + Math.Max(0.0, reachM));
+            double effReach = allowDeepRearPenalty ? Math.Max(-0.12, reachM) : Math.Max(0.0, reachM);
+            double zHand = Math.Max(0.14, effLop + effReach);
             // Normalize leverage span against each architecture's natural balance triangle:
             // bullpups center heavy receiver/magazine mass tight in the shoulder pocket (CoM ~30 cm vs ~45 cm),
             // so a 48 cm shoulder-to-hand span braces the bullpup CoM comparably to 56 cm on a conventional rifle.
@@ -357,7 +358,7 @@ public static class SupportArmBiomechanics
         {
             // Stockless push-pull leverage scales with hand-to-hand span relative to 24 cm baseline,
             // independent of exposed barrel or suppressor overhang.
-            rawFactor = reachM / 0.24;
+            rawFactor = Math.Max(0.0, reachM) / 0.24;
         }
 
         double floor = 1.0 - DefaultReachInfluenceHalfSpan;
@@ -384,7 +385,7 @@ public static class SupportArmBiomechanics
         double liveReachM)
     {
         double baseRF = ComputeSupportReachFactor(isBullpup, hasStock, muzzleDistM, effectiveLopM, baseReachM, allowDeepRearPenalty: false);
-        double clampedLive = SafeMath.Clamp(liveReachM, 0.04, 0.56);
+        double clampedLive = SafeMath.Clamp(liveReachM, -0.12, 0.56);
         double liveRF = ComputeSupportReachFactor(isBullpup, hasStock, muzzleDistM, effectiveLopM, clampedLive, allowDeepRearPenalty: true);
         return SafeMath.Clamp(liveRF / Math.Max(0.40, baseRF), 0.62, 1.38);
     }

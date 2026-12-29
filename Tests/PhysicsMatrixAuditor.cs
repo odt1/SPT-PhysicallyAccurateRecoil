@@ -77,6 +77,11 @@ internal static class PhysicsMatrixAuditor
 
         Console.WriteLine("=== PAR Full-Spectrum Physics Calibration Matrix ===");
 
+        string rulesDir = Path.Combine(AppContext.BaseDirectory, "Rules");
+        if (!Directory.Exists(rulesDir))
+            rulesDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Core", "Rules"));
+        PartRuleRegistry.LoadFromDirectory(rulesDir);
+
         List<MatrixSpec> canonicalSpecs = BuildCanonicalMatrix();
         var canonicalRows = new List<MatrixRow>(canonicalSpecs.Count);
         foreach (MatrixSpec spec in canonicalSpecs)
@@ -267,10 +272,12 @@ internal static class PhysicsMatrixAuditor
         ActionType.DirectImpingement => "DI",
         ActionType.ShortStrokePiston => "SSP",
         ActionType.LongStrokePiston => "LSP",
+        ActionType.BalancedAction => "Bal",
+        ActionType.ShortRecoilBarrel => "SRB",
+        ActionType.ConstantRecoil => "CstR",
         ActionType.DelayedBlowback => "DlyB",
         ActionType.StraightBlowback => "Blow",
         ActionType.RedirectedBolt => "Vect",
-        ActionType.BalancedAction => "Bal",
         ActionType.BoltAction => "Bolt",
         ActionType.PistolTiltBarrel => "PstT",
         _ => a.ToString(),
@@ -954,14 +961,21 @@ internal static class PhysicsMatrixAuditor
                 stockWt = 0.45;
             }
 
-            ActionType act = InferVanillaAction(encTpl, shortName, wc, cal, bolt, hasAuto);
-            bool isSmooth = wc.Equals("shotgun", StringComparison.OrdinalIgnoreCase);
-            bool isBullpup = shortName.Contains("AUG", StringComparison.OrdinalIgnoreCase)
-                || shortName.Contains("MDR", StringComparison.OrdinalIgnoreCase)
-                || shortName.Contains("RFB", StringComparison.OrdinalIgnoreCase)
-                || shortName.Contains("P90", StringComparison.OrdinalIgnoreCase)
-                || shortName.Contains("ASh-12", StringComparison.OrdinalIgnoreCase)
-                || shortName.Contains("АШ-12", StringComparison.OrdinalIgnoreCase);
+            bool hasWpnOvr = PartRuleRegistry.Current.TryGetWeaponOverride(encTpl, out WeaponArchetypeOverride wpnOvr);
+            ActionType act = (hasWpnOvr && wpnOvr.Action.HasValue)
+                ? wpnOvr.Action.Value
+                : InferVanillaAction(encTpl, shortName, wc, cal, bolt, hasAuto);
+            bool isSmooth = (hasWpnOvr && wpnOvr.IsSmoothbore.HasValue)
+                ? wpnOvr.IsSmoothbore.Value
+                : wc.Equals("shotgun", StringComparison.OrdinalIgnoreCase);
+            bool isBullpup = (hasWpnOvr && wpnOvr.IsBullpup.HasValue)
+                ? wpnOvr.IsBullpup.Value
+                : (shortName.Contains("AUG", StringComparison.OrdinalIgnoreCase)
+                    || shortName.Contains("MDR", StringComparison.OrdinalIgnoreCase)
+                    || shortName.Contains("RFB", StringComparison.OrdinalIgnoreCase)
+                    || shortName.Contains("P90", StringComparison.OrdinalIgnoreCase)
+                    || shortName.Contains("ASh-12", StringComparison.OrdinalIgnoreCase)
+                    || shortName.Contains("АШ-12", StringComparison.OrdinalIgnoreCase));
 
             StockType effStock = !hasStock
                 ? StockType.FoldedOrNone
@@ -1044,6 +1058,17 @@ internal static class PhysicsMatrixAuditor
             if (wc.Equals("revolver", StringComparison.OrdinalIgnoreCase)) return ActionType.BoltAction;
             return ActionType.PistolTiltBarrel;
         }
+        if (name.Contains("AN-94", StringComparison.OrdinalIgnoreCase) || name.Contains("AEK-971", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("AEK-973", StringComparison.OrdinalIgnoreCase) || name.Contains("AK-107", StringComparison.OrdinalIgnoreCase))
+            return ActionType.BalancedAction;
+        if (name.Contains("ASh-12", StringComparison.OrdinalIgnoreCase) || name.Contains("АШ-12", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("M107A1", StringComparison.OrdinalIgnoreCase) || name.Contains("M107", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("M82", StringComparison.OrdinalIgnoreCase) || name.Contains("XM109", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Auto-5", StringComparison.OrdinalIgnoreCase))
+            return ActionType.ShortRecoilBarrel;
+        if (name.Contains("AA-12", StringComparison.OrdinalIgnoreCase) || name.Contains("AA12", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Ultimax", StringComparison.OrdinalIgnoreCase))
+            return ActionType.ConstantRecoil;
         if (bolt || wc.Equals("sniperRifle", StringComparison.OrdinalIgnoreCase)
             || name.Contains("MP-18", StringComparison.OrdinalIgnoreCase))
             return ActionType.BoltAction;
