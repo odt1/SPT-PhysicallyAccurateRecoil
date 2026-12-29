@@ -92,6 +92,7 @@ public readonly struct SanitizedAmmoResult
     public readonly double WadGrams;
     public readonly bool WasSanitized;
     public readonly string RuleTag;
+    public readonly double EffectiveVelocityMps;
 
     public SanitizedAmmoResult(
         double ejectaKg,
@@ -99,7 +100,8 @@ public readonly struct SanitizedAmmoResult
         double sanitizedProjectileGrams,
         double wadGrams,
         bool wasSanitized,
-        string ruleTag)
+        string ruleTag,
+        double effectiveVelocityMps = 0.0)
     {
         EjectaKg = ejectaKg;
         PowderKg = powderKg;
@@ -107,6 +109,7 @@ public readonly struct SanitizedAmmoResult
         WadGrams = wadGrams;
         WasSanitized = wasSanitized;
         RuleTag = ruleTag;
+        EffectiveVelocityMps = effectiveVelocityMps;
     }
 }
 
@@ -215,7 +218,7 @@ public static class BallisticCatalog
             isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 2150.0, maxPowderMassG: 2.40,
             energyCapMinMassG: 22.0),
         new("Caliber11x33R", ".44 Mag", new[] { "11x33" },
-            defaultBulletMassG: 15.55, defaultVelocityMps: 430.0, defaultCartridgeWeightKg: 0.024, defaultDiameterMm: 10.90,
+            defaultBulletMassG: 15.55, defaultVelocityMps: 445.0, defaultCartridgeWeightKg: 0.024, defaultDiameterMm: 10.90,
             isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 2400.0, maxPowderMassG: 1.75,
             minPlausibleDiameterMm: 10.50),
         new("Caliber9x33R", ".357 Mag", new[] { "9x33" },
@@ -315,7 +318,7 @@ public static class AmmoDataSanitizer
             double wadOvr = SafeMath.FiniteClamp(ammo.WadMassGrams, 0.0, 10.0, 0.0);
             double ejKgOvr = SafeMath.Clamp((ammo.OverrideEjectaGrams.Value + wadOvr) * 1e-3, 0.0005, 0.200);
             double mpOvr = ComputePowderKg(ejKgOvr, v, isShotgun, hasCalSpec, in spec, out _);
-            return new SanitizedAmmoResult(ejKgOvr, mpOvr, ammo.OverrideEjectaGrams.Value, wadOvr, false, string.Empty);
+            return new SanitizedAmmoResult(ejKgOvr, mpOvr, ammo.OverrideEjectaGrams.Value, wadOvr, false, string.Empty, v);
         }
 
         double rawG = bm * count;
@@ -375,7 +378,7 @@ public static class AmmoDataSanitizer
             double powderKg = ComputePowderKg(ejectaKg, v, isShotgun: true, hasCalSpec, in spec, out bool powClamped);
             if (powClamped)
                 ruleTag = AppendTag(ruleTag, "pow-cap");
-            return new SanitizedAmmoResult(ejectaKg, powderKg, rawG, wadG, !string.IsNullOrEmpty(ruleTag), ruleTag);
+            return new SanitizedAmmoResult(ejectaKg, powderKg, rawG, wadG, !string.IsNullOrEmpty(ruleTag), ruleTag, v);
         }
 
         // --- Non-shotgun cartridges ---
@@ -404,17 +407,27 @@ public static class AmmoDataSanitizer
                 ruleTag = AppendTag(ruleTag, "proj-mass-cap");
             }
 
-            // Rule 3: Wrong-caliber diameter copy-paste under-mass guard
-            // Catches BSG .45 Match/RIP cloned from 9x19 (Dia=9.00mm, BM=7.46g) & WTT .44 Mag cloned from .357 (Dia=10.09mm, BM=10.2g)
+            // Rule 3: Wrong-caliber diameter copy-paste under-mass (and cloned under-velocity) guard.
+            // Catches BSG .45 Match/RIP cloned from 9x19 (Dia=9.00mm, BM=7.46g) & WTT .44 Mag cloned from .357
+            // (Dia=10.09mm, BM=10.2g, Weight=20g, v=369 m/s). Restores the true caliber baseline mass (not a fraction
+            // of a likewise-cloned shell weight) and floors non-subsonic cloned velocity before powder estimation.
             if (spec.MinPlausibleDiameterMm > 0.0
                 && dia > 1.0 && dia < spec.MinPlausibleDiameterMm
                 && rawG < spec.DefaultBulletMassG * 0.72)
             {
-                double estG = shellG > spec.DefaultBulletMassG
-                    ? SafeMath.Clamp(shellG * 0.65, spec.DefaultBulletMassG * 0.72, spec.DefaultBulletMassG)
-                    : spec.DefaultBulletMassG;
-                rawG = estG;
+                rawG = spec.DefaultBulletMassG;
                 ruleTag = AppendTag(ruleTag, "cal-clone-under");
+
+                bool looksSubsonic = ContainsIgnoreCase(name, "subsonic")
+                    || ContainsIgnoreCase(name, "whisper")
+                    || ContainsIgnoreCase(name, "quiet")
+                    || ContainsIgnoreCase(name, " us")
+                    || ContainsIgnoreCase(name, "ус");
+                if (!looksSubsonic && spec.DefaultVelocityMps > 0.0 && v < spec.DefaultVelocityMps * 0.90)
+                {
+                    v = spec.DefaultVelocityMps;
+                    ruleTag = AppendTag(ruleTag, "vel-floor");
+                }
             }
 
             // Rule 4: Physical case-energy upper mass conservation guard: m_eff = min(m, 2 * E_max / v^2)
@@ -438,7 +451,7 @@ public static class AmmoDataSanitizer
         if (powderCapped)
             ruleTag = AppendTag(ruleTag, "pow-cap");
 
-        return new SanitizedAmmoResult(ejKg, powKg, rawG, 0.0, !string.IsNullOrEmpty(ruleTag), ruleTag);
+        return new SanitizedAmmoResult(ejKg, powKg, rawG, 0.0, !string.IsNullOrEmpty(ruleTag), ruleTag, v);
     }
 
     private static double ComputePowderKg(

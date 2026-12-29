@@ -103,8 +103,10 @@ public static class PhysicsSynthesizer
             weaponMassKg = Math.Max(0.45, coreMassKg + handguardWt + bipodWt + frontAccWt + opticWt + effBarrelWt + muzzleWt + stockWt + ammoMassKg);
         }
 
-        // 2. Unified Muzzle Velocity
-        double baseAmmoVel = SafeMath.FiniteClamp(ammo.InitialSpeedMps, 40.0, 1800.0, 400.0);
+        // 2. Condition-Gated Ammo Sanitizer & Unified Muzzle Velocity
+        SanitizedAmmoResult san = ammo.EvaluateSanitized();
+        double rawAmmoVel = SafeMath.FiniteClamp(ammo.InitialSpeedMps, 40.0, 1800.0, 400.0);
+        double baseAmmoVel = san.EffectiveVelocityMps > 0.0 ? san.EffectiveVelocityMps : rawAmmoVel;
         double actualV;
         if (mods.UseDirectLiveTotals)
         {
@@ -117,8 +119,7 @@ public static class PhysicsSynthesizer
             actualV = SafeMath.Clamp(baseAmmoVel * baseVelMult * Math.Pow(sliderRatio, 0.14), 60.0, 1800.0);
         }
 
-        // 3. Bullet + Propellant Gas Momentum (condition-gated sanitizer + smooth C^1 gas ramps)
-        SanitizedAmmoResult san = ammo.EvaluateSanitized();
+        // 3. Bullet + Propellant Gas Momentum (smooth C^1 gas ramps)
         double mB = san.EjectaKg;
         double mP = san.PowderKg;
         double pBullet = mB * actualV;
@@ -499,7 +500,7 @@ public static class PhysicsSynthesizer
                 {
                     StockType.Inline => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.028) * 0.22, -0.0015, 0.003),
                     StockType.WireOrFolding => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.042) * 0.25, -0.004, 0.005),
-                    _ => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.036) * 0.36, -0.005, 0.009),
+                    _ => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.036) * 0.36, -0.005, 0.0068),
                 };
                 baseBoreOffset += dropTrim;
             }

@@ -560,6 +560,39 @@ internal static class InvariantAuditor
                 $"Obrez(2.2kg duplet): HandZ={maxZMm:F1}mm (<=105.5), Shock={maxShockDeg:F2}d (<=5.8), HandP={maxHandPDeg:F1}d (<=32.5), Split={endSplit:F3}d");
         }
 
+        // 24. Cloned .44 Magnum Mass/Velocity Restoration & Lever-Action Bore Height (M1894 regression)
+        {
+            var m1894Spec = new WeaponArchetype { Name = "Marlin1894", Action = ActionType.BoltAction, Rpm = 100, BoreOffsetInlineM = 0.020, BcgMassKg = 0.0, RefBarrelLengthIn = 16.0, DefaultStockType = StockType.DropComb, HasIntegralStock = true };
+            var wtt44Xp = new AmmoPhysicsInput { Name = ".44 Magnum Xtreme Penetrator", Caliber = "Caliber11x33R", BulletMassGrams = 10.15, InitialSpeedMps = 369.0, CartridgeWeightKg = 0.020, BulletDiameterMm = 10.09 };
+            var sub44 = new AmmoPhysicsInput { Name = ".44 Magnum Subsonic", Caliber = "Caliber11x33R", BulletMassGrams = 15.55, InitialSpeedMps = 310.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 10.90 };
+            var m1894Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, DirectSpeedFactor = 1.142, TotalWeaponWeightKg = 4.16,
+                BarrelLengthIn = 16.0, PresetBarrelLengthIn = 16.0, RefBarrelLengthIn = 16.0,
+                MuzzleType = MuzzleType.Compensator, MuzzleRecoilPct = -5.0,
+                StockType = StockType.DropComb, StockRecoilPct = -18.0, HasButtpad = true,
+                MeasuredButtpadDropM = 0.074, HandguardReachM = 0.23, TotalErgonomics = 43
+            };
+            var san44 = wtt44Xp.EvaluateSanitized();
+            var sanSub = sub44.EvaluateSanitized();
+            var simM1894 = new RecoilSimulator(m1894Spec, wtt44Xp, m1894Mods, seed: 24);
+            simM1894.Operator.Stance = Stance.Standing;
+            simM1894.Operator.Ads = true;
+            simM1894.FireShot();
+            for (int t = 0; t < 200; t++) simM1894.Step(0.005, isTriggerHeld: false);
+            double climbDeg = simM1894.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+            double hMm = simM1894.Snapshot.BoreOffsetM * 1000.0;
+            bool ok = san44.SanitizedProjectileGrams >= 15.0
+                && san44.PowderKg >= 0.00125
+                && san44.EffectiveVelocityMps >= 440.0
+                && !sanSub.WasSanitized
+                && simM1894.Snapshot.TotalImpulseNs >= 9.0
+                && hMm <= 34.0
+                && climbDeg >= 1.10;
+            Record("Cloned .44 Mag Mass/Velocity & Lever Bore Height (M1894)", ok,
+                $"M1894(.44XP): m={san44.SanitizedProjectileGrams:F2}g pow={san44.PowderKg * 1000:F2}g v0={san44.EffectiveVelocityMps:F0}m/s p={simM1894.Snapshot.TotalImpulseNs:F2}Ns h={hMm:F1}mm Climb={climbDeg:F2}d (subsonic untouched={!sanSub.WasSanitized})");
+        }
+
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");
         return (strict && failed > 0) ? 1 : 0;
     }
