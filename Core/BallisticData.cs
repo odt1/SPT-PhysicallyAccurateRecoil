@@ -429,9 +429,11 @@ public static class AmmoDataSanitizer
                 rawG = shellG > 15.0 ? SafeMath.Clamp(shellG * fillFrac, 12.0, 62.0) : 26.0;
                 ruleTag = wasTypo ? "sg-pellet-typo" : "sg-pellet-cap";
             }
-            else if (shellG > 15.0 && rawG > 0.85 * shellG)
+            else if (shellG > 15.0 && rawG > 0.78 * shellG)
             {
-                // Guard shells where BSG put full shell mass into BulletMassGram (e.g. 23x75 Barrikada 80g -> ~52g steel slug).
+                // Guard shells where BSG put full shell or impossible sabot mass into BulletMassGram
+                // (e.g. 23x75 Barrikada 80g/80g -> 52g, 12/70 .50 BMG sabot 45g/55g = 81.8% -> 35.8g,
+                // while preserving real heavy 12ga slugs like Grizzly-40 40g/55g = 72.7% and Lead 36.6g/50g = 73.2%).
                 rawG = SafeMath.Clamp(shellG * 0.65, 18.0, 60.0);
                 ruleTag = "sg-shell-in-bullet";
             }

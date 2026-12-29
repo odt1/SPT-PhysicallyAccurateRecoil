@@ -185,6 +185,8 @@ public static class PhysicsSynthesizer
         double comYMeters = 0.0;
         double comZMeters = 0.0;
         double scaledAboveBoreMy = 0.0;
+        double scaledAboveBoreMyy = 0.0;
+        double scaledAboveBoreMassKg = 0.0;
         bool usedMeasured3DMass = false;
         double baseInlineOffsetEst = SafeMath.FiniteClamp(spec.BoreOffsetInlineM, 0.005, 0.065, 0.019);
         double yPivotEst = -(unstockedPistol
@@ -265,6 +267,12 @@ public static class PhysicsSynthesizer
                     : 1.0;
                 double scaledModMass = m3.FixedModMassKg * modScale;
                 scaledAboveBoreMy = m3.AboveBoreMy * modScale;
+                scaledAboveBoreMassKg = m3.AboveBoreMassKg * modScale;
+                scaledAboveBoreMyy = m3.AboveBoreMyy > 0.0
+                    ? (m3.AboveBoreMyy * modScale)
+                    : ((scaledAboveBoreMassKg > 0.05 && scaledAboveBoreMy > 0.0)
+                        ? ((scaledAboveBoreMy * scaledAboveBoreMy) / scaledAboveBoreMassKg)
+                        : 0.0);
                 double remCore = Math.Max(0.25, weaponMassKg - scaledModMass - ammoMassKg);
 
                 double xCore = m3.HasMeasuredReceiver ? SafeMath.FiniteClamp(m3.ReceiverX, -0.08, 0.08, 0.0) : 0.0;
@@ -570,19 +578,29 @@ public static class PhysicsSynthesizer
                 double topRefNm = 3.6 + Math.Max(0.0, weaponMassKg - 8.5) * 0.55;
                 double comTopLoad = (weaponMassKg * 9.81 * Math.Max(0.0, yAboveSupport - 0.008) / topRefNm) * aboveGearBlend;
                 // Measure dedicated above-bore gear torque separately so a heavy lower chassis (e.g. Pro700)
-                // cannot mask a multi-kilogram optic tower perched 8-12 cm above the bore centerline.
+                // cannot mask a multi-kilogram optic tower perched 8-12 cm above the bore centerline, while
+                // normalizing by mass-scaled topRefNm so a single normal scope on a 15-17 kg AMR stays realistic.
                 double aboveStackLoad = (usedMeasured3DMass && scaledAboveBoreMy > 0.0 && excessAboveKg > 1e-4)
-                    ? (Math.Max(0.0, scaledAboveBoreMy * 9.81 - 0.55) / 3.6)
+                    ? (Math.Max(0.0, scaledAboveBoreMy * 9.81 - 0.55) / topRefNm)
                     : 0.0;
                 double topTorqueLoad = Math.Max(comTopLoad, aboveStackLoad);
-                double rollRef = 0.012 + weaponMassKg * 0.0038;
-                double rollBulkExcess = Math.Max(0.0, iRoll - rollRef);
+                // Measure roll-bulk strictly from above-bore mass inertia (never whole-gun iRoll, which includes
+                // stabilizing below-bore magazines & bipods such as a 2.1 kg .50 BMG box mag!).
+                double yOptFallback = 0.072 + Math.Min(0.075, Math.Max(0.0, aboveMassKg - 0.70) * 0.032);
+                double effAboveMyy = scaledAboveBoreMyy > 0.0
+                    ? scaledAboveBoreMyy
+                    : (aboveMassKg * yOptFallback * yOptFallback);
+                double aboveRollI = usedMeasured3DMass
+                    ? (effAboveMyy + opticWt * 0.0035)
+                    : (opticWt * (yOptFallback * yOptFallback + 0.004));
+                double aboveRollRef = 0.010 + Math.Max(0.0, weaponMassKg - 8.5) * 0.0012;
+                double rollBulkExcess = Math.Max(0.0, aboveRollI - aboveRollRef);
                 double topBlend = Math.Max(
                     SafeMath.Clamp((yAboveSupport - 0.008) / 0.022, 0.0, 1.0) * aboveGearBlend,
                     SafeMath.Clamp(excessAboveKg / 0.80, 0.0, 1.0));
                 double opticStackLoad = excessAboveKg * 0.42;
                 topHeavyLoad = SafeMath.Clamp(
-                    (topTorqueLoad + opticStackLoad + (rollBulkExcess / 0.052) * topBlend) * balanceScale,
+                    (topTorqueLoad + opticStackLoad + (rollBulkExcess / 0.042) * topBlend) * balanceScale,
                     0.0, 1.0);
             }
 

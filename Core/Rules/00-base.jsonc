@@ -170,9 +170,10 @@
 
     "rubberButtpads": [
       "butt_pad", "buttpad", "butt pad",
-      "recoil_pad", "recoil pad",
+      "recoil_pad", "recoil pad", "recoilpad",
       "recoil reducing", "recoil-reducing",
-      "butt_extension", "6g15u", "st_ef74"
+      "butt_extension", "6g15u", "st_ef74",
+      "накладка на приклад", "тыльник", "затыльник"
     ],
 
     "hydraulicBufferTubes": [

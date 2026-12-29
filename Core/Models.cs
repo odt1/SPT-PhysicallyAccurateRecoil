@@ -273,6 +273,7 @@ public readonly struct MassDistribution3D
     public readonly double ReceiverZ;
     public readonly double AboveBoreMassKg;
     public readonly double AboveBoreMy;
+    public readonly double AboveBoreMyy;
     public readonly double BelowBoreMassKg;
     public readonly double OffAxisMassKg;
     public readonly bool HasSideRailMx;
@@ -299,7 +300,8 @@ public readonly struct MassDistribution3D
         double receiverY = -0.015,
         bool hasSideRailMx = false,
         double sideRailMx = 0.0,
-        double aboveBoreMy = 0.0)
+        double aboveBoreMy = 0.0,
+        double aboveBoreMyy = 0.0)
     {
         HasMeasured3D = (measuredModCount > 0 && fixedModMassKg > 0.01) || hasMeasuredReceiver;
         MeasuredModCount = measuredModCount;
@@ -319,6 +321,7 @@ public readonly struct MassDistribution3D
         ReceiverZ = receiverZ;
         AboveBoreMassKg = aboveBoreMassKg;
         AboveBoreMy = aboveBoreMy;
+        AboveBoreMyy = aboveBoreMyy;
         BelowBoreMassKg = belowBoreMassKg;
         OffAxisMassKg = offAxisMassKg;
         HasSideRailMx = hasSideRailMx;

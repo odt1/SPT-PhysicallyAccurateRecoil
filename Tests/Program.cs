@@ -717,7 +717,7 @@ internal static class Program
         var sBp = PhysicsSynthesizer.Synthesize(bpSpec, m4Ammo, eqMods);
         Assert(sBp.PitchInertia < sConv.PitchInertia * 0.88, $"Bullpup I_p ({sBp.PitchInertia:F3}) must be lower than conventional ({sConv.PitchInertia:F3})");
 
-        // Real raid MDR 7.62 bare bullpup: I_p >= 0.50 (not lighter than 11" 416!) and 15-rd bare .308 climb in [0.40..0.95] deg/rd
+        // Real raid MDR 7.62 bare bullpup: I_p >= 0.50 (not lighter than 11" 416!) and 15-rd bare .308 climb in [0.65..1.35] deg/rd
         var mdrSpec = new WeaponArchetype { Name = "MDR 7.62", Action = ActionType.ShortStrokePiston, Rpm = 650, IsBullpup = true, BoreOffsetInlineM = 0.021, BcgMassKg = 0.48, BcgHeightOffsetM = 0.006, RefBarrelLengthIn = 20.0 };
         var m62Ammo = new AmmoPhysicsInput { Caliber = "Caliber762x51", BulletMassGrams = 9.20, InitialSpeedMps = 820.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 };
         var mdrMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 5.32, DirectSpeedFactor = 1.0, BarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0, BarrelWeightKg = 0.76, MuzzleType = MuzzleType.Bare, MuzzleRecoilPct = 0.0, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.45, HandguardReachM = 0.208, TotalErgonomics = 57.0, AmmoMassKg = 0.44 };
@@ -726,7 +726,7 @@ internal static class Program
         double mdrMaxHP = 0, mdrMaxZ = 0, mdrCam = 0;
         foreach (var s in mdrSamples) { mdrMaxHP = Math.Max(mdrMaxHP, s.HandPitchDeg); mdrMaxZ = Math.Max(mdrMaxZ, s.HandPosZMeters * 1000.0); mdrCam += s.DeltaCamPitchDeg; }
         Assert(mdrSnap.PitchInertia >= 0.50 && mdrSnap.PitchInertia <= 0.72, $"MDR 7.62 I_p should sit in [0.50..0.72], got {mdrSnap.PitchInertia:F3}");
-        Assert(mdrCam / 15.0 >= 0.40 && mdrCam / 15.0 <= 0.95, $"MDR 7.62 bare .308 climb/rd should sit in [0.40..0.95]d/rd, got {mdrCam / 15.0:F2}d/rd");
+        Assert(mdrCam / 15.0 >= 0.65 && mdrCam / 15.0 <= 1.35, $"MDR 7.62 bare .308 climb/rd should sit in [0.65..1.35]d/rd, got {mdrCam / 15.0:F2}d/rd");
 
         // Real raid Stockless SR-3M (9x39 FMJ, 900 RPM, NoStock): rowdy vs stocked, never +65 deg sky-stare!
         var sr3mSpec = new WeaponArchetype { Name = "SR-3M", Action = ActionType.LongStrokePiston, Rpm = 900, BoreOffsetInlineM = 0.017, BcgMassKg = 0.42, BcgHeightOffsetM = 0.005, RefBarrelLengthIn = 7.9 };

@@ -752,7 +752,7 @@
     // PAR dynamic state (mirrors Core/RecoilSimulator.cs: 2-DOF reduced-mass + Hill muscle + Maxwell-Bingham + shoulder shove + visual sightHop)
     par: {
       z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0,
-      sightHop: 0, vsightHop: 0, activeP: 0, activeY: 0,
+      sightHop: 0, vsightHop: 0, activeP: 0, activeY: 0, sustShoulderN: 0,
       tp: 0, ty: 0, uncompP: 0, uncompY: 0, aimP: 0, aimY: 0, rawTp: 0, rawTy: 0,
       bcg: 0, firingTime: 0, idleTime: 99, burstShots: 0, pulledDeg: 0,
       pulses: [], shots: [], rawShots: [], trace: []
@@ -1194,14 +1194,13 @@
       const stanceY = r.stance === 'bipod' ? 0.10 : (r.stance === 'prone' ? 0.28 : (r.stance === 'crouched' ? 0.72 : 1.0));
       const gravSup = r.stance === 'standing' ? 1.0 : (r.stance === 'crouched' ? 0.45 : 0.0);
       const stamN = state.parStam / 80;
-      const aimK = r.ads ? 1.0 : 0.74;
-      const aimY = r.ads ? 1.0 : 1.22;
-      const moveY = r.move === 'back' ? 1.56 : (r.move === 'fwd' ? 1.13 : (r.move === 'strafe' ? 1.28 : 1.0));
+      const postK = (r.ads ? 0.0 : 0.32) + (r.move === 'back' ? 0.40 : (r.move !== 'still' ? 0.28 : 0.0)) + 0.45 * (1.0 - stamN);
+      const postY = (r.ads ? 0.0 : 0.22) + (r.move === 'back' ? 0.61 : (r.move === 'fwd' ? 0.13 : (r.move === 'strafe' ? 0.28 : 0.0))) + 0.28 * (1.0 - stamN);
       const torsoBrace = r.move === 'back' ? 0.72 : (r.move === 'fwd' ? 0.92 : (r.move === 'strafe' ? 0.85 : 1.0));
 
-      const kM = stanceK * aimK * (0.60 + 0.40 * stamN);
-      const cM = stanceC;
-      const yM = stanceY * aimY * moveY * (1.30 - 0.30 * stamN);
+      const kM = stanceK * clamp(1.0 / (1.0 + postK), 0.42, 1.0);
+      const cM = stanceC * clamp(1.0 / (1.0 + (r.ads ? 0.0 : 0.11) + (r.move !== 'still' ? 0.11 : 0.0) + 0.18 * (1.0 - stamN)), 0.68, 1.0);
+      const yM = stanceY * clamp(1.0 + postY / (1.0 + 0.34 * postY), 1.0, 1.90);
       const braceMargin = clamp(1.0 - gravSup * (0.45 * r.standingOverload + 0.34 * r.topHeavy + 0.32 * r.railClutter), 0.46, 1.0);
 
       const unstockedPistol = Boolean(r.pr.isPistol) && !r.hasStock;
@@ -1239,8 +1238,10 @@
       const iY = iCmY + reducedMass * zCm * zCm + armYawI * stanceM;
       const iR = r.iRoll + 0.015 * stanceM;
 
+      const lowKReturnComp = (!unstockedPistol && !stocklessCarbine && iP > 1.35 && kM < 0.85)
+        ? (0.85 / Math.max(0.35, kM)) : 1.0;
       const heavyReturnScale = (!unstockedPistol && !stocklessCarbine && iP > 1.35)
-        ? (1.0 + (iP / 1.35 - 1.0) * 0.96) : 1.0;
+        ? (1.0 + (iP / 1.35 - 1.0) * 0.96) * lowKReturnComp : 1.0;
       const armDamp = 1.0 + (r.arm.dampEff - 1.0) * (r.stance === 'bipod' ? 0.5 : 1.0);
 
       // Nonlinear collarbone soft-tissue compression + damped zStopTerm wall above 56 mm
@@ -1294,13 +1295,16 @@
       const braceEta = 0.65 + 0.35 * braceMargin;
       const yawBraceMargin = Math.max(0.68, braceMargin);
       const yawBraceEta = 0.65 + 0.35 * yawBraceMargin;
-      const etaBaseP = (unstockedPistol ? 2.15 * 1.65 : (stocklessCarbine ? 2.15 * 1.52 * braceEta : 2.15 * braceEta)) * Math.pow(Math.max(0.30, ctrlP), 0.58);
-      const etaBaseY = (unstockedPistol ? 5.40 * 1.15 : (stocklessCarbine ? 5.40 * 0.95 * yawBraceEta : 5.40 * yawBraceEta)) * Math.pow(Math.max(0.30, ctrlY), 0.52);
+      const kMEta = kM >= 1.0 ? kM : Math.pow(Math.max(0.25, kM), 0.35);
+      const etaCtrlP = (ctrlP / Math.max(0.25, kM)) * kMEta;
+      const etaCtrlY = (ctrlY / Math.max(0.25, kM)) * kMEta;
+      const etaBaseP = (unstockedPistol ? 2.15 * 1.65 : (stocklessCarbine ? 2.15 * 1.52 * braceEta : 2.15 * braceEta)) * Math.pow(Math.max(0.30, etaCtrlP), 0.58);
+      const etaBaseY = (unstockedPistol ? 5.40 * 1.15 : (stocklessCarbine ? 5.40 * 0.95 * yawBraceEta : 5.40 * yawBraceEta)) * Math.pow(Math.max(0.30, etaCtrlY), 0.52);
       const etaP = etaBaseP / stanceYieldMult;
       const etaY = etaBaseY / stanceYieldMult;
 
-      const tauYieldP = (unstockedPistol ? 1.35 : (stocklessCarbine ? 0.64 * braceMargin : 0.56 * braceMargin)) * torsoBrace * (0.75 + 0.25 * kM) * (0.46 + 0.54 * clamp(ctrlP, 0.35, 2.4));
-      const tauYieldY = (unstockedPistol ? 1.80 : (stocklessCarbine ? 0.95 * yawBraceMargin : 0.38 * yawBraceMargin)) * torsoBrace * (0.75 + 0.25 * kM) * (0.50 + 0.50 * clamp(ctrlY, 0.35, 2.4));
+      const tauYieldP = (unstockedPistol ? 1.35 : (stocklessCarbine ? 0.64 * braceMargin : 0.56 * braceMargin)) * torsoBrace * (0.75 + 0.25 * kM) * (0.46 + 0.54 * clamp(etaCtrlP, 0.35, 2.4));
+      const tauYieldY = (unstockedPistol ? 1.80 : (stocklessCarbine ? 0.95 * yawBraceMargin : 0.38 * yawBraceMargin)) * torsoBrace * (0.75 + 0.25 * kM) * (0.50 + 0.50 * clamp(etaCtrlY, 0.35, 2.4));
       const creepP = unstockedPistol ? 0.16 : (stocklessCarbine ? (0.28 + 0.14 * (1.0 - braceMargin)) : (0.32 + 0.18 * (1.0 - braceMargin)));
       const creepY = unstockedPistol ? 0.18 : (stocklessCarbine ? 0.24 : 0.32);
 
@@ -1323,17 +1327,27 @@
         ? (state.par.vz * zRockFrac * (unstockedPistol ? 0.42 : (stocklessCarbine ? 0.92 : 0.56)) * stanceRockScale) : 0.0;
 
       let sightHopDrive = 0.0;
+      const fRearwardStatic = Math.max(0, kZSoft * state.par.z);
+      state.par.sustShoulderN += (fRearwardStatic - state.par.sustShoulderN) * (h / 0.14);
+      const groundBraceMult = isSupported ? (1.0 / Math.max(0.40, Math.sqrt(Math.max(0.05, yM)))) : 1.0;
+      const postureBrace = torsoBrace * groundBraceMult * (0.60 + 0.40 * braceMargin) * Math.sqrt(Math.max(0.35, kM));
+      if (!unstockedPistol && !stocklessCarbine && state.par.sustShoulderN > 1.0) {
+        const fLeanExcess = Math.max(0, state.par.sustShoulderN - 92.0 * postureBrace);
+        if (fLeanExcess > 0) {
+          torsoRockVelP += (75.0 * Math.tanh(fLeanExcess / 75.0) / 350.0) * stanceRockScale;
+        }
+      }
       if (state.par.z > 0 && (!unstockedPistol || state.par.vz > 0)) {
         const fShoulder = Math.max(0, kZSoft * state.par.z + 0.50 * cZSoft * state.par.vz);
-        const groundBraceMult = isSupported ? (1.0 / Math.max(0.40, Math.sqrt(Math.max(0.05, yM)))) : 1.0;
         const fBraceBase = unstockedPistol ? 140.0 : (stocklessCarbine ? (state.par.vz > 0 ? 155.0 : 205.0) : 230.0);
-        const fBrace = fBraceBase * torsoBrace * Math.sqrt(Math.max(0.35, kM)) * groundBraceMult * (0.60 + 0.40 * braceMargin);
+        const fBrace = fBraceBase * postureBrace;
         const fExcess = Math.max(0, fShoulder - fBrace);
         if (fExcess > 0) {
-          const fShoveEff = 280.0 * Math.tanh(fExcess / 280.0);
+          const shoveCap = (!unstockedPistol && !stocklessCarbine) ? 250.0 : 280.0;
+          const fShoveEff = shoveCap * Math.tanh(fExcess / shoveCap);
           torsoRockVelP += (fShoveEff / 145.0) * stanceRockScale;
           if (!unstockedPistol && !stocklessCarbine && state.par.vz > 0) {
-            sightHopDrive = Math.min(0.11, (fShoveEff / 280.0) * 0.070 * clamp(stanceYieldMult, 0.12, 1.65));
+            sightHopDrive = Math.min(0.11, (fShoveEff / shoveCap) * 0.070 * clamp(stanceYieldMult, 0.12, 1.65));
           }
         }
       }
@@ -2086,7 +2100,7 @@
   function resetSim() {
     state.par = {
       z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0,
-      sightHop: 0, vsightHop: 0, activeP: 0, activeY: 0,
+      sightHop: 0, vsightHop: 0, activeP: 0, activeY: 0, sustShoulderN: 0,
       tp: 0, ty: 0, uncompP: 0, uncompY: 0, aimP: 0, aimY: 0, rawTp: 0, rawTy: 0,
       bcg: 0, firingTime: 0, idleTime: 99, burstShots: 0, pulledDeg: 0,
       pulses: [], shots: [], rawShots: [], trace: []
@@ -2139,7 +2153,7 @@
     try {
       state.par = {
         z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0,
-        sightHop: 0, vsightHop: 0, activeP: 0, activeY: 0,
+        sightHop: 0, vsightHop: 0, activeP: 0, activeY: 0, sustShoulderN: 0,
         tp: 0, ty: 0, uncompP: 0, uncompY: 0, aimP: 0, aimY: 0, rawTp: 0, rawTy: 0,
         bcg: 0, firingTime: 0, idleTime: 99, burstShots: 0, pulledDeg: 0,
         pulses: [], shots: [], rawShots: [], trace: []

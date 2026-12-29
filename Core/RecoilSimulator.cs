@@ -85,6 +85,7 @@ public sealed class RecoilSimulator
     private int _burstShotCount;
     private double _activePitchEffort;
     private double _activeYawEffort;
+    private double _sustainedShoulderN;
 
     // Last diagnostics (zero-allocation per-step / per-filter telemetry for Debug HUD Visualizer)
     public double LastForceZ { get; private set; }
@@ -234,6 +235,7 @@ public sealed class RecoilSimulator
         _burstShotCount = 0;
         _activePitchEffort = 0.0;
         _activeYawEffort = 0.0;
+        _sustainedShoulderN = 0.0;
         LastForceZ = 0.0;
         LastStage1N = 0.0;
         LastStage2N = 0.0;
@@ -271,6 +273,7 @@ public sealed class RecoilSimulator
         _burstShotCount = 0;
         _activePitchEffort = 0.0;
         _activeYawEffort = 0.0;
+        _sustainedShoulderN = 0.0;
         LastStepPhysYieldPitchDeg = 0.0;
         LastStepPhysYieldYawDeg = 0.0;
         LastStepAutoCompPitchDeg = 0.0;
@@ -335,12 +338,20 @@ public sealed class RecoilSimulator
             yM = SafeMath.Clamp(Math.Pow(Math.Max(0.05, yM), stanceScale), 0.04, 1.6);
         }
 
+        // Combine everyday standing posture penalties (Hip-fire, Movement, Low Stamina) harmonically
+        // instead of raw triple products so individual penalties remain crisp (~0.75-0.78x) while stacked
+        // moving hipfire at mid/low stamina never collapses kM to 0.30-0.45x and explodes recoil 3.2x.
+        double postM = 0.0;
+        double postK = 0.0;
+        double postC = 0.0;
+        double postY = 0.0;
+
         if (!Operator.Ads)
         {
-            mM *= SafeMath.Clamp(1.0 - 0.28 * hipScale, 0.45, 1.0);
-            kM *= SafeMath.Clamp(1.0 - 0.26 * hipScale, 0.45, 1.0);
-            cM *= SafeMath.Clamp(1.0 - 0.10 * hipScale, 0.70, 1.0);
-            yM *= SafeMath.Clamp(1.0 + 0.22 * hipScale, 1.0, 1.65);
+            postM += SafeMath.Clamp(0.35 * hipScale, 0.0, 1.0);
+            postK += SafeMath.Clamp(0.32 * hipScale, 0.0, 1.0);
+            postC += SafeMath.Clamp(0.11 * hipScale, 0.0, 0.40);
+            postY += SafeMath.Clamp(0.22 * hipScale, 0.0, 0.65);
         }
         double moveFactor = SafeMath.FiniteClamp(Operator.MoveSpeedFactor, 0.0, 1.0, 0.0);
         if (moveFactor > 0.01)
@@ -350,14 +361,27 @@ public sealed class RecoilSimulator
             double fwdMag = Math.Max(0.0, fwdNorm);
             double backMag = Math.Max(0.0, -fwdNorm);
 
-            double dirYieldAdj = 1.0 + (0.26 * backMag - 0.12 * fwdMag) * moveScale;
-            double dirBraceAdj = 1.0 - 0.10 * backMag * moveScale;
-
-            mM *= SafeMath.Clamp((1.0 - 0.18 * mv) * dirBraceAdj, 0.48, 1.0);
-            kM *= SafeMath.Clamp((1.0 - 0.24 * mv) * dirBraceAdj, 0.42, 1.0);
-            cM *= SafeMath.Clamp(1.0 - 0.10 * mv, 0.72, 1.0);
-            yM *= SafeMath.Clamp((1.0 + 0.28 * mv) * dirYieldAdj, 1.0, 2.05);
+            double backAdd = 0.12 * backMag * moveScale;
+            postM += SafeMath.Clamp(0.20 * mv + backAdd, 0.0, 0.90);
+            postK += SafeMath.Clamp(0.28 * mv + backAdd, 0.0, 1.00);
+            postC += SafeMath.Clamp(0.11 * mv, 0.0, 0.38);
+            double mvYield = (1.0 + 0.28 * mv) * (1.0 + (0.26 * backMag - 0.12 * fwdMag) * moveScale) - 1.0;
+            postY += SafeMath.Clamp(mvYield, 0.0, 0.95);
         }
+        double st = SafeMath.FiniteClamp(Operator.Stamina, 0.0, 1.0, 1.0);
+        double fatigue = 1.0 - st;
+        if (fatigue > 1e-4)
+        {
+            postK += 0.45 * fatigue;
+            postC += 0.18 * fatigue;
+            postY += 0.28 * fatigue;
+        }
+
+        if (postM > 0.0) mM *= SafeMath.Clamp(1.0 / (1.0 + postM), 0.45, 1.0);
+        if (postK > 0.0) kM *= SafeMath.Clamp(1.0 / (1.0 + postK), 0.42, 1.0);
+        if (postC > 0.0) cM *= SafeMath.Clamp(1.0 / (1.0 + postC), 0.68, 1.0);
+        if (postY > 0.0) yM *= SafeMath.Clamp(1.0 + postY / (1.0 + 0.34 * postY), 1.0, 1.90);
+
         if (Operator.IsAirborne)
         {
             mM *= SafeMath.Clamp(1.0 - 0.36 * Math.Max(0.5, moveScale), 0.40, 1.0);
@@ -376,10 +400,6 @@ public sealed class RecoilSimulator
         {
             kM *= 0.64; cM *= 0.82; yM *= 1.35;
         }
-        double st = SafeMath.FiniteClamp(Operator.Stamina, 0.0, 1.0, 1.0);
-        kM *= 0.60 + 0.40 * st;
-        cM *= 0.84 + 0.16 * st;
-        yM *= 1.30 - 0.30 * st;
 
         double gravSupport = prof.RecoilGravitySupport;
         if (gravSupport > 0.0)
@@ -675,14 +695,17 @@ public sealed class RecoilSimulator
         effYawDisc *= liveArm.YawScatterMult;
         double hipScale = SafeMath.FiniteClamp(Multipliers.HipfirePenaltyScale, 0.0, 2.0, 1.0);
         double moveScale = SafeMath.FiniteClamp(Multipliers.MovementPenaltyScale, 0.0, 2.0, 1.0);
+        double yawPostureAdd = 0.0;
         if (!Operator.Ads)
-            effYawDisc *= SafeMath.Clamp(1.0 + 0.24 * hipScale, 1.0, 1.65);
+            yawPostureAdd += 0.14 * hipScale;
         double mv = SafeMath.FiniteClamp(Operator.MoveSpeedFactor, 0.0, 1.0, 0.0);
         if (mv > 0.01)
         {
             double strafeMag = Math.Abs(SafeMath.FiniteClamp(Operator.MoveStrafeFactor, -1.0, 1.0, 0.0));
-            effYawDisc *= SafeMath.Clamp(1.0 + (0.20 * mv + 0.28 * strafeMag) * moveScale, 1.0, 1.75);
+            yawPostureAdd += (0.11 * mv + 0.15 * strafeMag) * moveScale;
         }
+        if (yawPostureAdd > 0.0)
+            effYawDisc *= SafeMath.Clamp(1.0 + yawPostureAdd, 1.0, 1.60);
         if (Operator.IsAirborne)
             effYawDisc *= 1.45;
         if (Operator.IsBlindfiring)
@@ -1111,9 +1134,13 @@ public sealed class RecoilSimulator
 
         // Postural neuromuscular return stiffness boost for ultra-heavy rifles (I_p > 1.35 kg*m^2):
         // applied STRICTLY on downward/concentric return (returnBlendP / returnBlendY) so upward kick Peak HandP
-        // stays authentically free to jump on heavy .338 LM / .308 rifles while recovery still settles cleanly (EndSplit <= 0.05 deg)!
+        // stays authentically free to jump on heavy .338 LM / .308 / .50 BMG rifles while recovery still settles cleanly
+        // even during low-stamina moving hipfire (EndSplit <= 0.06 deg)!
+        double lowKReturnComp = (!unstockedPistol && !stocklessCarbine && iP > 1.35 && kM < 0.85)
+            ? (0.85 / Math.Max(0.35, kM))
+            : 1.0;
         double heavyReturnScale = (!unstockedPistol && !stocklessCarbine && iP > 1.35)
-            ? (1.0 + (iP / 1.35 - 1.0) * 0.96)
+            ? (1.0 + (iP / 1.35 - 1.0) * 0.96) * lowKReturnComp
             : 1.0;
 
         double armDamp = 1.0 + (liveArm.CombinedDampingMult - 1.0) * (Operator.Stance == Stance.BipodLoaded ? 0.5 : 1.0);
@@ -1187,10 +1214,15 @@ public sealed class RecoilSimulator
         double compliance = SafeMath.FiniteClamp(Operator.TorsoCompliance, 0.35, 2.0, 1.0);
         double stanceYieldMult = Math.Max(0.05, compliance * yM * physBrace / torsoBrace);
 
-        double ctrlEtaScaleP = Math.Pow(Math.Max(0.30, ctrlPitch), 0.58);
-        double ctrlEtaScaleY = Math.Pow(Math.Max(0.30, ctrlYaw), 0.52);
-        double ctrlYieldScaleP = 0.46 + 0.54 * SafeMath.Clamp(ctrlPitch, 0.35, 2.40);
-        double ctrlYieldScaleY = 0.50 + 0.50 * SafeMath.Clamp(ctrlYaw, 0.35, 2.40);
+        // Avoid double-counting posture degradations (kM < 1) inside torso viscosity etaP/etaY,
+        // because stanceYieldMult (yM) already carries the full posture torso-yield penalty.
+        double kMEta = kM >= 1.0 ? kM : Math.Pow(Math.Max(0.25, kM), 0.35);
+        double etaCtrlPitch = (ctrlPitch / Math.Max(0.25, kM)) * kMEta;
+        double etaCtrlYaw = (ctrlYaw / Math.Max(0.25, kM)) * kMEta;
+        double ctrlEtaScaleP = Math.Pow(Math.Max(0.30, etaCtrlPitch), 0.58);
+        double ctrlEtaScaleY = Math.Pow(Math.Max(0.30, etaCtrlYaw), 0.52);
+        double ctrlYieldScaleP = 0.46 + 0.54 * SafeMath.Clamp(etaCtrlPitch, 0.35, 2.40);
+        double ctrlYieldScaleY = 0.50 + 0.50 * SafeMath.Clamp(etaCtrlYaw, 0.35, 2.40);
 
         double braceEtaScale = 0.65 + 0.35 * braceMargin;
         double yawBraceMargin = Math.Max(0.68, braceMargin);
@@ -1255,27 +1287,49 @@ public sealed class RecoilSimulator
 
         double sightHopDrive = 0.0;
         // Unified rearward arm/shoulder-shove law across ALL weapon classes (monotonic human anatomy:
-        // 230 N shouldered lean-in > 155 N two-hand push-pull carbine > 140 N outstretched pistol grip):
-        // - Standard 9mm/.45 pistols stay below the ~140 N active outstretched-arm brace threshold,
-        //   while .50 AE Deagle & 12.7x55 RSh-12 (especially low-bore 6-o'clock RSh-12!) slam straight back!
+        // 230 N shouldered breakaway > 155 N two-hand push-pull carbine > 140 N outstretched pistol grip)
+        // plus sustained standing torso-sway lean-in rockback on shouldered rifles:
+        // By Newton's 2nd law, time-averaged shoulder force <kZ*z> = p * RPM/60 (conservation of momentum,
+        // invariant to front suppressor mass/I_p). Filtering through standing torso sway inertia (tau = 0.14 s)
+        // keeps single-shot bolts (Mosin/12ga) and all intermediate rifles/SMGs (<= 80 N) at 0% drift while
+        // sustained full-auto .308 / 6.8x51 / 7.62x54R (115-136 N continuous thrust) rocks the standing torso
+        // back past the ~92 N forward-lean equilibrium (and vanishes when prone/bipod groundBraceMult >= 2.0).
+        double fRearwardStatic = Math.Max(0.0, kZSoft * _z);
+        _sustainedShoulderN += (fRearwardStatic - _sustainedShoulderN) * (h / 0.14);
+
+        double groundBraceMult = prof.IsSupported ? (1.0 / Math.Max(0.40, Math.Sqrt(Math.Max(0.05, yM)))) : 1.0;
+        double postureBrace = torsoBrace * groundBraceMult * (0.60 + 0.40 * braceMargin) * Math.Sqrt(Math.Max(0.35, kM));
+
+        if (!unstockedPistol && !stocklessCarbine && _sustainedShoulderN > 1.0)
+        {
+            double fLean = 92.0 * postureBrace;
+            double fLeanExcess = Math.Max(0.0, _sustainedShoulderN - fLean);
+            if (fLeanExcess > 0.0)
+            {
+                double fLeanEff = 75.0 * Math.Tanh(fLeanExcess / 75.0);
+                torsoRockVelP += (fLeanEff / 350.0) * stanceRockScale;
+            }
+        }
+
         if (_z > 0.0 && (!unstockedPistol || _vz > 0.0))
         {
             double fShoulder = Math.Max(0.0, kZSoft * _z + 0.50 * cZSoft * _vz);
-            double groundBraceMult = prof.IsSupported ? (1.0 / Math.Max(0.40, Math.Sqrt(Math.Max(0.05, yM)))) : 1.0;
             double fBraceBase = unstockedPistol
                 ? 140.0
                 : (stocklessCarbine ? (_vz > 0.0 ? 155.0 : 205.0) : 230.0);
-            double fBrace = fBraceBase * torsoBrace * Math.Sqrt(Math.Max(0.35, kM)) * groundBraceMult * (0.60 + 0.40 * braceMargin);
+            double fBrace = fBraceBase * postureBrace;
             double fExcess = Math.Max(0.0, fShoulder - fBrace);
             if (fExcess > 0.0)
             {
                 // Smooth concave whole-body shove saturation keeps standing .50 BMG / 25x59mm physically plausible
-                // while preserving crisp standing knockback on .338 LM / .408 CheyTac, Obrez, and 12.7mm hand-cannons.
-                double fShoveEff = 280.0 * Math.Tanh(fExcess / 280.0);
+                // while preserving crisp standing knockback on .338 LM / .408 CheyTac, Obrez, and 12.7mm hand-cannons
+                // (250/145 + 75/350 lean = 1.94 rad/s asymptotic ceiling, matching the calibrated 280/145 = 1.93 rad/s).
+                double shoveCap = (!unstockedPistol && !stocklessCarbine) ? 250.0 : 280.0;
+                double fShoveEff = shoveCap * Math.Tanh(fExcess / shoveCap);
                 torsoRockVelP += (fShoveEff / 145.0) * stanceRockScale;
                 if (!unstockedPistol && !stocklessCarbine && _vz > 0.0)
                 {
-                    sightHopDrive = Math.Min(0.11, (fShoveEff / 280.0) * 0.070 * SafeMath.Clamp(stanceYieldMult, 0.12, 1.65)) * vertScale;
+                    sightHopDrive = Math.Min(0.11, (fShoveEff / shoveCap) * 0.070 * SafeMath.Clamp(stanceYieldMult, 0.12, 1.65)) * vertScale;
                 }
             }
         }

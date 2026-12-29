@@ -515,8 +515,8 @@ internal static partial class EftWeaponSynthesizer
             string pieceTplId = m.TemplateId.ToString();
             string pieceSearch = GetCanonicalSearchText(m.Template);
             double pieceRec = SafeMath.FiniteClamp(m.Template?.Recoil ?? 0.0, -50.0, 20.0, 0.0);
-            // Rubber buttpad sensor: JSON override / token rule OR pure slot topology (child mod_stock* mounted on a real buttstock, excluding cheek rests)
-            bool isTopologyButtpad = IsMountedAsButtpadOnRealButtstock(m, pieceSearch);
+            // Rubber buttpad sensor: JSON override / token rule OR pure slot topology (child mod_stock* mounted on a real buttstock or integral-stock receiver, excluding cheek rests)
+            bool isTopologyButtpad = IsMountedAsButtpadOnRealButtstock(m, pieceSearch, arch.HasIntegralStock);
             bool isRubberPad = isStockButtpad || isTopologyButtpad || PartClassificationRules.IsRubberButtpad(pieceSearch, pieceTplId);
             if (isRubberPad)
             {
@@ -1226,7 +1226,11 @@ internal static partial class EftWeaponSynthesizer
                                 }
                                 else if (GripPoseAnalyzer.TryFindWeaponLeftHandMarker(
                                     weaponTf, fireportRigidPos, rightLocal, fwdLocal,
-                                    out Transform? bareIkMarker, out bareLeftPos)
+                                    out Transform? bareIkMarker, out bareLeftPos,
+                                    allowAnimatedIkFallback: usingPreviewRig
+                                        || firearmController == null
+                                        || (!firearmController.IsInReloadOperation()
+                                            && (firearmController.FirearmsAnimator == null || firearmController.FirearmsAnimator.IsIdling())))
                                     && bareIkMarker != null)
                                 {
                                     // Bare receivers/barrels with no GripPose use centerline-validated weapon_L_*_marker
@@ -1318,7 +1322,7 @@ internal static partial class EftWeaponSynthesizer
                             double sumMxx = 0.0, sumMyy = 0.0, sumMzz = 0.0;
                             double magX = 0.0, magY = -0.065, magZ = SafeMath.Clamp(receiverZ + (arch.IsBullpup ? -0.07 : 0.04), 0.04, measuredMuzzleDist);
                             bool hasMagBone = false;
-                            double aboveBoreKg = 0.0, aboveBoreMy = 0.0, belowBoreKg = 0.0, offAxisKg = 0.0, sideRailMx = 0.0;
+                            double aboveBoreKg = 0.0, aboveBoreMy = 0.0, aboveBoreMyy = 0.0, belowBoreKg = 0.0, offAxisKg = 0.0, sideRailMx = 0.0;
 
                             for (int i = 0; i < allMods.Count; i++)
                             {
@@ -1427,6 +1431,7 @@ internal static partial class EftWeaponSynthesizer
                                 {
                                     aboveBoreKg += modWt;
                                     aboveBoreMy += modWt * my;
+                                    aboveBoreMyy += modWt * (my * my);
                                 }
                                 else if (my < -0.025)
                                 {
@@ -1469,7 +1474,8 @@ internal static partial class EftWeaponSynthesizer
                                     receiverY: receiverY,
                                     hasSideRailMx: true,
                                     sideRailMx: sideRailMx,
-                                    aboveBoreMy: aboveBoreMy);
+                                    aboveBoreMy: aboveBoreMy,
+                                    aboveBoreMyy: aboveBoreMyy);
                             }
                         }
 
@@ -1764,19 +1770,28 @@ internal static partial class EftWeaponSynthesizer
         return true;
     }
 
-    private static bool IsMountedAsButtpadOnRealButtstock(Mod m, string pieceSearch)
+    private static bool IsMountedAsButtpadOnRealButtstock(Mod m, string pieceSearch, bool hasIntegralStock)
     {
         if (m.CurrentAddress?.Container is not Slot parentSlot)
             return false;
         if (!IsButtstockChildSlotName(parentSlot.ID))
             return false;
-        if (parentSlot.ParentItem is not Stock parentSt)
-            return false;
         if (PartClassificationRules.IsCheekRestOrPouch(pieceSearch))
             return false;
-        // If parent Stock is already a complete shoulder buttstock (not an adapter/tube/chassis),
-        // any non-cheek-rest child attached in its mod_stock* slot is a rubber buttpad / shoulder pad!
-        return !RequiresPopulatedChildButtstockSlotForItem(parentSt) && IsRealShoulderButtstock(parentSt);
+        if (parentSlot.ParentItem is Stock parentSt)
+        {
+            // If parent Stock is already a complete shoulder buttstock (not an adapter/tube/chassis),
+            // any non-cheek-rest child attached in its mod_stock* slot is a rubber buttpad / shoulder pad!
+            return !RequiresPopulatedChildButtstockSlotForItem(parentSt) && IsRealShoulderButtstock(parentSt);
+        }
+        // On weapons with an integral receiver stock (e.g. Barrett M107A1, XM109, MP-43-1C),
+        // a non-cheek-rest mod in mod_stock* with HasShoulderContact == false (cloned from 6G15U/P90 recoil pad)
+        // is a rubber recoil buttpad regardless of localization (full replacement stocks have HasShoulderContact == true).
+        if (hasIntegralStock && parentSlot.ParentItem is Weapon && m.Template != null && !m.Template.HasShoulderContact)
+        {
+            return true;
+        }
+        return false;
     }
 
     internal static bool HasEmptyButtstockChildSlot(Slot[]? slots)

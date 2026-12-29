@@ -1145,6 +1145,157 @@ internal static class InvariantAuditor
                 $"PM-9(0kg opt, RecY=+4.5cm): TopH={snPm9.TopHeavyLoad * 100:F0}% (==0%) | AK-50(14.5kg, 1.34kg scope): TopH={snAk50.TopHeavyLoad * 100:F0}% (15..55%)");
         }
 
+        // 41. Standing .308 Battle Rifle Shoulder-Shove vs 5.56 M4A1 (AK-308 suppressed must feel like a .308, not a kitten!)
+        {
+            var ak308Spec = new WeaponArchetype { Name = "AK-308", Action = ActionType.LongStrokePiston, Rpm = 700, BoreOffsetInlineM = 0.021, BcgMassKg = 0.51, BcgHeightOffsetM = 0.006, BcgTravelM = 0.115, RefBarrelLengthIn = 16.3, DefaultStockType = StockType.Inline };
+            var a308 = new AmmoPhysicsInput { Name = "BPZ FMJ", Caliber = "Caliber762x51", BulletMassGrams = 9.4, InitialSpeedMps = 840.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 };
+            var ak308Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 5.44, BarrelLengthIn = 16.3, PresetBarrelLengthIn = 16.3, RefBarrelLengthIn = 16.3,
+                MeasuredMuzzleDistM = 0.899, MeasuredLopM = 0.324, MeasuredButtpadDropM = 0.030,
+                MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -4.0, MuzzleWeightKg = 0.91, MuzzleBackpressure = 0.38,
+                StockType = StockType.Inline, StockRecoilPct = -22.0, HandguardReachM = 0.296, ForegripStyle = ForegripStyle.Angled, ForegripRecoilPct = -1.0,
+                TotalErgonomics = 50, AmmoMassKg = 0.40
+            };
+
+            var m4Spec = new WeaponArchetype { Name = "M4A1", Action = ActionType.DirectImpingement, Rpm = 800, BoreOffsetInlineM = 0.019, BcgMassKg = 0.43, BcgHeightOffsetM = 0.0, BcgTravelM = 0.095, RefBarrelLengthIn = 14.5, DefaultStockType = StockType.Inline };
+            var a556 = new AmmoPhysicsInput { Name = "M855A1", Caliber = "Caliber556x45NATO", BulletMassGrams = 4.0, InitialSpeedMps = 945.0, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 };
+            var m4Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.85, BarrelLengthIn = 14.5, PresetBarrelLengthIn = 14.5, RefBarrelLengthIn = 14.5,
+                StockType = StockType.Inline, StockRecoilPct = -22.0, HandguardReachM = 0.28, TotalErgonomics = 58, AmmoMassKg = 0.36
+            };
+
+            (double perRd, double pkP) RunBurst(WeaponArchetype sp, AmmoPhysicsInput am, WeaponModInput md, Stance stance, int shots)
+            {
+                var sim = new RecoilSimulator(sp, am, md, seed: 41);
+                sim.Operator.Stance = stance;
+                sim.Operator.Ads = true;
+                double dt = 60.0 / sp.Rpm;
+                int steps = Math.Max(1, (int)Math.Round(dt / (1.0 / 240.0)));
+                double pkP = 0.0, camP = 0.0;
+                for (int s = 0; s < shots; s++)
+                {
+                    sim.FireShot();
+                    for (int k = 0; k < steps; k++)
+                    {
+                        var o = sim.Step(1.0 / 240.0, s < shots - 1);
+                        if (o.HandPitchDeg > pkP) pkP = o.HandPitchDeg;
+                        camP += o.DeltaCamPitchDeg;
+                    }
+                }
+                for (int k = 0; k < 240; k++) camP += sim.Step(1.0 / 240.0, false).DeltaCamPitchDeg;
+                return (camP / shots, pkP);
+            }
+
+            var akStand = RunBurst(ak308Spec, a308, ak308Mods, Stance.Standing, 15);
+            var akBipod = RunBurst(ak308Spec, a308, ak308Mods, Stance.BipodLoaded, 15);
+            var m4Stand = RunBurst(m4Spec, a556, m4Mods, Stance.Standing, 15);
+            bool ok = akStand.perRd >= 0.78 && akStand.perRd >= m4Stand.perRd * 2.0 && m4Stand.perRd <= 0.38 && akBipod.perRd <= akStand.perRd * 0.25;
+            Record("Standing .308 Battle Rifle Shoulder-Shove vs 5.56 (AK-308 vs M4A1)", ok,
+                $"AK-308(Can 5.4kg): Stand={akStand.perRd:F2}d/rd (>=0.78, {akStand.perRd / Math.Max(0.01, m4Stand.perRd):F2}x M4A1={m4Stand.perRd:F2}d/rd), Bipod={akBipod.perRd:F2}d/rd");
+        }
+
+        // 42. Stacked Standing Hip+Move+Mid-Stamina Bound on Compact 9x39 Carbine (9A-91 must not explode >2.5x ADS)
+        {
+            var a9aSpec = new WeaponArchetype { Name = "9A-91", Action = ActionType.LongStrokePiston, Rpm = 700, BoreOffsetInlineM = 0.017, BcgMassKg = 0.34, BcgHeightOffsetM = 0.005, BcgTravelM = 0.085, RefBarrelLengthIn = 7.9, DefaultStockType = StockType.WireOrFolding };
+            var a939 = new AmmoPhysicsInput { Name = "9x39 FMJ", Caliber = "Caliber9x39", BulletMassGrams = 15.5, InitialSpeedMps = 330.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 9.25 };
+            var a9aMods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.11, BarrelLengthIn = 7.1, PresetBarrelLengthIn = 7.1, RefBarrelLengthIn = 7.9,
+                MeasuredMuzzleDistM = 0.604, MeasuredLopM = 0.299, MeasuredButtpadDropM = 0.025,
+                StockType = StockType.WireOrFolding, StockRecoilPct = -20.0, HandguardReachM = 0.212, TotalErgonomics = 76, AmmoMassKg = 0.30
+            };
+
+            (double perRd, double pkY) Run9A(bool ads, double mv, double mf, double ms, double stam)
+            {
+                var sim = new RecoilSimulator(a9aSpec, a939, a9aMods, seed: 42);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = ads;
+                sim.Operator.MoveSpeedFactor = mv;
+                sim.Operator.MoveForwardFactor = mf;
+                sim.Operator.MoveStrafeFactor = ms;
+                sim.Operator.Stamina = stam;
+                int steps = Math.Max(1, (int)Math.Round((60.0 / 700.0) / (1.0 / 240.0)));
+                double pkY = 0.0, camP = 0.0;
+                for (int s = 0; s < 21; s++)
+                {
+                    sim.FireShot();
+                    for (int k = 0; k < steps; k++)
+                    {
+                        var o = sim.Step(1.0 / 240.0, s < 20);
+                        if (Math.Abs(o.HandYawDeg) > pkY) pkY = Math.Abs(o.HandYawDeg);
+                        camP += o.DeltaCamPitchDeg;
+                    }
+                }
+                for (int k = 0; k < 240; k++) camP += sim.Step(1.0 / 240.0, false).DeltaCamPitchDeg;
+                return (camP / 21.0, pkY);
+            }
+
+            var ads = Run9A(true, 0.0, 0.0, 0.0, 0.95);
+            var hipMv = Run9A(false, 1.0, 0.94, 0.37, 0.52);
+            double ratio = hipMv.perRd / Math.Max(0.05, ads.perRd);
+            bool ok = hipMv.perRd > ads.perRd * 1.35 && ratio <= 2.45 && hipMv.pkY <= 1.95;
+            Record("Stacked Standing Hip+Move+Stamina Bound (9A-91 9x39)", ok,
+                $"9A-91: ADS={ads.perRd:F2}d/rd -> Hip+Move+52%Stam={hipMv.perRd:F2}d/rd (ratio={ratio:F2}x <=2.45x), PkY={hipMv.pkY:F2}d (<=1.95d)");
+        }
+
+        // 43. Below-Bore Keel Isolation & Low-Stamina Heavy AMR Settle (Barrett M107A1 .50 BMG)
+        {
+            var m107Spec = new WeaponArchetype { Name = "M107A1", Action = ActionType.ShortRecoilBarrel, Rpm = 30, BoreOffsetInlineM = 0.022, BcgMassKg = 1.65, BcgHeightOffsetM = 0.005, BcgTravelM = 0.150, RefBarrelLengthIn = 29.0, DefaultStockType = StockType.Inline, HasIntegralStock = true };
+            var a50 = new AmmoPhysicsInput { Name = "M33", Caliber = "Caliber127x99", BulletMassGrams = 42.8, InitialSpeedMps = 887.0, CartridgeWeightKg = 0.115, BulletDiameterMm = 12.95 };
+            // 2.14 kg box mag @ y=-14cm + 0.47 kg bipod @ y=-12cm (below-bore keel) + normal 1.08 kg Vudu+PEPR @ y=+10cm
+            double magMyy = 2.14 * 0.14 * 0.14;
+            double bipMyy = 0.47 * 0.12 * 0.12;
+            double optMyy = 1.08 * 0.10 * 0.10;
+            var m107Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 16.85, BarrelLengthIn = 20.0, PresetBarrelLengthIn = 20.0, RefBarrelLengthIn = 29.0,
+                MeasuredMuzzleDistM = 1.295, MeasuredLopM = 0.400,
+                MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -8.0, MuzzleWeightKg = 0.43,
+                StockType = StockType.Inline, StockRecoilPct = -22.0, HasButtpad = true, OpticWeightKg = 1.08, BipodWeightKg = 0.47,
+                HandguardReachM = 0.305, TotalErgonomics = 18, AmmoMassKg = 1.15,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 7, fixedModMassKg: 8.60,
+                    sumMx: 0.0, sumMy: 1.08 * 0.10 - 2.14 * 0.14 - 0.47 * 0.12, sumMz: 8.60 * 0.65,
+                    sumMxx: 0.008, sumMyy: magMyy + bipMyy + optMyy, sumMzz: 8.60 * 0.55,
+                    magX: 0.0, magY: -0.14, magZ: 0.56, receiverZ: 0.48,
+                    aboveBoreMassKg: 1.08, belowBoreMassKg: 2.61, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: false, aboveBoreMy: 1.08 * 0.10, aboveBoreMyy: optMyy)
+            };
+
+            var sn = PhysicsSynthesizer.Synthesize(m107Spec, a50, m107Mods);
+            var sim = new RecoilSimulator(m107Spec, a50, m107Mods, seed: 43);
+            sim.Operator.Stance = Stance.Standing;
+            sim.Operator.Ads = false;
+            sim.Operator.MoveSpeedFactor = 0.97;
+            sim.Operator.MoveForwardFactor = -0.97;
+            sim.Operator.Stamina = 0.0;
+            for (int s = 0; s < 3; s++)
+            {
+                sim.FireShot();
+                for (int k = 0; k < 120; k++) sim.Step(1.0 / 240.0, s < 2);
+            }
+            SimOutput settled = default;
+            for (int k = 0; k < 300; k++) settled = sim.Step(1.0 / 240.0, false); // 1.25s settle window
+            bool ok = sn.TopHeavyLoad <= 0.42 && Math.Abs(settled.HandPitchDeg) <= 0.08;
+            Record("Below-Bore Keel Isolation & Low-Stamina Heavy AMR Settle (M107A1)", ok,
+                $"M107A1(16.9kg, 2.1kg mag + 1.08kg Vudu): TopH={sn.TopHeavyLoad * 100:F0}% (<=42%), Hip+Back+0%Stam 1.25s EndSplit={settled.HandPitchDeg:+0.00;-0.00}d (<=0.08d)");
+        }
+
+        // 44. 12/70 .50 BMG Sabot Slug Shell-Fill Guard vs Real Heavy Slugs
+        {
+            var slug50 = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "12/70 .50 BMG M17", Caliber = "Caliber12g", BulletMassGrams = 45.0, ProjectileCount = 1, InitialSpeedMps = 410.0, CartridgeWeightKg = 0.055 });
+            var grizzly = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "12/70 Grizzly 40", Caliber = "Caliber12g", BulletMassGrams = 40.0, ProjectileCount = 1, InitialSpeedMps = 390.0, CartridgeWeightKg = 0.055 });
+            var lead = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "12/70 Lead Slug", Caliber = "Caliber12g", BulletMassGrams = 36.6, ProjectileCount = 1, InitialSpeedMps = 370.0, CartridgeWeightKg = 0.050 });
+            var ap20 = AmmoDataSanitizer.Evaluate(new AmmoPhysicsInput { Name = "12/70 AP-20", Caliber = "Caliber12g", BulletMassGrams = 28.3, ProjectileCount = 1, InitialSpeedMps = 510.0, CartridgeWeightKg = 0.050 });
+            bool ok = slug50.WasSanitized && slug50.RuleTag.Contains("sg-shell-in-bullet") && slug50.EjectaKg * 1000.0 <= 39.5
+                && !grizzly.RuleTag.Contains("sg-shell-in-bullet") && Math.Abs(grizzly.EjectaKg * 1000.0 - 42.5) < 0.2
+                && !lead.RuleTag.Contains("sg-shell-in-bullet") && !ap20.RuleTag.Contains("sg-shell-in-bullet");
+            Record("12/70 .50 BMG Sabot Slug Shell-Fill Guard vs Real Heavy Slugs", ok,
+                $".50BMG-12g={slug50.EjectaKg * 1000:F1}g (tag='{slug50.RuleTag}') | Grizzly40={grizzly.EjectaKg * 1000:F1}g | Lead={lead.EjectaKg * 1000:F1}g | AP20={ap20.EjectaKg * 1000:F1}g");
+        }
+
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");
         return (strict && failed > 0) ? 1 : 0;
     }

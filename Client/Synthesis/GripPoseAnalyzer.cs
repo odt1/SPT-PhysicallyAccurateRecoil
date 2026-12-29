@@ -293,10 +293,11 @@ internal static class GripPoseAnalyzer
     }
 
     /// <summary>
-    /// Finds EFT's default bare-weapon left-hand IK marker (<c>weapon_L_hand_marker</c> / <c>weapon_L_IK_marker</c>)
-    /// under <paramref name="weaponTf"/>, converts it from wrist joint to palm center, and validates that the palm
-    /// lies near the bore centerline (<c>|X| &lt;= 10 cm</c> and behind the muzzle) so off-side rest-pose dummy markers
-    /// (e.g. PKM's side marker or TRG M10's T-pose dummy) are cleanly rejected.
+    /// Finds EFT's default bare-weapon left-hand marker (<c>weapon_L_hand_marker</c> static rest bone first,
+    /// falling back to <c>weapon_L_IK_marker</c> only when allowed/idle) under <paramref name="weaponTf"/>,
+    /// converts it from wrist joint to palm center, and validates that the palm lies near the bore centerline
+    /// (<c>|X| &lt;= 10 cm</c> and behind the muzzle) so off-side rest-pose dummy markers (e.g. PKM's side marker
+    /// or TRG M10's T-pose dummy) and mid-reload animated IK poses are cleanly rejected.
     /// </summary>
     public static bool TryFindWeaponLeftHandMarker(
         Transform weaponTf,
@@ -304,12 +305,13 @@ internal static class GripPoseAnalyzer
         Vector3 rightLocal,
         Vector3 fwdLocal,
         out Transform? marker,
-        out Vector3 rigidPos)
+        out Vector3 rigidPos,
+        bool allowAnimatedIkFallback = true)
     {
         return TryFindValidatedWeaponHandMarker(
             weaponTf, fireportRigidPos, rightLocal, fwdLocal,
-            primaryName: "weapon_L_IK_marker",
-            secondaryName: "weapon_L_hand_marker",
+            primaryName: "weapon_L_hand_marker",
+            secondaryName: allowAnimatedIkFallback ? "weapon_L_IK_marker" : string.Empty,
             maxLateralAbsM: 0.10f,
             minBehindMuzzleM: 0.02f,
             applyLeftPalmOffset: true,
@@ -377,7 +379,8 @@ internal static class GripPoseAnalyzer
                     continue;
                 string name = t.name;
                 bool isPrimary = string.Equals(name, primaryName, StringComparison.OrdinalIgnoreCase);
-                bool isSecondary = !isPrimary && string.Equals(name, secondaryName, StringComparison.OrdinalIgnoreCase);
+                bool isSecondary = !isPrimary && !string.IsNullOrEmpty(secondaryName)
+                    && string.Equals(name, secondaryName, StringComparison.OrdinalIgnoreCase);
                 if (!isPrimary && !isSecondary)
                     continue;
 
