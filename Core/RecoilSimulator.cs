@@ -89,6 +89,7 @@ public sealed class RecoilSimulator
 
     // Last diagnostics (zero-allocation per-step / per-filter telemetry for Debug HUD Visualizer)
     public double LastForceZ { get; private set; }
+    public double LastShoulderForceN { get; private set; }
     public double LastStage1N { get; private set; }
     public double LastStage2N { get; private set; }
     public double LastStage3N { get; private set; }
@@ -237,6 +238,9 @@ public sealed class RecoilSimulator
         _activeYawEffort = 0.0;
         _sustainedShoulderN = 0.0;
         LastForceZ = 0.0;
+        LastShoulderForceN = 0.0;
+        LastForceZ = 0.0;
+        LastShoulderForceN = 0.0;
         LastStage1N = 0.0;
         LastStage2N = 0.0;
         LastStage3N = 0.0;
@@ -274,6 +278,8 @@ public sealed class RecoilSimulator
         _activePitchEffort = 0.0;
         _activeYawEffort = 0.0;
         _sustainedShoulderN = 0.0;
+        LastForceZ = 0.0;
+        LastShoulderForceN = 0.0;
         LastStepPhysYieldPitchDeg = 0.0;
         LastStepPhysYieldYawDeg = 0.0;
         LastStepAutoCompPitchDeg = 0.0;
@@ -834,6 +840,7 @@ public sealed class RecoilSimulator
                 _burstShotCount = 0;
             _accumDt = 0.0;
             LastForceZ = 0.0;
+        LastShoulderForceN = 0.0;
             LastStage1N = 0.0;
             LastStage2N = 0.0;
             LastStage3N = 0.0;
@@ -1295,6 +1302,7 @@ public sealed class RecoilSimulator
         // sustained full-auto .308 / 6.8x51 / 7.62x54R (115-136 N continuous thrust) rocks the standing torso
         // back past the ~92 N forward-lean equilibrium (and vanishes when prone/bipod groundBraceMult >= 2.0).
         double fRearwardStatic = Math.Max(0.0, kZSoft * _z);
+        LastShoulderForceN = fRearwardStatic;
         _sustainedShoulderN += (fRearwardStatic - _sustainedShoulderN) * (h / 0.14);
 
         double groundBraceMult = prof.IsSupported ? (1.0 / Math.Max(0.40, Math.Sqrt(Math.Max(0.05, yM)))) : 1.0;

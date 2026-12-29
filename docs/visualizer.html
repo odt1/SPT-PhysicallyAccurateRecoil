@@ -1087,7 +1087,6 @@
     const floor = 8.0;
     const avail = Math.max(0, state.parStam - floor);
     state.parStam = Math.max(floor, state.parStam - Math.min(r.fireDrain, avail));
-    state.thrustN = Math.min(320, state.thrustN + r.pTot / 0.18);
 
     // Visual Bullet + Gas Particles
     state.particles.push({ kind: 'bullet', t: 0, dur: 0.09, speed: 6.0 });
@@ -1328,6 +1327,7 @@
 
       let sightHopDrive = 0.0;
       const fRearwardStatic = Math.max(0, kZSoft * state.par.z);
+      state.thrustN = fRearwardStatic;
       state.par.sustShoulderN += (fRearwardStatic - state.par.sustShoulderN) * (h / 0.14);
       const groundBraceMult = isSupported ? (1.0 / Math.max(0.40, Math.sqrt(Math.max(0.05, yM)))) : 1.0;
       const postureBrace = torsoBrace * groundBraceMult * (0.60 + 0.40 * braceMargin) * Math.sqrt(Math.max(0.35, kM));
@@ -1463,9 +1463,7 @@
         state.van.tp *= recK; state.van.ty *= recK;
       }
 
-      // Thrust & Stamina holding drain
-      state.thrustN *= Math.exp(-h / 0.18);
-      if (state.thrustN < 0.2) state.thrustN = 0;
+      // Stamina holding drain (state.thrustN tracks live shoulder spring force fRearwardStatic directly)
       if (r.ads) {
         state.parStam = Math.max(0, state.parStam - r.holdDrainStand * h);
         state.vanStam = Math.max(0, state.vanStam - r.vanHoldDrain * h);

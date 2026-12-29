@@ -2561,7 +2561,24 @@ internal static class Program
         Assert(dragM4 > 0.14 && dragM4 < 0.25, $"M4 76N thrust forward drag in 14..25%: {dragM4 * 100:F1}%");
         Assert(dragPkm > dragM4 * 1.5 && dragPkm <= 0.55, $"PKM 135N thrust slows forward walk much more than M4: {dragPkm * 100:F1}%");
 
-        Console.WriteLine($"[PASS] 3D CoM/Bore/Handling/Stamina/Walk verified: PKM Hold={pkmHoldS:F1}s (fire -{pkmFireStand:F2}/rd), M4 Hold={m4HoldS:F1}s, M700-Tower ADS={hTowerStand.AdsSpeedMult:F2}x Roll={hTowerStand.SwayRollMult:F2}x Hold={towerHoldS:F1}s, WalkBack/Fwd={climbBack:F1}d/{climbFwd:F1}d, PKM ThrustDrag={dragPkm * 100:F0}%!");
+        // Live shoulder push force rises immediately on shot 1 (no ~1s delay) and releases cleanly within 0.25s of burst end
+        var dragSim = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 31);
+        dragSim.Operator.Stance = Stance.Standing;
+        dragSim.Operator.Ads = false;
+        dragSim.FireShot();
+        double pkShoulderShot1 = 0.0;
+        for (int k = 0; k < 20; k++)
+        {
+            dragSim.Step(0.005, isTriggerHeld: false);
+            pkShoulderShot1 = Math.Max(pkShoulderShot1, dragSim.LastShoulderForceN);
+        }
+        Assert(pkShoulderShot1 > 40.0, $"Shot 1 must deliver immediate shoulder push force (>40N within 100ms): {pkShoulderShot1:F1}N");
+        for (int k = 0; k < 50; k++)
+            dragSim.Step(0.005, isTriggerHeld: false);
+        Assert(dragSim.LastShoulderForceN < 5.0,
+            $"Shoulder push force must release cleanly (<5N) within 0.35s after stopping fire: {dragSim.LastShoulderForceN:F1}N");
+
+        Console.WriteLine($"[PASS] 3D CoM/Bore/Handling/Stamina/Walk verified: PKM Hold={pkmHoldS:F1}s (fire -{pkmFireStand:F2}/rd), M4 Hold={m4HoldS:F1}s, M700-Tower ADS={hTowerStand.AdsSpeedMult:F2}x Roll={hTowerStand.SwayRollMult:F2}x Hold={towerHoldS:F1}s, WalkBack/Fwd={climbBack:F1}d/{climbFwd:F1}d, PKM ThrustDrag={dragPkm * 100:F0}%, ShPush={pkShoulderShot1:F0}->{dragSim.LastShoulderForceN:F1}N!");
     }
 
     private static void RunSupportArmBiomechanicsTests()

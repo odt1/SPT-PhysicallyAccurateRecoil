@@ -156,11 +156,51 @@ All built-in weapon archetypes, custom caliber rules, and part classification ov
 
 ---
 
-## Documentation, Backlog & Building From Source
+## Current Status (Brutally Honest)
+
+Physically Accurate Recoil is in **active beta (`0.3.0`)**. The core 240 Hz rigid-body simulation, 3D mass/inertia rig, two-arm posture solver, and safety fail-safes are stable and heavily tested, **but** this is not a finished, set-and-forget 1.0 release yet. Here is where things actually stand:
+
+- **Built and tuned primarily on one modded SPT 4.1.7 install**: Hundreds of vanilla and popular modded weapons (`WTT-Armory`, `WTT-ContentBackport`, etc.) have been audited and live-tested, and built-in data guards catch the worst broken mod stats automatically. Even so, exotic third-party weapons, unusual custom 3D meshes, or extreme cursed builds can still surface quirks until reported or given an entry in `overrides/*.jsonc`.
+- **In-game X-Ray and Inspector UI still have rough edges**: The 3D Physics X-Ray overlay works well for fitting grips/stocks and inspecting balance, but it can still draw on top of attachment dropdown menus in Weapon Modding / Edit Preset and gets confused if you open multiple Weapon Inspector windows at once. Treat it as a functional engineering overlay rather than polished AAA UI.
+- **FIKA 4.x support is statically audited, not battle-tested in long co-op campaigns**: Headless early-exit, Spectator/FreeCam gating, lifecycle cleanup, and non-conflicting default hotkeys (`Alt+F8` / `Alt+F9`) are implemented against FIKA 4.x, but live multi-player co-op testing across mixed lobbies is still light.
+- **Known base-game blind spots PAR does not fix yet**:
+  - **Weapon mounting (V-mount)** still leans on the base game's overly generous mounted state, which makes resting a bare gun on a ledge (especially with "mount anywhere" mods) feel far too flat.
+  - **Flash hiders and forward blast shrouds** do not yet overhaul the base game's muzzle-flash/smoke visuals, and **supersonic rounds through suppressors** still use vanilla stealth acoustics.
+  - **Barrel/suppressor heat curves**, **double-action vs single-action trigger pull**, and **exterior ballistics** (bullet flight speed, drop, MOA, penetration) are untouched - PAR owns recoil, 3D handling, and arm stamina only.
+- **Muscle-memory shock by design**: Default **Pure Physics (CS)** mode turns off all invisible auto-compensation and auto-recovery. If you expect the base game to pull full-auto sprays down for you, the first few magazines will feel brutal until you either pull down manually or switch to **Hybrid** in F12.
+- **Overlay overhead**: The 240 Hz physics loop itself is negligible in raid, but keeping the Main-Camera 3D X-Ray (`Alt+F9`) or the live `Alt+F8` HUD open all raid adds IMGUI rendering overhead - use them on the Hideout range or for quick checks, not as permanent HUD clutter.
+
+---
+
+## Potential Roadmap
+
+Everything below is exploratory and subject to change based on testing and feedback, with no ETAs or promises.
+
+### Core Physics & Biomechanics
+- **Internal shoulder-brace stamina**: A fast-recovering shoulder fatigue reserve (optionally scaled by Strength) separate from arm-holding stamina - short controlled bursts stay identical to now, while long high-energy magdumps progressively soften shoulder bracing and loosen control.
+- **3D-mesh precalculated muzzle gas solver**: Offline port-geometry and gas-deflection tables computed directly from 3D muzzle models, capturing real downward top-port push, asymmetric slant brakes, and measured suppressor chamber volume rather than category estimates.
+- **Total thermal mechanics overhaul**: Live barrel, chamber, and suppressor heat driven by round energy, barrel profile, and baffled vs flow-through cans, feeding gas expansion, bolt speed, cooling curves, and heat mirage.
+- **V-mount (weapon mounting) overhaul**: Surface- and support-aware mounting physics distinguishing bare ledge/wall rests from loaded bipods and braced prone so mounting stops turning every gun into a zero-recoil laser.
+- **Double-action vs single-action triggers**: Heavier pre-break trigger disturbance on double-action revolvers and DA/SA first shots vs crisp single-action breaks.
+- **Per-model buttpad differentiation & optional Full Realism mode**: Distinct cushioning, softness, and length-of-pull differences between specific buttpad models, plus an optional pure-realism profile that strips remaining base-game stat quirks.
+
+### Attachments, Audio & Handling Utility
+- **Expanded Ergonomics utility**: Modest, realistic ergo scaling for reload speed, magazine/chamber checks, malfunction clears, tactical leaning, and sprint-to-fire recovery so high-ergo builds pay off beyond ADS comfort.
+- **Blast shroud & flash-hider rework**: Investigate and hook base-game muzzle flash and smoke scaling so flash hiders and forward blast shrouds earn genuine sight-picture and CQB concussion niches.
+- **Suppression & supersonic crack overhaul**: Authentic supersonic ballistic cracks through suppressors so genuinely subsonic rounds (`9x39`, `.300 BLK` subsonic, `.45 ACP`, subsonic `9x19`) gain a real stealth advantage.
+
+### UI, X-Ray & Ecosystem
+- **X-Ray UI polish**: Fix modding dropdown layering and multi-window Weapon Inspector ownership, add a stance/posture switcher to the docked 2D Spray Preview, and add optional X-Ray auto-fade while zoomed into PiP optics.
+- **WebGL visualizer polish**: Add live interactive stock-length and foregrip-position sliders, more showcase builds, and hosted browser access via GitHub Pages.
+- **Third-party Stances mod compatibility**: Sync custom posture heights and tactical ready states cleanly with stance mods.
+- **True Ballistics overhaul (far future)**: Long-term vision extending the same first-principles approach to real barrel-driven muzzle velocity, exterior flight drag/drop, energy falloff, and cartridge parity.
+
+---
+
+## Documentation & Building From Source
 
 - [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md): Plain-language technical breakdown of every system, physics calculation, Harmony hook, and design choice.
 - [docs/BALLISTICS_AND_DATA_NOTES.md](docs/BALLISTICS_AND_DATA_NOTES.md): Full catalog of condition-gated database guards, intentional game-sync disparities, and SPT 5 porting/audit instructions.
-- [docs/TODO.md](docs/TODO.md): Planned roadmap and backlog items (Thermal Overhaul, Modding Stance Switcher, PiP X-Ray Auto-Fade, WebGL Visualizer Polish).
 - [docs/visualizer.html](docs/visualizer.html): Standalone interactive 3D WebGL comparison visualizer (open directly in any browser to compare PAR vs base-game recoil side by side).
 
 To build from source, you need the **.NET 10 SDK** and an **SPT 4.1.7+** install. Everything else the build needs is included in this repository (pass `-p:SptPath="D:\Games\SPT"`, set `SPT_PATH`, or copy `Spt.User.props.example` to `Spt.User.props` if your install is not in `C:\Games\SPT`):

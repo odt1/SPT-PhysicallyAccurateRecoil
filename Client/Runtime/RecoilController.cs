@@ -151,9 +151,6 @@ internal static partial class RecoilController
     private static AirborneDebouncer _airborneDebouncer;
     private static bool _liveWeaponDrawSettled;
 
-    // Sustained rearward firing thrust (N) integrated with tau = 0.18s (exact steady-state F_avg = p_tot * RPM/60)
-    private static double _recoilThrustN;
-
     // Cached vanilla handling baselines from ProceduralWeaponAnimation.UpdateWeaponVariables() so live
     // stance transitions and F12 slider tweaks never compound-multiply on top of modified values!
     private static int _inUpdateWeaponVariablesDepth;
@@ -200,7 +197,7 @@ internal static partial class RecoilController
         !IsPendingRigidResynth && _liveWeaponDrawSettled;
     public static AxisMapping Axes => _axes;
     public static float LastRibcageScale => _lastRibcageScale;
-    public static double LastRecoilThrustN => _recoilThrustN;
+    public static double LastRecoilThrustN => Simulator.LastShoulderForceN;
     public static HandlingEvaluation LastHandlingEval => _lastHandlingEval;
     public static string ActiveWeaponName => Simulator.Archetype.Name;
     public static string ActiveAmmoName => Simulator.Ammo.Name;
@@ -364,7 +361,6 @@ internal static partial class RecoilController
         _lastKinematicsSampleFrame = -1;
         _airborneDebouncer.Reset();
         _liveWeaponDrawSettled = false;
-        _recoilThrustN = 0.0;
         _inUpdateWeaponVariablesDepth = 0;
         _hasVanillaHandling = false;
         _lastHandlingStance = Stance.Standing;
@@ -418,7 +414,6 @@ internal static partial class RecoilController
         _lastKinematicsSampleFrame = -1;
         _airborneDebouncer.Reset();
         _liveWeaponDrawSettled = false;
-        _recoilThrustN = 0.0;
         _hasVanillaHandling = false;
         _lastHandlingCanted = false;
         _lastHandlingAmmoMassKg = -1.0;
@@ -586,7 +581,6 @@ internal static partial class RecoilController
                 _deferredResynthRetries = 0;
                 _rigidReadyAttempts = 0;
                 _liveWeaponDrawSettled = false;
-                _recoilThrustN = 0.0;
                 _lastHandlingEval = HandlingEvaluation.Identity;
                 _bypassActive = true;
                 _bypassReason = isUnderbarrel
@@ -880,7 +874,6 @@ internal static partial class RecoilController
         _lastHandlingAmmoMassKg = Simulator.Mods.AmmoMassKg;
         if (resetSimState)
         {
-            _recoilThrustN = 0.0;
             ClearVisualizerTrace(clearMouseRates: false);
         }
         // When invoked re-entrantly from inside UpdateWeaponVariables() -> Shootingg.OnWeaponParametersChanged(),
@@ -1130,8 +1123,6 @@ internal static partial class RecoilController
             }
             Simulator.FireShot(shotScale);
             _liveWeaponDrawSettled = true;
-            // Integrate shot impulse into sustained rearward firing thrust (tau = 0.18s -> steady-state F_avg = p_tot * f)
-            _recoilThrustN = Math.Min(320.0, _recoilThrustN + Simulator.Snapshot.TotalImpulseNs * shotScale / 0.18);
             ApplyDynamicFiringStaminaDrain(shotScale);
             _burstShots++;
             _burstIdleTimer = 0.0;
@@ -1222,19 +1213,13 @@ internal static partial class RecoilController
                 }
             }
 
-            // Smoothly decay live mouse stroke indicator rates & sustained firing thrust toward zero
+            // Smoothly decay live mouse stroke indicator rates toward zero
             float dtClamped = Mathf.Clamp(deltaTime, 0f, 0.1f);
             float mouseRateDecay = Mathf.Exp(-dtClamped / 0.14f);
             _visMouseDownRate *= mouseRateDecay;
             _visMouseRightRate *= mouseRateDecay;
             if (Math.Abs(_visMouseDownRate) < 0.05f) _visMouseDownRate = 0f;
             if (Math.Abs(_visMouseRightRate) < 0.05f) _visMouseRightRate = 0f;
-
-            if (_recoilThrustN > 0.0)
-            {
-                _recoilThrustN *= Math.Exp(-dtClamped / 0.18);
-                if (_recoilThrustN < 0.25) _recoilThrustN = 0.0;
-            }
 
             // Track live burst peaks + 2D recoil visualizer samples (zero allocations)
             if (_burstShots > 0)
@@ -1499,15 +1484,16 @@ internal static partial class RecoilController
     }
 
     /// <summary>
-    /// Prefix of MovementContext.DirectApplyMotion: slows forward walking slightly against sustained
-    /// rearward firing thrust (e.g. advancing while firing a 7.62x54R PKM full-auto), without ever
-    /// reversing velocity into walls or accelerating backpedaling.
+    /// Prefix of MovementContext.DirectApplyMotion: slows forward walking directly from the simulator's
+    /// live rearward shoulder compression force (instant onset on shot 1, ~120 ms clean release when firing
+    /// ends, zero lingering lag), without ever reversing velocity into walls or accelerating backpedaling.
     /// </summary>
     public static void OnBeforeDirectApplyMotion(MovementContext mc, ref Vector3 motion, float deltaTime)
     {
+        double shoulderPushN = Simulator.LastShoulderForceN;
         if (!IsActive || !RecoilSettings.EnableRecoilWalkDrag.Value
             || RecoilSettings.RecoilWalkDragScale.Value <= 1e-4f
-            || _recoilThrustN <= 1.0)
+            || shoulderPushN <= 1.0)
             return;
         if (_localPlayer == null || !ReferenceEquals(mc, _localPlayer.MovementContext))
             return;
@@ -1538,7 +1524,7 @@ internal static partial class RecoilController
             float gearKg = _localPlayer.Physical != null ? Mathf.Clamp(_localPlayer.Physical.PreviousWeight, 0f, 100f) : 12f;
             double pmcMassKg = 78.0 + gearKg;
             double dragFrac = WeaponHandlingModel.ComputeForwardWalkDragFraction(
-                _recoilThrustN * cosPitch, pmcMassKg, RecoilSettings.RecoilWalkDragScale.Value);
+                shoulderPushN * cosPitch, pmcMassKg, RecoilSettings.RecoilWalkDragScale.Value);
             if (dragFrac > 1e-4)
             {
                 float cut = fwdComp * (float)dragFrac;
