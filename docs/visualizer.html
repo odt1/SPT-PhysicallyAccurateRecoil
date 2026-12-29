@@ -152,6 +152,18 @@
   .ctrl-row select { width: calc(164px * var(--ui-scale)); padding: 0.28rem 0.5rem; }
   .ctrl-row input[type="range"] { width: calc(122px * var(--ui-scale)); accent-color: var(--com); }
   .val { font-variant-numeric: tabular-nums; color: var(--com); font-weight: 600; font-size: 0.86rem; min-width: 3.3rem; text-align: right; }
+  .mini-btn {
+    padding: 0.18rem 0.44rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    border-radius: 5px;
+    background: #1f2e47;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+  }
+  .mini-btn:hover { background: #2d4264; border-color: var(--com); color: #fff; }
+  .pull-wrap { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .pull-wrap input[type="range"] { width: calc(86px * var(--ui-scale)); }
 
   .info-tip {
     display: inline-flex;
@@ -473,9 +485,12 @@
         <input id="rngAutoComp" type="range" min="0" max="100" step="5" value="0" />
         <span id="valAutoComp" class="val">0%</span>
       </div>
-      <div class="ctrl-row"><label>Sim Pull-Down <span class="info-tip" tabindex="0" data-tip="Applies a fixed downward mouse speed (deg/s) during bursts after human reaction delay (~140 ms). Unlike an aimbot, every gun faces the exact same hand speed so flat builds dip while heavy builds still climb!">i</span></label>
-        <input id="rngPullDown" type="range" min="0" max="20" step="0.5" value="0" />
-        <span id="valPullDown" class="val">0.0°/s</span>
+      <div class="ctrl-row"><label>Sim Pull-Down <span class="info-tip" tabindex="0" data-tip="Applies a fixed downward mouse speed (deg/s) during bursts after human reaction delay (~140 ms). Click Auto to match the current build's climb rate, then tweak parts or presets to compare against the same hand speed!">i</span></label>
+        <div class="pull-wrap">
+          <input id="rngPullDown" type="range" min="0" max="20" step="0.5" value="0" />
+          <span id="valPullDown" class="val" style="min-width:2.9rem;">0.0°/s</span>
+          <button id="btnAutoPull" type="button" class="mini-btn" title="Auto-set pull-down speed for the current build">Auto</button>
+        </div>
       </div>
       <div class="ctrl-row"><label>Aim Reset Mode <span class="info-tip" tabindex="0" data-tip="Auto Re-Center (default) smoothly resets aim after each burst for easy A/B comparisons. System Native shows raw persistent climb vs Vanilla's spring return; Freeze locks final aim on screen.">i</span></label>
         <select id="selAimReset">
@@ -702,6 +717,7 @@
     valAutoComp: document.getElementById('valAutoComp'),
     pullDown: document.getElementById('rngPullDown'),
     valPullDown: document.getElementById('valPullDown'),
+    btnAutoPull: document.getElementById('btnAutoPull'),
     aimReset: document.getElementById('selAimReset'),
     compAware: document.getElementById('chkCompAware'),
     speed: document.getElementById('selSpeed'),
@@ -2097,6 +2113,100 @@
     els.btnConstFire.classList.toggle('const-on', state.constFire);
   }
 
+  // Dry-run the current build for 1.15 s to measure steady-state raw climb rate (deg/s) cleanly without disturbing live state
+  function estimateAutoPullDownRate() {
+    const snapPar = state.par;
+    const snapVan = state.van;
+    const snapStamP = state.parStam;
+    const snapStamV = state.vanStam;
+    const snapThrust = state.thrustN;
+    const snapTime = state.simTime;
+    const snapHeld = state.triggerHeld;
+    const snapConst = state.constFire;
+    const snapParticles = state.particles;
+    const snapWave = state.waveHistory;
+    const savedPull = els.pullDown.value;
+    const savedComp = els.autoComp.value;
+    const savedRec = els.autoRec.value;
+    const savedReset = els.aimReset.value;
+
+    let rate = 0;
+    try {
+      state.par = {
+        z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0,
+        sightHop: 0, vsightHop: 0, activeP: 0, activeY: 0,
+        tp: 0, ty: 0, uncompP: 0, uncompY: 0, aimP: 0, aimY: 0, rawTp: 0, rawTy: 0,
+        bcg: 0, firingTime: 0, idleTime: 99, burstShots: 0, pulledDeg: 0,
+        pulses: [], shots: [], rawShots: [], trace: []
+      };
+      state.van = {
+        z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0,
+        tp: 0, ty: 0, aimP: 0, aimY: 0, idleTime: 99, shotN: 0, pulledDeg: 0,
+        shots: [], trace: []
+      };
+      state.parStam = 80;
+      state.vanStam = 80;
+      state.thrustN = 0;
+      state.particles = [];
+      state.waveHistory = [];
+      state.triggerHeld = true;
+      state.constFire = false;
+      els.pullDown.value = '0';
+      els.autoComp.value = '0';
+      els.autoRec.value = '0';
+      els.aimReset.value = 'native';
+
+      const r = rig;
+      const period = 60 / Math.max(30, r.pr.rpm);
+      const dt = 0.005;
+      let cd = 0;
+      let degAtReact = 0;
+      const reactT = 0.14;
+      const totalT = r.pr.rpm < 120 ? Math.min(1.5, period) : 1.14;
+      const steps = Math.round(totalT / dt);
+
+      for (let i = 0; i < steps; i++) {
+        const t = i * dt;
+        cd -= dt;
+        if (cd <= 0) {
+          fireShot();
+          cd = period;
+        }
+        stepPhysics(dt);
+        if (Math.abs(t - reactT) < dt * 0.55) {
+          degAtReact = state.par.rawTp * 57.2958;
+        }
+      }
+      state.triggerHeld = false;
+      for (let i = 0; i < 40; i++) stepPhysics(dt);
+
+      const finalDeg = state.par.rawTp * 57.2958;
+      if (r.pr.rpm < 120) {
+        rate = finalDeg / Math.max(0.5, totalT);
+      } else {
+        // Aim to hold the active 1.0 s spray window flat near 0°
+        rate = (finalDeg - degAtReact * 0.35) / Math.max(0.5, totalT - reactT);
+      }
+    } finally {
+      state.par = snapPar;
+      state.van = snapVan;
+      state.parStam = snapStamP;
+      state.vanStam = snapStamV;
+      state.thrustN = snapThrust;
+      state.simTime = snapTime;
+      state.triggerHeld = snapHeld;
+      state.constFire = snapConst;
+      state.particles = snapParticles;
+      state.waveHistory = snapWave;
+      els.pullDown.value = savedPull;
+      els.autoComp.value = savedComp;
+      els.autoRec.value = savedRec;
+      els.aimReset.value = savedReset;
+    }
+
+    return clamp(Math.round(rate * 2) / 2, 0.5, 20.0);
+  }
+
   function applyUiScale(pct) {
     const raw = clamp(Number(pct) || 100, 80, 150);
     const snapped = Math.round(raw / 10) * 10;
@@ -2162,6 +2272,11 @@
   els.reach.addEventListener('input', () => { els.valReach.textContent = els.reach.value + ' cm'; updateUI(); });
   els.fireStam.addEventListener('input', () => { els.valFireStam.textContent = Number(els.fireStam.value).toFixed(1) + 'x'; updateUI(); });
   els.pullDown.addEventListener('input', () => { els.valPullDown.textContent = Number(els.pullDown.value).toFixed(1) + '°/s'; });
+  els.btnAutoPull.addEventListener('click', () => {
+    const rate = estimateAutoPullDownRate();
+    els.pullDown.value = String(rate);
+    els.valPullDown.textContent = rate.toFixed(1) + '°/s';
+  });
   els.sprayScale.addEventListener('input', () => { els.valSprayScale.textContent = Number(els.sprayScale.value).toFixed(2) + 'x'; });
   els.uiScale.addEventListener('change', () => { applyUiScale(els.uiScale.value); });
   els.btnConstFire.addEventListener('click', () => { setConstFire(!state.constFire); });
