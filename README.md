@@ -8,7 +8,7 @@ Replaces the base game's flat-percentage recoil stats, invisible auto-compensati
 
 **Every weapon earns its own personality naturally.** A 1200 RPM Glock 18C, a 750 RPM wooden AVT-40, a KRISS Vector, an AK-50, and a KS-23M feel completely different not because of hand-tuned magic arcade curves and stats, but from their mass, cycle, geometry, and cartridge that force them to - and your hands and eyes figure each one out within two shots.
 
-### [Try the Interactive 3D Browser Demo](docs/visualizer.html)
+### [Try the Interactive 3D Browser Demo](https://odt1.github.io/SPT-PhysicallyAccurateRecoil/visualizer.html)
 
 ---
 
@@ -203,7 +203,7 @@ Everything below is exploratory and subject to change based on testing and feedb
 
 - [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md): Plain-language technical breakdown of every system, physics calculation, Harmony hook, and design choice.
 - [docs/BALLISTICS_AND_DATA_NOTES.md](docs/BALLISTICS_AND_DATA_NOTES.md): Full catalog of condition-gated database guards, intentional game-sync disparities, and SPT 5 porting/audit instructions.
-- [docs/visualizer.html](docs/visualizer.html): Standalone interactive 3D WebGL comparison visualizer (open directly in any browser to compare PAR vs base-game recoil side by side).
+- [Interactive 3D Browser Demo](https://odt1.github.io/SPT-PhysicallyAccurateRecoil/visualizer.html) ([docs/visualizer.html](docs/visualizer.html)): Standalone interactive 3D WebGL comparison visualizer (run live in your browser or open locally to compare PAR vs base-game recoil side by side).
 
 To build from source, you need the **.NET 10 SDK** and an **SPT 4.1.7+** install. Everything else the build needs is included in this repository (pass `-p:SptPath="D:\Games\SPT"`, set `SPT_PATH`, or copy `Spt.User.props.example` to `Spt.User.props` if your install is not in `C:\Games\SPT`):
 
