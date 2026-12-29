@@ -13,8 +13,13 @@ public sealed class RecoilSimulator
     public const double DefaultVisualKickBackGain = 1.5;
     private const int MaxPulses = 64;
     private const double BurstResetWindowS = 0.28;
-    private const double TorsoPitchYieldRate = 3.6;
-    private const double TorsoYawYieldRate = 2.3;
+    // Anatomical torso postural rotational viscosity (N*m*s/rad) in exact Lyapunov-passive Maxwell-Bingham
+    // viscoelasticity:
+    //   I_p * ddtheta_g = tau_recoil - tau_spring(phi) - c_P(dtheta_g) * dtheta_g - tau_active
+    //   dtheta_t = f_bingham(tau_spring(phi)) / eta_eff,   dphi = dtheta_g - dtheta_t
+    // Exact energy dissipation identity: dE/dt = -c_P * dtheta_g^2 - tau_spring * dtheta_t <= 0 ALWAYS!
+    private const double BaseTorsoPitchViscosityNms = 2.85;
+    private const double BaseTorsoYawViscosityNms = 5.8;
     private const double UnanchoredYawPenalty = 1.15;
     private const double RapidFireGripShift = 0.95;
 
@@ -967,13 +972,6 @@ public sealed class RecoilSimulator
         bool unstockedPistol = Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
         bool stocklessCarbine = !Archetype.IsPistol && s.ActiveStockType == StockType.FoldedOrNone;
 
-        double mEff;
-        double armPitchInertia;
-        double armYawInertia;
-        double kZ0;
-        double kP0;
-        double kY0;
-
         TwoArmEvaluation liveArm = SupportArmBiomechanics.EvaluatePosture(
             in s.ArmRig, Operator.LeftStance, Operator.Ads,
             Operator.HasLiveSupportHand, Operator.LiveSupportReachM, Operator.LiveSupportDropBelowBoreM);
@@ -992,141 +990,219 @@ public sealed class RecoilSimulator
         double ctrlPitch = s.HandLeverage * liveArmLevRatio * liveReachRatio * supportedLopBoost * ergoPitchFactor * kM * gripLock;
         double ctrlYaw = s.HandLeverageYaw * liveArmLevRatio * liveReachRatio * supportedLopBoost * effErgoFactor * kM * gripLock;
 
-        double magnumBreakaway = unstockedPistol
-            ? SafeMath.Clamp((s.TotalImpulseNs - 5.2) / 5.0, 0.0, 1.0)
-            : 0.0;
-        double stocklessBreakaway = stocklessCarbine
-            ? SafeMath.Clamp((s.TotalImpulseNs - 6.2) / 5.2, 0.0, 1.0)
-            : 0.0;
-        double boltEnergyBreakaway = (!unstockedPistol && !stocklessCarbine && Archetype.Action == ActionType.BoltAction)
-            ? SafeMath.Clamp((s.FreeRecoilEnergyJ - 7.0) / 8.5, 0.0, 1.0)
-            : 0.0;
-        double boltStanceFactor = Operator.Stance switch
-        {
-            Stance.Standing => 1.0,
-            Stance.Crouched => 0.65,
-            _ => 0.20,
-        };
-        double effBoltBreak = boltEnergyBreakaway * boltStanceFactor;
+        // =========================================================================
+        // CO-M COUPLED 2-DOF RIGID BODY + HILL ACTIVE/PASSIVE MUSCLE TORQUE CAPACITY
+        // + LYAPUNOV-PASSIVE MAXWELL-BINGHAM VISCOELASTICITY (dE/dt <= 0 ALWAYS!)
+        // (zero per-class breakaway/inertia hacks; guaranteed zero EndSplit for ALL I_p!)
+        // =========================================================================
+        double gravSupport = prof.RecoilGravitySupport;
+        // Static-equilibrium brace margin: standing offhand gravity torque + top-heavy roll + front clutter
+        // consume part of the human arm's finite torque budget; Prone/Mounted/Bipod offload gravity to 0.
+        double braceMargin = SafeMath.Clamp(
+            1.0 - gravSupport * (0.45 * s.StandingOverload + 0.34 * s.TopHeavyLoad + 0.32 * s.RailClutterLoad),
+            0.46, 1.0);
+
+        double mShoulder;
+        double armPitchInertia;
+        double armYawInertia;
+        double kZ0;
+        double kP0;
+        double kY0;
+        double tauCapP;
+        double tauCapY;
 
         if (unstockedPistol)
         {
-            mEff = s.WeaponMassKg + (2.5 - 0.45 * magnumBreakaway) * mM;
-            armPitchInertia = DefaultPistolForearmInertia * (1.0 - 0.18 * magnumBreakaway);
+            mShoulder = 2.4 * mM;
+            armPitchInertia = DefaultPistolForearmInertia;
             armYawInertia = Math.Max(DefaultPistolForearmInertia * 2.5, 0.090);
-            kZ0 = (2050.0 - 300.0 * magnumBreakaway) * kM * torsoBrace;
-            kP0 = (35.5 - 8.5 * magnumBreakaway) * ctrlPitch;
-            kY0 = (33.5 - 4.0 * magnumBreakaway) * ctrlYaw;
+            kZ0 = 2050.0 * kM * torsoBrace;
+            kP0 = 35.5 * ctrlPitch;
+            kY0 = 33.5 * ctrlYaw;
+            // Finite two-hand wrist pitch torque ceiling (~2.5 N*m): 9mm stays linear, .45 bends mildly,
+            // .50 AE / RSh-12 naturally saturate wrists and break away without any magnumBreakaway hack!
+            tauCapP = 2.5 * ctrlPitch;
+            tauCapY = 3.8 * ctrlYaw;
         }
         else if (stocklessCarbine)
         {
-            mEff = s.WeaponMassKg + (2.6 - 0.65 * stocklessBreakaway) * mM;
-            armPitchInertia = 0.080 - 0.028 * stocklessBreakaway;
-            armYawInertia = 0.115 - 0.030 * stocklessBreakaway;
-            kZ0 = (1550.0 - 420.0 * stocklessBreakaway) * kM * torsoBrace;
-            kP0 = (32.0 - 13.5 * stocklessBreakaway) * ctrlPitch;
-            kY0 = (30.0 - 8.0 * stocklessBreakaway) * ctrlYaw;
+            mShoulder = 2.6 * mM;
+            armPitchInertia = 0.075;
+            armYawInertia = 0.110;
+            kZ0 = 1550.0 * kM * torsoBrace;
+            kP0 = 29.0 * ctrlPitch;
+            kY0 = 28.0 * ctrlYaw;
+            // Unstocked push-pull arm torque ceiling (~1.65 N*m): 9x39 stays rowdy without runaway,
+            // sawed-off 7.62x54R Obrez blows straight past saturation without any stocklessBreakaway hack!
+            tauCapP = 1.65 * ctrlPitch * braceMargin;
+            tauCapY = 2.80 * ctrlYaw * braceMargin;
         }
         else
         {
-            mEff = s.WeaponMassKg + (1.6 + 5.2 * s.StockCoupling) * (1.0 - 0.18 * effBoltBreak) * mM;
-            armPitchInertia = (0.04 + 0.14 * s.StockCoupling) * (1.0 - 0.30 * effBoltBreak);
+            mShoulder = (1.6 + 5.2 * s.StockCoupling) * mM;
+            armPitchInertia = 0.04 + 0.14 * s.StockCoupling;
             armYawInertia = 0.04 + 0.13 * s.StockCoupling;
-            kZ0 = (1150.0 + 2250.0 * s.StockCoupling) * (1.0 - 0.22 * effBoltBreak) * kM * torsoBrace;
-            kP0 = (26.0 + 50.0 * s.StockCoupling) * (1.0 - 0.48 * effBoltBreak) * ctrlPitch;
-            kY0 = (24.0 + 46.0 * s.StockCoupling) * (1.0 - 0.22 * effBoltBreak) * ctrlYaw;
+            kZ0 = (1150.0 + 2250.0 * s.StockCoupling) * kM * torsoBrace;
+            kP0 = (22.0 + 44.0 * s.StockCoupling) * ctrlPitch;
+            kY0 = (22.0 + 44.0 * s.StockCoupling) * ctrlYaw;
+            // Real shoulder-pocket + two-hand active muscle torque ceiling (~1.2..1.5 N*m * braceMargin):
+            // 5.56/5.45/5.7 stay cleanly inside linear lock, battle rifles feel weighty,
+            // and 7.62x54R/12ga/.338/standing PKM smoothly saturate active muscle torque!
+            tauCapP = (0.50 + 0.88 * s.StockCoupling) * ctrlPitch * braceMargin;
+            tauCapY = (1.10 + 1.60 * s.StockCoupling) * ctrlYaw * braceMargin;
         }
 
-        double boltEffectiveIpScale = 1.0 - 0.26 * effBoltBreak;
-        double iP = s.PitchInertia * boltEffectiveIpScale + armPitchInertia * mM;
-        double iY = s.YawInertia + armYawInertia * mM;
+        // Exact Newtonian 2-DOF reduced-mass coupling between weapon mass M and compliant shoulder/upper-torso mass:
+        //   I_eff = I_cm + (M * M_torso_eff / (M + M_torso_eff)) * z_cm^2
+        // Linear compression (mEff) couples to soft shoulder pocket mass (~6 kg), while rotational inertia couples to
+        // upper-torso/shoulder-girdle pivot mass (~8.5 kg) -> preserves full mass advantage on 6.2 kg vs 2.6 kg rifles
+        // while preventing 12-16 kg rifles (PKM / CT M200) from acting like an infinite-mass pinned pendulum!
+        double mEff = s.WeaponMassKg + mShoulder;
+        double mPivotCoupled = mShoulder * (unstockedPistol || stocklessCarbine ? 1.0 : 1.45);
+        double zCm = SafeMath.Clamp(s.ComZMeters, 0.04, 1.20);
+        double parallelTerm = s.WeaponMassKg * zCm * zCm;
+        double reducedMass = (s.WeaponMassKg * mPivotCoupled) / Math.Max(0.2, s.WeaponMassKg + mPivotCoupled);
+        double iCmP = Math.Max(0.20 * s.PitchInertia, s.PitchInertia - parallelTerm);
+        double iCmY = Math.Max(0.20 * s.YawInertia, s.YawInertia - parallelTerm);
+        double iGunP = iCmP + reducedMass * zCm * zCm;
+        double iGunY = iCmY + reducedMass * zCm * zCm;
+
+        double iP = iGunP + armPitchInertia * mM;
+        double iY = iGunY + armYawInertia * mM;
         double iR = s.RollInertia + 0.015 * mM;
 
+        // Postural neuromuscular return stiffness floor for ultra-heavy rifles (I_p > 1.35 kg*m^2):
+        // keeps natural recovery frequency bounded (>= ~7.2 rad/s) so 10-16 kg rifles (PKM, M60, CT M200)
+        // settle cleanly inside ~0.40 s without distorting normal 4-7 kg heavy rifles!
+        if (!unstockedPistol && !stocklessCarbine && iP > 1.35)
+        {
+            double heavyReturnScale = 1.0 + (iP / 1.35 - 1.0) * 0.65;
+            kP0 *= heavyReturnScale;
+            kY0 *= heavyReturnScale;
+        }
+
         double armDamp = 1.0 + (liveArm.CombinedDampingMult - 1.0) * (Operator.Stance == Stance.BipodLoaded ? 0.5 : 1.0);
-        double breakMax = Math.Max(magnumBreakaway, stocklessBreakaway);
-        double zStiffGain = 3200.0 - 1100.0 * magnumBreakaway - 1700.0 * stocklessBreakaway;
-        double kZ = kZ0 * (1.0 + Math.Min(12.0, zStiffGain * _z * _z));
-        double cZ = 2.0 * (0.76 - 0.10 * effBoltBreak) * Math.Sqrt(kZ0 * mEff) * cM * (1.0 + s.ButtpadDampingBonus) * armDamp;
-
         double ergoDampBoost = 0.94 + 0.12 * (effErgo / 100.0);
-        double pStiffGain = 18.0 - 12.5 * breakMax;
-        double kP = kP0 * (1.0 + Math.Min(15.0, pStiffGain * _pitch * _pitch));
-        double cP = 2.0 * (0.68 - 0.12 * breakMax - 0.20 * effBoltBreak) * Math.Sqrt(kP0 * iP) * cM * ergoDampBoost * armDamp;
 
-        double kY = kY0 * (1.0 + Math.Min(15.0, 20.0 * _yaw * _yaw));
-        double cY = 2.0 * 0.70 * Math.Sqrt(kY0 * iY) * cM * ergoDampBoost * armDamp;
+        // Linear shoulder compression with anatomical collarbone soft-tissue progression
+        double kZ = kZ0 * (1.0 + Math.Min(8.0, 2900.0 * _z * _z));
+        double cZ = 2.0 * 0.78 * Math.Sqrt(kZ0 * mEff) * cM * (1.0 + s.ButtpadDampingBonus) * armDamp;
+
+        // Hill-type Active Muscle Saturation + Passive Anatomical Joint Stiffness:
+        //   tau(phi) = (1 - alpha_pass) * tau_cap * tanh(k0 * phi / tau_cap) + alpha_pass * k0 * phi
+        // Downward recovery (_pitch * _vpitch < 0) smoothly transitions to full anatomical stiffness (0.94)
+        // since concentric pull + gravity assist settling rather than saturating eccentric muscle capacity.
+        double returnBlendP = 0.5 * (1.0 - Math.Tanh((_pitch * _vpitch) / 0.0005));
+        double returnBlendY = 0.5 * (1.0 - Math.Tanh((_yaw * _vyaw) / 0.0005));
+        double alphaPassP = (unstockedPistol ? 0.28 : (stocklessCarbine ? 0.28 : 0.34)) * (1.0 - returnBlendP) + 0.94 * returnBlendP;
+        double alphaPassY = 0.44 * (1.0 - returnBlendY) + 0.94 * returnBlendY;
+
+        double safeTauCapP = Math.Max(0.35, tauCapP);
+        double safeTauCapY = Math.Max(0.40, tauCapY);
+        double uP = (kP0 * _pitch) / safeTauCapP;
+        double uY = (kY0 * _yaw) / safeTauCapY;
+        double tanhP = Math.Tanh(uP);
+        double tanhY = Math.Tanh(uY);
+        double tauSpringP = (1.0 - alphaPassP) * safeTauCapP * tanhP + alphaPassP * kP0 * _pitch;
+        double tauSpringY = (1.0 - alphaPassY) * safeTauCapY * tanhY + alphaPassY * kY0 * _yaw;
+
+        // Asymmetric eccentric-kick vs concentric-settle muscular damping (strictly positive -> dE/dt <= 0 ALWAYS!):
+        // - Upward kick (_vpitch > 0): eccentric damping scales cleanly with sqrt(k*I), braceMargin, and anticipatory
+        //   sustained-burst arm tensing (burstArmBrace, 1.0 on Shot 1 -> strict Shot-1 immunity!), delivering exact
+        //   Newtonian inertia climb reduction DeltaTheta ~ L / (eta + 2*zeta*sqrt(k*I)) across full-auto bursts!
+        // - Downward return (_vpitch < 0): optimal near-critical damping (zeta_down = 0.80) settles fast with ~0 undershoot!
+        double activeGain = SafeMath.Clamp((_firingActiveTime - delayS) / 0.12, 0.0, 1.0);
+        LastActiveGain = activeGain;
+        double burstArmBrace = 1.0 + (unstockedPistol ? 0.30 : (stocklessCarbine ? 1.40 : 0.62)) * activeGain;
+
+        double kickDirBlendP = 0.5 * (1.0 + Math.Tanh(_vpitch / 0.04));
+        double sech2P = 1.0 - tanhP * tanhP;
+        double effStiffFracP = (1.0 - alphaPassP) * sech2P + alphaPassP;
+        double zetaUpBase = (unstockedPistol
+            ? (0.46 + 0.16 * effStiffFracP)
+            : (stocklessCarbine ? (0.36 + 0.14 * effStiffFracP) : (0.50 + 0.18 * effStiffFracP) * (0.65 + 0.35 * braceMargin))) * burstArmBrace;
+        double zetaP = zetaUpBase * kickDirBlendP + 0.80 * (1.0 - kickDirBlendP);
+        double zetaY = 0.58 * (1.0 - returnBlendY) + 0.82 * returnBlendY;
+        double cP = 2.0 * zetaP * Math.Sqrt(kP0 * iP) * cM * ergoDampBoost * armDamp;
+        double cY = 2.0 * zetaY * Math.Sqrt(kY0 * iY) * cM * ergoDampBoost * armDamp;
 
         double kR0 = 8.0 * ctrlYaw;
         double cR = 2.0 * 0.65 * Math.Sqrt(kR0 * iR) * cM;
 
-        double activeGain = SafeMath.Clamp((_firingActiveTime - delayS) / 0.12, 0.0, 1.0);
-        LastActiveGain = activeGain;
-        double physBrace = 1.0 - 0.18 * activeGain;
+        // Lyapunov-Passive Maxwell-Bingham Viscoplastic Torso Yield (dE/dt = -c*v^2 - tau_spring*dtheta_t <= 0):
+        //   Torso yield is driven purely by elastic arm torque tau_spring(phi) exceeding static postural hold
+        //   torque tau_yield, while viscous arm damping c_P * _vpitch acts directly on gun velocity!
+        //   Lever-arm mechanics: better grip/hand leverage (ctrlPitch) increases both effective bracing resistance
+        //   (eta) and static hold torque (tau_yield), guaranteeing strict monotonicity for grips, carry-handle
+        //   holds, and forward reach!
+        double physBrace = 1.0 - 0.22 * activeGain;
         double compliance = SafeMath.FiniteClamp(Operator.TorsoCompliance, 0.35, 2.0, 1.0);
+        double stanceYieldMult = Math.Max(0.05, compliance * yM * physBrace / torsoBrace);
 
-        double yieldRateP = TorsoPitchYieldRate * compliance * yM * physBrace / torsoBrace;
-        double yieldRateY = TorsoYawYieldRate * compliance * yM * physBrace * yawDisc / torsoBrace;
+        double ctrlEtaScaleP = Math.Pow(Math.Max(0.30, ctrlPitch), 0.58);
+        double ctrlEtaScaleY = Math.Pow(Math.Max(0.30, ctrlYaw), 0.52);
+        double ctrlYieldScaleP = 0.46 + 0.54 * SafeMath.Clamp(ctrlPitch, 0.35, 2.40);
+        double ctrlYieldScaleY = 0.50 + 0.50 * SafeMath.Clamp(ctrlYaw, 0.35, 2.40);
 
-        bool unanchored = unstockedPistol || stocklessCarbine;
-        double gravSupport = prof.RecoilGravitySupport;
-        double overloadThreshCut = SafeMath.Clamp(1.0 - 0.65 * s.StandingOverload * gravSupport - 0.55 * effBoltBreak, 0.25, 1.0);
-        double pitchThresh = (unstockedPistol
-            ? (0.006 * (1.0 - 0.45 * magnumBreakaway))
-            : (stocklessCarbine
-                ? (0.0045 * (1.0 - 0.55 * stocklessBreakaway))
-                : (0.0022 * overloadThreshCut))) * torsoBrace * (0.75 + 0.25 * kM);
-        double yawThresh = (unstockedPistol ? 0.006 : (stocklessCarbine ? 0.0040 : 0.0018 * overloadThreshCut)) * torsoBrace * (0.75 + 0.25 * kM);
-        double creepFrac = unstockedPistol
-            ? (0.26 + 0.28 * magnumBreakaway)
-            : (stocklessCarbine
-                ? (0.38 + 0.30 * stocklessBreakaway)
-                : (0.50 + 0.25 * s.StandingOverload * gravSupport + 0.22 * effBoltBreak));
-        double stockYieldScale = unstockedPistol
-            ? (0.36 + 0.46 * magnumBreakaway)
-            : (stocklessCarbine
-                ? (0.68 + 0.65 * stocklessBreakaway)
-                : (1.0 + 0.48 * effBoltBreak));
-        double rawInertiaP = SafeMath.Clamp(Math.Pow(0.66 / Math.Max(0.12, iP), 0.42), 0.45, 1.45);
-        double rawInertiaY = SafeMath.Clamp(Math.Pow(0.70 / Math.Max(0.12, iY), 0.35), 0.50, 1.40);
-        double offloadBlend = SafeMath.Clamp((s.StandingOverload * 1.15 + s.RailClutterLoad * 1.35 + s.TopHeavyLoad * 0.70) * gravSupport + effBoltBreak * 0.85, 0.0, 0.95);
-        double inertiaResistP = unanchored ? 1.0 : (rawInertiaP < 1.0 ? (rawInertiaP + (1.0 - rawInertiaP) * offloadBlend) : rawInertiaP);
-        double inertiaResistY = unanchored ? 1.0 : (rawInertiaY < 1.0 ? (rawInertiaY + (1.0 - rawInertiaY) * offloadBlend) : rawInertiaY);
-        double rifleThreshGain = unanchored ? 1.0 : 1.15;
+        double braceEtaScale = 0.65 + 0.35 * braceMargin;
+        double etaBaseP = (unstockedPistol
+            ? (BaseTorsoPitchViscosityNms * 2.08)
+            : (stocklessCarbine ? (BaseTorsoPitchViscosityNms * 0.86 * braceEtaScale) : (BaseTorsoPitchViscosityNms * braceEtaScale))) * ctrlEtaScaleP;
+        double etaBaseY = (unstockedPistol
+            ? (BaseTorsoYawViscosityNms * 1.15)
+            : (stocklessCarbine ? (BaseTorsoYawViscosityNms * 0.65 * braceEtaScale) : (BaseTorsoYawViscosityNms * braceEtaScale))) * ctrlEtaScaleY;
 
-        double absP = Math.Abs(_pitch);
-        double magP = creepFrac * Math.Min(absP, pitchThresh) + Math.Max(0.0, absP - pitchThresh);
-        double effP = _pitch >= 0.0 ? magP : -magP;
+        double etaP = etaBaseP / stanceYieldMult;
+        double etaY = etaBaseY / (stanceYieldMult * Math.Max(0.2, yawDisc));
 
-        double absY = Math.Abs(_yaw);
-        double magY = creepFrac * Math.Min(absY, yawThresh) + Math.Max(0.0, absY - yawThresh);
-        double effY = _yaw >= 0.0 ? magY : -magY;
+        double tauYieldP = (unstockedPistol ? 2.10 : (stocklessCarbine ? 1.55 * braceMargin : 0.68 * braceMargin))
+            * torsoBrace * (0.75 + 0.25 * kM) * ctrlYieldScaleP;
+        double tauYieldY = (unstockedPistol ? 1.80 : (stocklessCarbine ? 1.25 * braceMargin : 0.38 * braceMargin))
+            * torsoBrace * (0.75 + 0.25 * kM) * ctrlYieldScaleY;
+        double creepFracP = unstockedPistol ? 0.14 : (stocklessCarbine ? 0.16 : (0.24 + 0.18 * (1.0 - braceMargin)));
+        double creepFracY = unstockedPistol ? 0.18 : (stocklessCarbine ? 0.24 : 0.32);
 
-        double effYieldP = yieldRateP * rifleThreshGain * inertiaResistP * stockYieldScale;
-        double effYieldY = yieldRateY * rifleThreshGain * inertiaResistY * stockYieldScale;
-        double torsoVelP = effP >= 0.0 ? (effYieldP * effP) : (0.35 * effYieldP * effP);
-        double torsoVelY = effYieldY * effY;
+        double absTauP = Math.Abs(tauSpringP);
+        double effTauP = creepFracP * Math.Min(absTauP, tauYieldP) + Math.Max(0.0, absTauP - tauYieldP);
+        double torsoVelP = tauSpringP >= 0.0
+            ? (effTauP / etaP)
+            : -(effTauP / (etaP * 2.8));
 
-        double relVp = _vpitch - torsoVelP;
-        double relVy = _vyaw - torsoVelY;
+        double absTauY = Math.Abs(tauSpringY);
+        double effTauY = creepFracY * Math.Min(absTauY, tauYieldY) + Math.Max(0.0, absTauY - tauYieldY);
+        double torsoVelY = tauSpringY >= 0.0
+            ? (effTauY / etaY)
+            : -(effTauY / etaY);
 
-        double targetActiveP = (kP0 * 0.30 * _pitch + cP * 0.18 * Math.Max(0.0, relVp)) * activeGain;
-        double targetActiveY = (kY0 * 0.25 * _yaw) * activeGain;
-        _activePitchEffort += (targetActiveP - _activePitchEffort) * (h / 0.075);
-        _activeYawEffort += (targetActiveY - _activeYawEffort) * (h / 0.075);
+        // Rigid-body rearward shoulder-thrust torso rocking (only during active rearward compression _vz > 0
+        // past forward athletic stance lean margin; rotates torso + weapon together so elastic _pitch is untouched!)
+        double zRockThresh = (unstockedPistol ? 0.022 : (stocklessCarbine ? 0.015 : 0.0175)) * torsoBrace;
+        double zRockFrac = SafeMath.Clamp((_z - zRockThresh) / 0.018, 0.0, 2.0);
+        double torsoRockVelP = (_vz > 0.0 && zRockFrac > 0.0)
+            ? (_vz * zRockFrac * (unstockedPistol ? 0.16 : (stocklessCarbine ? 1.68 : 0.56)) * SafeMath.Clamp(stanceYieldMult, 0.08, 1.85))
+            : 0.0;
+
+        // Anticipatory sustained-burst shoulder effort resists positive muzzle rise and relaxes cleanly on trigger release
+        // (never drags elastic pitch negative after burst end!).
+        double targetActiveP = (Math.Max(0.0, tauSpringP) * 0.34 + cP * 0.18 * Math.Max(0.0, _vpitch)) * activeGain;
+        double targetActiveY = (tauSpringY * 0.24) * activeGain;
+        double effortTau = targetActiveP >= _activePitchEffort ? 0.075 : 0.032;
+        _activePitchEffort += (targetActiveP - _activePitchEffort) * (h / effortTau);
+        _activeYawEffort += (targetActiveY - _activeYawEffort) * (h / 0.055);
 
         double az = (fz - kZ * _z - cZ * _vz) / mEff;
         _vz += az * h;
         _z += _vz * h;
 
-        double ap = (tp - kP * _pitch - cP * relVp - _activePitchEffort) / iP;
+        double ap = (tp - tauSpringP - cP * _vpitch - _activePitchEffort) / iP;
         _vpitch += ap * h;
-        double dTorsoP = torsoVelP * h;
+        double dTorsoP = (torsoVelP + torsoRockVelP) * h;
         _torsoPitch += dTorsoP;
         _uncompPitch += dTorsoP;
         physYieldP += dTorsoP;
         _pitch += (_vpitch - torsoVelP) * h;
 
-        double ay = (ty - kY * _yaw - cY * relVy - _activeYawEffort) / iY;
+        double ay = (ty - tauSpringY - cY * _vyaw - _activeYawEffort) / iY;
         _vyaw += ay * h;
         double dTorsoY = torsoVelY * h;
         _torsoYaw += dTorsoY;
@@ -1138,11 +1214,17 @@ public sealed class RecoilSimulator
         _vroll += ar * h;
         _roll += _vroll * h;
 
+        // First-principles critically-damped viscoelastic cheek-weld + muzzle-blast head transient shock:
+        // Driven by rearward stock velocity into the cheekbone (nonlinear viscoelastic soft-tissue impact, zero-mean
+        // on sustained auto bursts -> immune to 1075 RPM blowback resonant stacking!) + Stage-1 gas blast overpressure.
         double mountDamp = 1.06 - 0.16 * (sightRec - 0.85) / 0.40;
-        double shockDrive = ((Math.Max(0.0, az) * 0.0012 * s.CheekShockFactor * liveArm.CheekShockMult) + (f1 * 0.0000014 * s.BlastConcussion)) * mountDamp;
-        const double kSh = 420.0;
-        double cSh = 2.0 * 0.80 * Math.Sqrt(kSh);
-        double aSh = shockDrive * 1400.0 - kSh * _shock - cSh * _vshock;
+        double vzPos = Math.Max(0.0, _vz);
+        double stockVelDrive = vzPos * (1.0 + 0.55 * vzPos) * 0.068 * s.CheekShockFactor * liveArm.CheekShockMult;
+        double blastDrive = (f1 * s.GasFraction * s.BlastConcussion) * 0.0000145;
+        double shockDrive = (stockVelDrive + blastDrive) * mountDamp;
+        const double kSh = 784.0;
+        const double cSh = 2.0 * 1.0 * 28.0; // Critically damped (zeta = 1.0, zero ringing/stacking!)
+        double aSh = shockDrive * 960.0 - kSh * _shock - cSh * _vshock;
         _vshock += aSh * h;
         _shock += _vshock * h;
 

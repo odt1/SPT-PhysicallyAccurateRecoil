@@ -486,11 +486,17 @@ public static class PhysicsSynthesizer
 
             double effBoreTrim = StockBoreTrimGain * (0.55 + 0.45 * parity);
             double baseBoreOffset = (effInlineOffset + dropAdd) * (1.04 - effBoreTrim * stockMag);
+            // Real 3D buttpad-height refinement when measured from stock mesh bounds:
+            // Whole-stock mesh midpoints sit ~50-55 mm below bore even on straight inline AR-15 buffer-tube stocks
+            // because the lower buttplate hangs beneath the tube. Keep Inline stocks tightly bounded around their
+            // inline geometry (<= ~22 mm), while genuine deep DropComb / Wire stocks (Mosin 72mm, MP-153 79mm,
+            // APS 97mm) receive an authentic proportional drop-comb lever arm.
             if (SafeMath.IsFinite(mods.MeasuredButtpadDropM)
                 && mods.MeasuredButtpadDropM > 0.005 && mods.MeasuredButtpadDropM < 0.14)
             {
-                double refDrop = mods.StockType == StockType.Inline ? 0.030 : 0.042;
-                double dropTrim = SafeMath.Clamp((mods.MeasuredButtpadDropM - refDrop) * 0.45, -0.006, 0.015);
+                double dropTrim = mods.StockType == StockType.Inline
+                    ? SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.052) * 0.20, -0.004, 0.003)
+                    : SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.055) * 0.42, -0.005, 0.013);
                 baseBoreOffset += dropTrim;
             }
             boreOffsetM = SafeMath.Clamp(baseBoreOffset - stockVerticalDeltaM, 0.006, 0.095);
@@ -690,7 +696,7 @@ public static class PhysicsSynthesizer
         }
 
         bool isCyclingAction = spec.Action != ActionType.BoltAction && spec.BcgMassKg > 0.05;
-        double cycleSmoothBonus = (isCyclingAction && totalBcgCut > 1e-4) ? totalBcgCut * 0.06 : 0.0;
+        double cycleSmoothBonus = (isCyclingAction && totalBcgCut > 1e-4) ? totalBcgCut * 0.11 : 0.0;
         if (isCyclingAction && totalBcgCut > 1e-4)
         {
             cheekShockFactor *= SafeMath.Clamp(1.0 - totalBcgCut * 0.20, 0.72, 1.0);
@@ -759,7 +765,7 @@ public static class PhysicsSynthesizer
         double bcgMass = SafeMath.FiniteClamp(spec.BcgMassKg, 0.0, 2.5, 0.35);
         double bcgHeight = SafeMath.FiniteClamp(spec.BcgHeightOffsetM, -0.04, 0.05, 0.005);
 
-        double pDriveRifle = SafeMath.Clamp(Math.Sqrt(pTotalUnscaled / 6.0), 0.60, 1.35);
+        double pDriveRifle = SafeMath.Clamp(Math.Sqrt(pTotalUnscaled / 6.0), 0.60, 1.85);
         double pDriveSmg = SafeMath.Clamp(Math.Sqrt(pTotalUnscaled / 3.2), 0.58, 1.35);
 
         double bcgImp;
