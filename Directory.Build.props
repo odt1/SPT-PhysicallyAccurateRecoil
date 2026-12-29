@@ -15,7 +15,7 @@
     <ModName>PhysicallyAccurateRecoil</ModName>
     <ModAuthor>ODT</ModAuthor>
     <ModGuid>com.odt.physicallyaccuraterecoil</ModGuid>
-    <Version>0.1.0-beta.1</Version>
+    <Version>0.3.0</Version>
     <ModLicense>Apache-2.0</ModLicense>
     <ModUrl>https://github.com/odt1/SPT-PhysicallyAccurateRecoil</ModUrl>
   </PropertyGroup>
