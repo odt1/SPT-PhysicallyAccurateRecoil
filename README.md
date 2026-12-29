@@ -6,6 +6,8 @@ Real-world bullet mass, muzzle velocity, and propellant gas pressure with gas-re
 
 Replaces the base game's flat-percentage recoil stats, invisible auto-compensation, and arbitrary ergonomics/stamina formulas with a 240 Hz physical simulation. When your gun kicks up, **you** pull the mouse down to bring it back on target.
 
+**Every weapon earns its own personality naturally.** A 1200 RPM Glock 18C, a 750 RPM wooden AVT-40, a KRISS Vector, an AK-50, and a KS-23M feel completely different not because of hand-tuned magic arcade curves and stats, but from their mass, cycle, geometry, and cartridge that force them to - and your hands and eyes figure each one out within two shots.
+
 ### [Try the Interactive 3D Browser Demo](docs/visualizer.html)
 
 ---
