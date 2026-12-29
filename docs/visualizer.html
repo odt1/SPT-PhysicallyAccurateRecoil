@@ -576,94 +576,94 @@
   const PRESETS = {
     m4: {
       name: 'M4A1 5.56 (DI)', action: 'DI', rpm: 800, bullpup: false,
-      baseMass: 2.85, barrelLenIn: 14.5, barrelWt: 0.51, magWt: 0.46, bcgMass: 0.33, bcgH: 0.002, bcgTravel: 0.095,
+      baseMass: 2.12, barrelLenIn: 14.5, barrelWt: 0.51, magWt: 0.46, bcgMass: 0.33, bcgH: 0.002, bcgTravel: 0.095,
       bulletG: 3.37, powderG: 1.54, velMps: 960, rawErgo: 68,
       muzzle: 'bare', stock: 'inline', grip: 'none', optic: 'none', lights: 'none', keel: 'std', reachCm: 28, gas: 'std',
-      note: 'Reference 3.8 kg inline carbine. Smooth DI cycling, neutral CoM, ~55 s standing ADS hold at Strength 0.'
+      note: 'Reference 3.85 kg inline carbine. Smooth DI cycling, neutral CoM, ~68 s standing ADS hold at Strength 0.'
     },
     m700_tower: {
       name: 'M700 8.2 kg Optic Tower', action: 'Bolt', rpm: 40, bullpup: false,
-      baseMass: 4.10, barrelLenIn: 20.0, barrelWt: 1.20, magWt: 0.22, bcgMass: 0.0, bcgH: 0.0, bcgTravel: 0.0,
+      baseMass: 2.15, barrelLenIn: 20.0, barrelWt: 1.20, magWt: 0.22, bcgMass: 0.0, bcgH: 0.0, bcgTravel: 0.0,
       bulletG: 9.50, powderG: 2.88, velMps: 920, rawErgo: 42,
       muzzle: 'supp', stock: 'inline', grip: 'angled', optic: 'tower', lights: 'bal4', keel: 'std', reachCm: 26, gas: 'std',
-      note: 'Same raw Ergo=42 as a carbine, yet 2.43 kg stacked optics + 0.68 kg suppressor spikes I_roll ~2.5x, slows ADS sharply, and burns arm stamina in ~18 s standing at Strength 0 (calm when mounted!).'
+      note: 'Same raw Ergo=42 as a carbine, yet 2.43 kg stacked optics + 0.68 kg suppressor spikes I_roll ~2.5x, slows ADS sharply, and burns arm stamina in ~16 s standing at Strength 0 (calm when mounted!).'
     },
     pkm_raw: {
       name: 'Unmodded PKM 11.5 kg', action: 'LongPiston', rpm: 650, bullpup: false,
-      baseMass: 6.10, barrelLenIn: 25.9, barrelWt: 2.40, magWt: 2.90, bcgMass: 0.72, bcgH: 0.007, bcgTravel: 0.130,
+      baseMass: 4.10, barrelLenIn: 25.9, barrelWt: 2.40, magWt: 2.90, bcgMass: 0.72, bcgH: 0.007, bcgTravel: 0.130,
       bulletG: 9.60, powderG: 2.79, velMps: 902, rawErgo: 16,
       muzzle: 'bare', stock: 'drop', grip: 'none', optic: 'none', lights: 'none', keel: 'heavy', reachCm: 18, gas: 'std',
-      note: '60+ N*m cantilever torque offhand (~20 s standing ADS at Strength 0, ~30-35 s at mid Strength), short 18 cm bare-IK reach, 135 N full-auto rearward thrust slowing forward walk, and massive drop when mounted/bipod!'
+      note: '60+ N*m cantilever torque offhand (~22 s standing ADS at Strength 0), short 18 cm bare-IK reach, 135 N full-auto rearward thrust slowing forward walk, and massive drop when mounted/bipod!'
     },
     pkm_kitted: {
       name: 'Kitted PKP PKM 12.8 kg', action: 'LongPiston', rpm: 650, bullpup: false,
-      baseMass: 6.30, barrelLenIn: 25.9, barrelWt: 3.20, magWt: 2.90, bcgMass: 0.72, bcgH: 0.007, bcgTravel: 0.130,
+      baseMass: 4.25, barrelLenIn: 25.9, barrelWt: 3.20, magWt: 2.90, bcgMass: 0.72, bcgH: 0.007, bcgTravel: 0.130,
       bulletG: 9.60, powderG: 2.79, velMps: 902, rawErgo: 35,
       muzzle: 'bare', stock: 'drop', grip: 'canted', optic: 'none', lights: 'one', keel: 'heavy', reachCm: 35, gas: 'std',
       note: 'B-50 rail + B-25U canted 45 grip doubles support-hand reach (18 -> 35 cm), slashing standing climb ~38% and horizontal wobble ~45%.'
     },
     spear_clean: {
       name: 'SPEAR 6.8 Clean (5.6 kg)', action: 'ShortPiston', rpm: 800, bullpup: false,
-      baseMass: 3.30, barrelLenIn: 13.0, barrelWt: 0.48, magWt: 0.90, bcgMass: 0.42, bcgH: 0.006, bcgTravel: 0.100,
+      baseMass: 2.24, barrelLenIn: 13.0, barrelWt: 0.48, magWt: 0.90, bcgMass: 0.42, bcgH: 0.006, bcgTravel: 0.100,
       bulletG: 8.70, powderG: 2.95, velMps: 887, rawErgo: 72,
       muzzle: 'brake', stock: 'inline', grip: 'angled', optic: 'lpvo', lights: 'one', keel: 'std', reachCm: 29, gas: 'tuned',
       note: 'Clean 5.6 kg battle rifle with 0.95 kg LPVO (0% rail clutter). Compare Standing vs 4-Flashlight build and Hip-Fire Laser ON vs Vanilla 6x laser magic!'
     },
     spear_4fl: {
       name: 'SPEAR 6.8 (4 Flashlights)', action: 'ShortPiston', rpm: 800, bullpup: false,
-      baseMass: 3.30, barrelLenIn: 13.0, barrelWt: 0.48, magWt: 0.90, bcgMass: 0.42, bcgH: 0.006, bcgTravel: 0.100,
+      baseMass: 2.24, barrelLenIn: 13.0, barrelWt: 0.48, magWt: 0.90, bcgMass: 0.42, bcgH: 0.006, bcgTravel: 0.100,
       bulletG: 8.70, powderG: 2.95, velMps: 887, rawErgo: 45,
       muzzle: 'brake', stock: 'inline', grip: 'canted', optic: 'lpvo', lights: 'bal4', keel: 'std', reachCm: 29, gas: 'tuned',
       note: 'Bolting 1.0 kg of flashlights onto the front rail raises standing cantilever & clutter load, worsening standing ADS & hipfire climb (+20%) and sway.'
     },
     vector45: {
       name: 'KRISS Vector .45 ACP', action: 'Redirected', rpm: 1100, bullpup: false,
-      baseMass: 2.40, barrelLenIn: 5.5, barrelWt: 0.28, magWt: 0.55, bcgMass: 0.36, bcgH: -0.028, bcgTravel: 0.080,
+      baseMass: 1.58, barrelLenIn: 5.5, barrelWt: 0.28, magWt: 0.55, bcgMass: 0.36, bcgH: -0.028, bcgTravel: 0.080,
       bulletG: 14.9, powderG: 0.42, velMps: 280, rawErgo: 74,
       muzzle: 'bare', stock: 'inline', grip: 'vertical', optic: 'none', lights: 'one', keel: 'std', reachCm: 22, gas: 'std',
       note: 'Watch the Purple BCG dive DOWNWARD behind the magwell in 0.04x slow-mo! Also subsonic .45 has tiny propellant gas (15%), so muzzle brakes barely cut kick.'
     },
     ash12: {
       name: 'ASh-12 12.7x55 Bullpup', action: 'ShortPiston', rpm: 650, bullpup: true,
-      baseMass: 5.80, barrelLenIn: 13.0, barrelWt: 0.52, magWt: 1.10, bcgMass: 0.68, bcgH: 0.005, bcgTravel: 0.110,
+      baseMass: 5.15, barrelLenIn: 13.0, barrelWt: 0.52, magWt: 1.10, bcgMass: 0.68, bcgH: 0.005, bcgTravel: 0.110,
       bulletG: 18.0, powderG: 2.30, velMps: 580, rawErgo: 41,
       muzzle: 'supp', stock: 'inline', grip: 'vertical', optic: 'none', lights: 'one', keel: 'std', reachCm: 23, gas: 'std',
-      note: 'Bullpup places action and mag near the shoulder pocket: 8.5 kg mass yet only ~23 N*m cantilever torque (half a PKM!).'
+      note: 'Bullpup places action and mag near the shoulder pocket: 8.5 kg mass yet only ~25 N*m cantilever torque (less than half a PKM!).'
     },
     asval: {
       name: 'AS VAL 9x39 (Integral Suppressor)', action: 'LongPiston', rpm: 900, bullpup: false,
-      baseMass: 2.15, barrelLenIn: 7.9, barrelWt: 0.42, magWt: 0.55, bcgMass: 0.42, bcgH: 0.005, bcgTravel: 0.095,
+      baseMass: 1.05, barrelLenIn: 7.9, barrelWt: 0.42, magWt: 0.55, bcgMass: 0.42, bcgH: 0.005, bcgTravel: 0.095,
       bulletG: 16.0, powderG: 0.65, velMps: 295, rawErgo: 62,
       muzzle: 'supp', stock: 'inline', grip: 'none', optic: 'none', lights: 'none', keel: 'std', reachCm: 22, gas: 'std',
-      note: 'Compact 3.25 kg integrally suppressed subsonic rifle at 900 RPM. Tiny propellant gas share keeps recoil gentle and handling super nimble (~70 s hold).'
+      note: 'Compact 3.4 kg integrally suppressed subsonic rifle at 900 RPM. Tiny propellant gas share keeps recoil gentle and handling super nimble (~70 s hold).'
     },
     aks74u_fold: {
       name: 'AKS-74U 5.45 (Folded Stock SBR)', action: 'LongPiston', rpm: 650, bullpup: false,
-      baseMass: 2.20, barrelLenIn: 8.1, barrelWt: 0.36, magWt: 0.48, bcgMass: 0.45, bcgH: 0.010, bcgTravel: 0.110,
+      baseMass: 2.00, barrelLenIn: 8.1, barrelWt: 0.36, magWt: 0.48, bcgMass: 0.45, bcgH: 0.010, bcgTravel: 0.110,
       bulletG: 3.40, powderG: 1.45, velMps: 735, rawErgo: 64,
       muzzle: 'bare', stock: 'folded', grip: 'none', optic: 'none', lights: 'none', keel: 'std', reachCm: 18, gas: 'std',
       note: 'Short 8.1" SBR with folded stock (h=42 mm): unbraced wrists climb far faster than an unfolded rifle across sustained sprays. Switch Stock to Inline/Drop to compare!'
     },
     deagle50: {
       name: 'Desert Eagle L5 .50 AE (Magnum Pistol)', action: 'ShortPiston', rpm: 240, bullpup: false, isPistol: true,
-      baseMass: 1.45, barrelLenIn: 5.0, barrelWt: 0.18, magWt: 0.22, bcgMass: 0.45, bcgH: 0.004, bcgTravel: 0.068,
+      baseMass: 1.24, barrelLenIn: 5.0, barrelWt: 0.18, magWt: 0.22, bcgMass: 0.45, bcgH: 0.004, bcgTravel: 0.068,
       bulletG: 19.4, powderG: 1.45, velMps: 440, rawErgo: 66,
       muzzle: 'bare', stock: 'folded', grip: 'none', optic: 'none', lights: 'none', keel: 'std', reachCm: 16, gas: 'std',
-      note: '33+ Joules of magnum pistol energy into 1.85 kg with high 52 mm bore axis: huge crisp upward wrist flip (+14 deg) and heavy wrist stamina jolt.'
+      note: '33+ Joules of magnum pistol energy into 1.85 kg with high 52 mm bore axis: huge crisp upward wrist flip (+13 deg) and ~70% climb on the upward stroke.'
     },
     ct_m200: {
       name: 'CT M200 .408 CheyTac (16.2 kg)', action: 'Bolt', rpm: 35, bullpup: false,
-      baseMass: 10.60, barrelLenIn: 29.0, barrelWt: 3.10, magWt: 1.25, bcgMass: 0.0, bcgH: 0.0, bcgTravel: 0.0,
-      bulletG: 27.1, powderG: 8.60, velMps: 930, rawErgo: 20,
-      muzzle: 'brake', stock: 'inline', grip: 'none', optic: 'lpvo', lights: 'none', keel: 'std', reachCm: 34, gas: 'std',
-      note: '31 N*s anti-materiel sniper rifle! Brutal offhand shoulder-shove knockback and ~10 s standing ADS hold - flip Stance to Mounted / Bipod to see it tame completely.'
+      baseMass: 8.35, barrelLenIn: 29.0, barrelWt: 5.10, magWt: 0.55, bcgMass: 0.0, bcgH: 0.0, bcgTravel: 0.0,
+      bulletG: 22.5, powderG: 9.20, velMps: 998, rawErgo: 10,
+      muzzle: 'supp', stock: 'inline', grip: 'none', optic: 'lpvo', lights: 'none', keel: 'std', reachCm: 36, gas: 'std',
+      note: '31 N*s anti-materiel sniper rifle! Brutal ~10 deg standing offhand shoulder-shove knockback and ~11 s standing ADS hold - flip Stance to Mounted / Bipod to see it tame completely.'
     },
     obrez: {
       name: 'Obrez 12g Poleva-6u', action: 'Bolt', rpm: 90, bullpup: false,
-      baseMass: 1.35, barrelLenIn: 12.2, barrelWt: 0.80, magWt: 0.10, bcgMass: 0.0, bcgH: 0.0, bcgTravel: 0.0,
+      baseMass: 1.10, barrelLenIn: 12.2, barrelWt: 0.80, magWt: 0.10, bcgMass: 0.0, bcgH: 0.0, bcgTravel: 0.0,
       bulletG: 36.0, powderG: 2.35, velMps: 443, rawErgo: 53,
       muzzle: 'bare', stock: 'folded', grip: 'none', optic: 'none', lights: 'none', keel: 'std', reachCm: 20, gas: 'std',
-      note: '80.5 Joules of free recoil energy into 2.2 kg with no buttstock (h=48 mm): huge wrist flip (+14 deg), massive Z kickback, and instant arm-stamina shock.'
+      note: '75+ Joules of free recoil energy into 2.2 kg with no buttstock (h=43 mm): huge wrist flip (+12 deg), massive Z kickback, and instant arm-stamina shock.'
     }
   };
 
@@ -724,9 +724,10 @@
     thrustN: 0,
     particles: [],
     waveHistory: [],
-    // PAR dynamic state (mirrors Core RecoilSimulator: exact raised-cosine CDF 3-stage integration + Burgers yield)
+    // PAR dynamic state (mirrors Core/RecoilSimulator.cs: 2-DOF reduced-mass + Hill muscle + Maxwell-Bingham + shoulder shove + visual sightHop)
     par: {
       z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0,
+      sightHop: 0, vsightHop: 0, activeP: 0, activeY: 0,
       tp: 0, ty: 0, uncompP: 0, uncompY: 0, aimP: 0, aimY: 0, rawTp: 0, rawTy: 0,
       bcg: 0, firingTime: 0, idleTime: 99, burstShots: 0, pulledDeg: 0,
       pulses: [], shots: [], rawShots: [], trace: []
@@ -845,7 +846,7 @@
     const iRoll = clamp(sMxx + yTerm + M * 0.0020, 0.005, 1.5);
 
     const balNm = 9.81 * M * comZ;
-    const standingOverload = clamp(Math.max(0, balNm - 35) / 120 + Math.max(0, M - 6.8) / 28, 0, 0.55);
+    const standingOverload = clamp(Math.max(0, balNm - 30) / 65 + Math.max(0, M - 6.0) / 16, 0, 0.90);
     const railClutter = clamp(Math.max(0, frontAccWt - 0.30) * 0.38 + Math.max(0, frontAccCnt - 1) * 0.036, 0, 0.42);
     const yAboveSupport = comY + boreOffsetM;
     let topHeavy = 0, keelBonus = 0;
@@ -1156,59 +1157,182 @@
       }
       state.par.bcg += (bcgTarget - state.par.bcg) * Math.min(1, h * 90);
 
-      // PAR Burgers Viscoplastic Biomechanics
-      const stanceK = r.stance === 'bipod' ? 3.4 : (r.stance === 'prone' ? 1.9 : (r.stance === 'crouched' ? 1.32 : 1.0));
-      const stanceY = r.stance === 'bipod' ? 0.16 : (r.stance === 'prone' ? 0.42 : (r.stance === 'crouched' ? 0.74 : 1.0));
+      // PAR Stage-6 + Wave-2 Biomechanics (exact port of Core/RecoilSimulator.cs:
+      // 2-DOF reduced-mass coupling + position-only Hill muscle + eccentric/concentric Maxwell-Bingham
+      // + nonlinear collarbone compression + Newtonian excess shoulder-shove + transient visual sightHop!)
+      const isSupported = r.stance === 'bipod' || r.stance === 'prone';
+      const stanceM = r.stance === 'bipod' ? 2.80 : (r.stance === 'prone' ? 1.65 : (r.stance === 'crouched' ? 1.12 : 1.0));
+      const stanceK = r.stance === 'bipod' ? 3.50 : (r.stance === 'prone' ? 2.10 : (r.stance === 'crouched' ? 1.32 : 1.0));
+      const stanceC = r.stance === 'bipod' ? 1.35 : (r.stance === 'prone' ? 1.22 : (r.stance === 'crouched' ? 1.08 : 1.0));
+      const stanceY = r.stance === 'bipod' ? 0.10 : (r.stance === 'prone' ? 0.28 : (r.stance === 'crouched' ? 0.72 : 1.0));
       const gravSup = r.stance === 'standing' ? 1.0 : (r.stance === 'crouched' ? 0.45 : 0.0);
       const stamN = state.parStam / 80;
       const aimK = r.ads ? 1.0 : 0.74;
       const aimY = r.ads ? 1.0 : 1.22;
       const moveY = r.move === 'back' ? 1.56 : (r.move === 'fwd' ? 1.13 : (r.move === 'strafe' ? 1.28 : 1.0));
-      const balK = clamp(1 - (r.standingOverload * 0.26 + r.railClutter * 0.44 + r.topHeavy * 0.24) * gravSup, 0.54, 1);
-      const balY = clamp(1 + (r.standingOverload * 0.28 + r.railClutter * 0.40 + r.topHeavy * 0.24) * gravSup, 1, 1.55);
+      const torsoBrace = r.move === 'back' ? 0.72 : (r.move === 'fwd' ? 0.92 : (r.move === 'strafe' ? 0.85 : 1.0));
 
-      const kM = stanceK * aimK * balK * (0.6 + 0.4 * stamN);
-      const yM = stanceY * aimY * moveY * balY * (1.3 - 0.3 * stamN);
-      const mEff = r.M + (1.6 + 5.2 * r.stockCoup) * (r.stance === 'bipod' ? 3.0 : 1.0);
-      const iP = r.iPitch + (0.04 + 0.14 * r.stockCoup);
-      const iY = r.iYaw + (0.04 + 0.13 * r.stockCoup);
-      const iR = r.iRoll + 0.015;
+      const kM = stanceK * aimK * (0.60 + 0.40 * stamN);
+      const cM = stanceC;
+      const yM = stanceY * aimY * moveY * (1.30 - 0.30 * stamN);
+      const braceMargin = clamp(1.0 - gravSup * (0.45 * r.standingOverload + 0.34 * r.topHeavy + 0.32 * r.railClutter), 0.46, 1.0);
+
+      const unstockedPistol = Boolean(r.pr.isPistol) && !r.hasStock;
+      const stocklessCarbine = !r.pr.isPistol && !r.hasStock;
+      const ctrlP = r.handLevP * kM;
+      const ctrlY = r.handLevY * kM;
+
+      let mShoulder, armPitchI, armYawI, kZ0, kP0, kY0, tauCapP, tauCapY;
+      if (unstockedPistol) {
+        mShoulder = 2.4 * stanceM; armPitchI = 0.036; armYawI = 0.090;
+        kZ0 = 2050 * kM * torsoBrace; kP0 = 35.5 * ctrlP; kY0 = 33.5 * ctrlY;
+        tauCapP = 2.5 * ctrlP; tauCapY = 3.8 * ctrlY;
+      } else if (stocklessCarbine) {
+        mShoulder = 2.6 * stanceM; armPitchI = 0.085; armYawI = 0.115;
+        kZ0 = 1650 * kM * torsoBrace; kP0 = 40.0 * ctrlP; kY0 = 36.0 * ctrlY;
+        tauCapP = 1.95 * ctrlP * braceMargin; tauCapY = 3.00 * ctrlY * braceMargin;
+      } else {
+        mShoulder = (1.6 + 5.2 * r.stockCoup) * stanceM;
+        armPitchI = 0.04 + 0.14 * r.stockCoup; armYawI = 0.04 + 0.13 * r.stockCoup;
+        kZ0 = (1150 + 2250 * r.stockCoup) * kM * torsoBrace;
+        kP0 = (22 + 44 * r.stockCoup) * ctrlP; kY0 = (22 + 44 * r.stockCoup) * ctrlY;
+        tauCapP = (0.50 + 0.88 * r.stockCoup) * ctrlP * braceMargin;
+        tauCapY = (1.10 + 1.60 * r.stockCoup) * ctrlY * braceMargin;
+      }
+
+      // 2-DOF reduced-mass coupling (prevents 12-16 kg rifles from acting like infinite-mass pinned pendulums!)
+      const mEff = r.M + mShoulder;
+      const mPivotCoupled = mShoulder * (unstockedPistol || stocklessCarbine ? 1.0 : 1.45);
+      const zCm = clamp(r.comZ, 0.04, 1.20);
+      const parallelTerm = r.M * zCm * zCm;
+      const reducedMass = (r.M * mPivotCoupled) / Math.max(0.2, r.M + mPivotCoupled);
+      const iCmP = Math.max(0.20 * r.iPitch, r.iPitch - parallelTerm);
+      const iCmY = Math.max(0.20 * r.iYaw, r.iYaw - parallelTerm);
+      const iP = iCmP + reducedMass * zCm * zCm + armPitchI * stanceM;
+      const iY = iCmY + reducedMass * zCm * zCm + armYawI * stanceM;
+      const iR = r.iRoll + 0.015 * stanceM;
+
+      const heavyReturnScale = (!unstockedPistol && !stocklessCarbine && iP > 1.35)
+        ? (1.0 + (iP / 1.35 - 1.0) * 0.85) : 1.0;
       const armDamp = 1.0 + (r.arm.dampEff - 1.0) * (r.stance === 'bipod' ? 0.5 : 1.0);
-      const kZ = (1150 + 2250 * r.stockCoup) * kM;
-      const cZ = 2 * 0.76 * Math.sqrt(kZ * mEff) * armDamp;
-      const kP = (26 + 50 * r.stockCoup) * r.handLevP * kM;
-      const cP = 2 * 0.68 * Math.sqrt(kP * iP) * armDamp;
-      const kY = (24 + 46 * r.stockCoup) * r.handLevY * kM;
-      const cY = 2 * 0.70 * Math.sqrt(kY * iY) * armDamp;
-      const kR = 8.0 * r.handLevY * kM;
-      const cR = 2 * 0.60 * Math.sqrt(kR * iR);
 
-      const rawInP = clamp(Math.pow(0.66 / Math.max(0.12, iP), 0.42), 0.45, 1.45);
-      const offBlend = clamp((r.standingOverload * 0.70 + r.railClutter * 1.25 + r.topHeavy * 0.55) * gravSup, 0, 0.62);
-      const inP = !r.hasStock ? 1.0 : (rawInP < 1 ? rawInP + (1 - rawInP) * offBlend : rawInP);
-      const stockYieldScale = r.hasStock ? 1.15 : 0.68;
-      // Standing excess shoulder-shove knockback for anti-materiel / magnum rifles (offloaded on Prone/Bipod)
-      const fShoulder = Math.max(0, kZ * state.par.z + 0.5 * cZ * state.par.vz);
-      const groundBrace = (r.stance === 'bipod' || r.stance === 'prone') ? 2.4 : 1.0;
-      const fExcess = r.hasStock ? Math.max(0, fShoulder - 230 * Math.sqrt(Math.max(0.35, kM)) * groundBrace) : 0;
-      const shoveRock = fExcess > 0 ? (280 * Math.tanh(fExcess / 280) / 145) * clamp(yM, 0.08, 1.85) : 0;
-      const torsoVelP = (state.par.p >= 0 ? 3.6 : 1.26) * yM * inP * stockYieldScale * state.par.p + shoveRock;
-      const torsoVelY = 2.3 * yM * inP * stockYieldScale * state.par.y;
+      // Nonlinear collarbone soft-tissue compression + damped zStopTerm wall above 56 mm
+      const zStopExcess = Math.max(0, Math.abs(state.par.z) - 0.056);
+      const zStopTerm = zStopExcess > 0 ? Math.min(32.0, 22000.0 * zStopExcess * zStopExcess) : 0.0;
+      const kZSoft = kZ0 * (1.0 + Math.min(8.0, 2900.0 * state.par.z * state.par.z));
+      const kZ = kZSoft + kZ0 * zStopTerm;
+      const cZSoft = 2.0 * 0.78 * Math.sqrt(kZ0 * mEff) * cM * armDamp;
+      const cZ = 2.0 * 0.78 * Math.sqrt(kZ0 * Math.min(12.0, kZ / Math.max(1.0, kZ0)) * mEff) * cM * armDamp;
 
-      const az = (fz - kZ * (1 + Math.min(12, 3200 * state.par.z * state.par.z)) * state.par.z - cZ * state.par.vz) / mEff;
+      // Position-only Hill elastic arm torque + separate concentric return assist (strictly Lyapunov-passive!)
+      const alphaP = unstockedPistol || stocklessCarbine ? 0.28 : 0.34;
+      const alphaY = 0.44;
+      const safeCapP = Math.max(0.35, tauCapP), safeCapY = Math.max(0.40, tauCapY);
+      const tanhP = Math.tanh((kP0 * state.par.p) / safeCapP);
+      const tanhY = Math.tanh((kY0 * state.par.y) / safeCapY);
+      const tauElasticP = (1.0 - alphaP) * safeCapP * tanhP + alphaP * kP0 * state.par.p;
+      const tauElasticY = (1.0 - alphaY) * safeCapY * tanhY + alphaY * kY0 * state.par.y;
+
+      const vOutP = Math.tanh(state.par.p / 0.0015) * state.par.vp;
+      const vOutY = Math.tanh(state.par.y / 0.0015) * state.par.vy;
+      const returnBlendP = 0.5 * (1.0 - Math.tanh(vOutP / 0.015));
+      const returnBlendY = 0.5 * (1.0 - Math.tanh(vOutY / 0.015));
+      const outwardBlendP = 1.0 - returnBlendP;
+
+      const kConcP = kP0 * 1.22 * heavyReturnScale;
+      const kConcY = kY0 * 1.15 * heavyReturnScale;
+      const tauReturnP = ((0.06 * safeCapP * Math.tanh((kConcP * state.par.p) / safeCapP) + 0.94 * kConcP * state.par.p) - tauElasticP) * returnBlendP;
+      const tauReturnY = ((0.06 * safeCapY * Math.tanh((kConcY * state.par.y) / safeCapY) + 0.94 * kConcY * state.par.y) - tauElasticY) * returnBlendY;
+
+      state.par.idleTime += h;
+      state.van.idleTime += h;
+      const firingNow = state.triggerHeld || state.constFire;
+      const inBurst = firingNow || (state.par.burstShots >= 2 && state.par.idleTime < 0.14);
+      if (inBurst) state.par.firingTime = Math.min(0.30, state.par.firingTime + h);
+      else state.par.firingTime = Math.max(0, state.par.firingTime - h * 2.5);
+      const activeGain = clamp((state.par.firingTime - 0.14) / 0.12, 0, 1);
+
+      const burstArmBrace = 1.0 + (unstockedPistol ? 0.30 : 0.28) * activeGain;
+      const effStiffP = (1.0 - alphaP) * (1.0 - tanhP * tanhP) + alphaP;
+      const zetaUp = (unstockedPistol ? (0.46 + 0.16 * effStiffP)
+        : (stocklessCarbine ? (0.36 + 0.14 * effStiffP) : (0.50 + 0.18 * effStiffP) * (0.65 + 0.35 * braceMargin))) * burstArmBrace;
+      const cP = 2.0 * (zetaUp * outwardBlendP + 0.80 * returnBlendP) * Math.sqrt(kP0 * (outwardBlendP + heavyReturnScale * returnBlendP) * iP) * cM * armDamp;
+      const cY = 2.0 * (0.58 * (1.0 - returnBlendY) + 0.82 * returnBlendY) * Math.sqrt(kY0 * ((1.0 - returnBlendY) + heavyReturnScale * returnBlendY) * iY) * cM * armDamp;
+      const kR = 8.0 * ctrlY;
+      const cR = 2.0 * 0.65 * Math.sqrt(kR * iR) * cM;
+
+      // Eccentric vs concentric Maxwell-Bingham postural torso yield
+      const physBrace = 1.0 - 0.14 * activeGain;
+      const stanceYieldMult = Math.max(0.05, yM * physBrace / torsoBrace);
+      const braceEta = 0.65 + 0.35 * braceMargin;
+      const etaBaseP = (unstockedPistol ? 2.15 * 1.65 : (stocklessCarbine ? 2.15 * 1.54 * braceEta : 2.15 * braceEta)) * Math.pow(Math.max(0.30, ctrlP), 0.58);
+      const etaBaseY = (unstockedPistol ? 5.40 * 1.15 : (stocklessCarbine ? 5.40 * 0.85 * braceEta : 5.40 * braceEta)) * Math.pow(Math.max(0.30, ctrlY), 0.52);
+      const etaP = etaBaseP / stanceYieldMult;
+      const etaY = etaBaseY / stanceYieldMult;
+
+      const tauYieldP = (unstockedPistol ? 1.35 : (stocklessCarbine ? 0.52 * braceMargin : 0.56 * braceMargin)) * torsoBrace * (0.75 + 0.25 * kM) * (0.46 + 0.54 * clamp(ctrlP, 0.35, 2.4));
+      const tauYieldY = (unstockedPistol ? 1.80 : (stocklessCarbine ? 0.85 * braceMargin : 0.38 * braceMargin)) * torsoBrace * (0.75 + 0.25 * kM) * (0.50 + 0.50 * clamp(ctrlY, 0.35, 2.4));
+      const creepP = unstockedPistol ? 0.16 : (0.32 + 0.18 * (1.0 - braceMargin));
+      const creepY = unstockedPistol ? 0.18 : (stocklessCarbine ? 0.28 : 0.32);
+
+      const eccFracP = 0.12 + 0.88 * outwardBlendP;
+      const absTauP = Math.abs(tauElasticP);
+      const effTauP = creepP * Math.min(absTauP, tauYieldP) + Math.max(0, absTauP - tauYieldP);
+      const torsoVelP = (tauElasticP >= 0 ? (effTauP / etaP) : -(effTauP / (etaP * 2.8))) * eccFracP;
+
+      const absTauY = Math.abs(tauElasticY);
+      const effTauY = creepY * Math.min(absTauY, tauYieldY) + Math.max(0, absTauY - tauYieldY);
+      const torsoVelY = tauElasticY >= 0 ? (effTauY / etaY) : -(effTauY / etaY);
+
+      // Rigid-body rearward shoulder-thrust rocking + Newtonian excess shoulder-shove knockback
+      // (added ONLY to torso pitch tp, NEVER subtracted from elastic p!)
+      const zRockThresh = (unstockedPistol ? 0.022 : (stocklessCarbine ? 0.016 : 0.0145)) * torsoBrace;
+      const zRockFrac = Math.min(unstockedPistol || stocklessCarbine ? 2.15 : 1.15, Math.max(0, (state.par.z - zRockThresh) / 0.018));
+      const stanceRockScale = clamp(stanceYieldMult, 0.08, 1.85);
+      let torsoRockVelP = (state.par.vz > 0 && zRockFrac > 0)
+        ? (state.par.vz * zRockFrac * (unstockedPistol ? 0.16 : (stocklessCarbine ? 0.88 : 0.56)) * stanceRockScale) : 0.0;
+
+      let sightHopDrive = 0.0;
+      if (!unstockedPistol && state.par.z > 0) {
+        const fShoulder = Math.max(0, kZSoft * state.par.z + 0.50 * cZSoft * state.par.vz);
+        const groundBraceMult = isSupported ? (1.0 / Math.max(0.40, Math.sqrt(Math.max(0.05, yM)))) : 1.0;
+        const fBraceBase = stocklessCarbine ? 120.0 : 230.0;
+        const fBrace = fBraceBase * torsoBrace * Math.sqrt(Math.max(0.35, kM)) * groundBraceMult * (0.60 + 0.40 * braceMargin);
+        const fExcess = Math.max(0, fShoulder - fBrace);
+        if (fExcess > 0) {
+          const fShoveEff = 280.0 * Math.tanh(fExcess / 280.0);
+          torsoRockVelP += (fShoveEff / 145.0) * stanceRockScale;
+          if (!stocklessCarbine && state.par.vz > 0) {
+            sightHopDrive = Math.min(0.11, (fShoveEff / 280.0) * 0.070 * clamp(stanceYieldMult, 0.12, 1.65));
+          }
+        }
+      }
+
+      // Anticipatory sustained-burst shoulder effort
+      const targetActP = (Math.max(0, tauElasticP) * 0.20 + cP * 0.10 * Math.max(0, state.par.vp)) * activeGain;
+      const targetActY = (tauElasticY * 0.24) * activeGain;
+      state.par.activeP += (targetActP - state.par.activeP) * (h / (targetActP >= state.par.activeP ? 0.075 : 0.032));
+      state.par.activeY += (targetActY - state.par.activeY) * (h / 0.055);
+
+      const az = (fz - kZ * state.par.z - cZ * state.par.vz) / mEff;
       state.par.vz += az * h; state.par.z += state.par.vz * h;
 
-      const ap = (tp - kP * (1 + Math.min(15, 18 * state.par.p * state.par.p)) * state.par.p - cP * (state.par.vp - torsoVelP)) / iP;
+      const ap = (tp - tauElasticP - tauReturnP - cP * state.par.vp - state.par.activeP) / iP;
       state.par.vp += ap * h;
-      const dTp = torsoVelP * h;
+      const dTp = clamp(torsoVelP + torsoRockVelP, -8.0, 8.0) * h;
       state.par.tp += dTp;
       state.par.uncompP += dTp;
       state.par.rawTp += dTp;
       state.par.p += (state.par.vp - torsoVelP) * h;
 
-      const ay = (ty - kY * state.par.y - cY * (state.par.vy - torsoVelY)) / iY;
+      // Critically damped visual cheek-weld optic sight hop (omega_n = 20 rad/s, zeta = 1.0)
+      const aHop = sightHopDrive * 400.0 - 400.0 * state.par.sightHop - 40.0 * state.par.vsightHop;
+      state.par.vsightHop += aHop * h;
+      state.par.sightHop += state.par.vsightHop * h;
+
+      const ay = (ty - tauElasticY - tauReturnY - cY * state.par.vy - state.par.activeY) / iY;
       state.par.vy += ay * h;
-      const dTy = torsoVelY * h;
+      const dTy = clamp(torsoVelY, -8.0, 8.0) * h;
       state.par.ty += dTy;
       state.par.uncompY += dTy;
       state.par.rawTy += dTy;
@@ -1217,13 +1341,6 @@
       const ar = (tr - kR * state.par.r - cR * state.par.vr) / iR;
       state.par.vr += ar * h; state.par.r += state.par.vr * h;
 
-      // Reaction delay timer + PAR Uncoupled Game Assists (mirrors Core RecoilSimulator Part B!)
-      state.par.idleTime += h;
-      state.van.idleTime += h;
-      const firingNow = state.triggerHeld || state.constFire;
-      const inBurst = firingNow || (state.par.burstShots >= 2 && state.par.idleTime < 0.14);
-      if (inBurst) state.par.firingTime = Math.min(0.30, state.par.firingTime + h);
-      else state.par.firingTime = Math.max(0, state.par.firingTime - h * 2.5);
       const reactGain = clamp((state.par.firingTime - 0.14) / 0.11, 0, 1);
 
       const autoRec = Number(els.autoRec.value) / 100;
@@ -1334,7 +1451,7 @@
         if (state.waveHistory.length > 180) state.waveHistory.shift();
         // Record continuous live muzzle trace so single shots (M700, Obrez, CT M200) show their full jump & settle arc!
         if (state.par.idleTime < 1.2) {
-          state.par.trace.push(toWorldAimDeg((state.par.aimP + state.par.tp + state.par.p) * 57.2958, (state.par.aimY + state.par.ty + state.par.y) * 57.2958, r.canted45));
+          state.par.trace.push(toWorldAimDeg((state.par.aimP + state.par.tp + state.par.p + state.par.sightHop) * 57.2958, (state.par.aimY + state.par.ty + state.par.y) * 57.2958, r.canted45));
           if (state.par.trace.length > 260) state.par.trace.shift();
         }
         if (state.van.idleTime < 1.2) {
@@ -1428,7 +1545,7 @@
     const s = isPar ? state.par : state.van;
     const proj = makeProjector(rect.x + rect.w * 0.5, rect.y + rect.h * 0.54, Math.min(rect.w, rect.h) * 0.78);
 
-    const pitch = s.aimP + s.tp + s.p;
+    const pitch = s.aimP + s.tp + s.p + (isPar ? (s.sightHop || 0) : 0);
     const yaw = s.aimY + s.ty + s.y;
     const roll = isPar ? s.r : 0;
     // Canted 45° sight rolls the rifle 45° counter-clockwise (top tilts left) so weapon-frame upward recoil kicks diagonally up-left!
@@ -1877,7 +1994,7 @@
     drawDots(state.par.shots, '#f59e0b', false);
 
     // Live crosshair dots for current settled aim (shows Canted 45° diagonal & Vanilla floor-dive!)
-    const curParW = toWorldAimDeg((state.par.aimP + state.par.tp + state.par.p) * 57.2958, (state.par.aimY + state.par.ty + state.par.y) * 57.2958, rig.canted45);
+    const curParW = toWorldAimDeg((state.par.aimP + state.par.tp + state.par.p + state.par.sightHop) * 57.2958, (state.par.aimY + state.par.ty + state.par.y) * 57.2958, rig.canted45);
     const curVanP = (state.van.aimP + state.van.tp + state.van.p) * 57.2958;
     const curVanY = (state.van.aimY + state.van.ty + state.van.y) * 57.2958;
     sctx.strokeStyle = '#cbd5e1'; sctx.lineWidth = 1.6;
@@ -1955,6 +2072,7 @@
   function resetSim() {
     state.par = {
       z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0, r: 0, vr: 0,
+      sightHop: 0, vsightHop: 0, activeP: 0, activeY: 0,
       tp: 0, ty: 0, uncompP: 0, uncompY: 0, aimP: 0, aimY: 0, rawTp: 0, rawTy: 0,
       bcg: 0, firingTime: 0, idleTime: 99, burstShots: 0, pulledDeg: 0,
       pulses: [], shots: [], rawShots: [], trace: []
