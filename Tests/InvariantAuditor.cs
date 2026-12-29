@@ -299,6 +299,178 @@ internal static class InvariantAuditor
                 $"4 taps at 0.20s interval -> max _burstShotCount={maxBurstSeen} (expected 4)");
         }
 
+        // 14. Braked Full-Auto Floor (prevents triple-stacked auto-brace laser-beam collapse on M4A1 / X-17)
+        {
+            var m4Spec = new WeaponArchetype { Name = "M4A1Braked", Action = ActionType.DirectImpingement, Rpm = 800, BoreOffsetInlineM = 0.019, BcgMassKg = 0.33, RefBarrelLengthIn = 16.0, DefaultStockType = StockType.Inline };
+            var m4Ammo = new AmmoPhysicsInput { Name = "5.56 M855A1", Caliber = "Caliber556x45NATO", BulletMassGrams = 4.0, InitialSpeedMps = 945, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 };
+            var m4Braked = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.45, BarrelLengthIn = 10.3, PresetBarrelLengthIn = 10.3, RefBarrelLengthIn = 16.0,
+                MuzzleType = MuzzleType.Compensator, MuzzleRecoilPct = -8.0, StockType = StockType.Inline, StockRecoilPct = -22.0,
+                HasButtpad = true, ButtpadRecoilPct = -3.0, HasAdjustableGasBlock = true, GasBlockRecoilPct = -3.0,
+                ForegripStyle = ForegripStyle.Angled, HandguardReachM = 0.25, TotalErgonomics = 65
+            };
+            var simM4 = new RecoilSimulator(m4Spec, m4Ammo, m4Braked, seed: 11);
+            simM4.Operator.Stance = Stance.Standing;
+            simM4.Operator.Ads = true;
+            double dtShotM4 = 60.0 / 800.0;
+            for (int r = 0; r < 30; r++)
+            {
+                simM4.FireShot();
+                int steps = (int)Math.Round(dtShotM4 / 0.005);
+                for (int t = 0; t < steps; t++) simM4.Step(0.005, isTriggerHeld: true);
+            }
+            for (int t = 0; t < 160; t++) simM4.Step(0.005, isTriggerHeld: false);
+            double m4PerRd = (simM4.TotalMuzzlePitchRad * SafeMath.RadToDeg) / 30.0;
+
+            var x17Spec = new WeaponArchetype { Name = "X17Braked", Action = ActionType.ShortStrokePiston, Rpm = 600, BoreOffsetInlineM = 0.020, BcgMassKg = 0.56, BcgHeightOffsetM = 0.004, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.Inline };
+            var x17Ammo = new AmmoPhysicsInput { Name = "7.62x51 M80", Caliber = "Caliber762x51", BulletMassGrams = 9.5, InitialSpeedMps = 820, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.62 };
+            var x17Braked = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 6.88, BarrelLengthIn = 20.0, PresetBarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0,
+                MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -10.0, StockType = StockType.Inline, StockRecoilPct = -25.0,
+                HasButtpad = true, ForegripStyle = ForegripStyle.Angled, HandguardReachM = 0.22, TotalErgonomics = 28
+            };
+            var simX17 = new RecoilSimulator(x17Spec, x17Ammo, x17Braked, seed: 12);
+            simX17.Operator.Stance = Stance.Standing;
+            simX17.Operator.Ads = true;
+            double dtShotX17 = 60.0 / 600.0;
+            for (int r = 0; r < 20; r++)
+            {
+                simX17.FireShot();
+                int steps = (int)Math.Round(dtShotX17 / 0.005);
+                for (int t = 0; t < steps; t++) simX17.Step(0.005, isTriggerHeld: true);
+            }
+            for (int t = 0; t < 160; t++) simX17.Step(0.005, isTriggerHeld: false);
+            double x17PerRd = (simX17.TotalMuzzlePitchRad * SafeMath.RadToDeg) / 20.0;
+
+            Record("Braked Full-Auto Climb Floor (no laser collapse)", m4PerRd >= 0.15 && x17PerRd >= 0.34,
+                $"M4A1(braked 30rd)={m4PerRd:F2}d/rd (>=0.15), X-17(.308 braked 20rd)={x17PerRd:F2}d/rd (>=0.34)");
+        }
+
+        // 15. Heavy-Rifle Upward-Flip Floor (heavyReturnScale must never freeze upward Peak HandP on .338 LM)
+        {
+            var mk18Spec = new WeaponArchetype { Name = "Mk18", Action = ActionType.ShortStrokePiston, Rpm = 450, BoreOffsetInlineM = 0.019, BcgMassKg = 0.70, BcgHeightOffsetM = 0.003, RefBarrelLengthIn = 24.0, DefaultStockType = StockType.Inline };
+            var lmAmmo = new AmmoPhysicsInput { Name = ".338 LM FMJ", Caliber = "Caliber86x70", BulletMassGrams = 16.2, InitialSpeedMps = 910, CartridgeWeightKg = 0.044, BulletDiameterMm = 8.6 };
+            var mk18Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 10.45, BarrelLengthIn = 24.0, PresetBarrelLengthIn = 24.0, RefBarrelLengthIn = 24.0,
+                MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -8.0, StockType = StockType.Inline, StockRecoilPct = -25.0,
+                HasButtpad = true, HandguardReachM = 0.30, MeasuredMuzzleDistM = 1.15, TotalErgonomics = 25
+            };
+            var simMk18 = new RecoilSimulator(mk18Spec, lmAmmo, mk18Mods, seed: 13);
+            simMk18.Operator.Stance = Stance.Standing;
+            simMk18.Operator.Ads = true;
+            simMk18.FireShot();
+            double peakHandP = 0.0;
+            for (int t = 0; t < 200; t++)
+            {
+                simMk18.Step(0.005, isTriggerHeld: false);
+                peakHandP = Math.Max(peakHandP, simMk18.ElasticPitchRad * SafeMath.RadToDeg);
+            }
+            double endSplit = Math.Abs(simMk18.ElasticPitchRad * SafeMath.RadToDeg);
+            Record("Heavy-Rifle Upward Flip & Settle (Mk-18 .338 LM)", peakHandP >= 0.42 && endSplit < 0.08,
+                $"Mk-18(10.45kg, I_p={simMk18.Snapshot.PitchInertia:F2}): Peak HandP={peakHandP:F2}d (>=0.42), EndSplit={endSplit:F3}d (<0.08)");
+        }
+
+        // 16. Bullpup Barrel-Overhang Invariance (adding barrel/suppressor length must NOT penalize RFB reach)
+        {
+            var rfbSpec = new WeaponArchetype { Name = "RFB", Action = ActionType.ShortStrokePiston, Rpm = 700, IsBullpup = true, BoreOffsetInlineM = 0.022, BcgMassKg = 0.55, RefBarrelLengthIn = 18.0, DefaultStockType = StockType.Inline, HasIntegralStock = true };
+            var m80 = new AmmoPhysicsInput { Name = "7.62x51", Caliber = "Caliber762x51", BulletMassGrams = 9.5, InitialSpeedMps = 820, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.62 };
+            var shortM = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.12, BarrelLengthIn = 18.0, PresetBarrelLengthIn = 18.0, RefBarrelLengthIn = 18.0, StockType = StockType.Inline, StockRecoilPct = -20, HandguardReachM = 0.134, MeasuredMuzzleDistM = 0.58, TotalErgonomics = 60 };
+            var longM = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.12, BarrelLengthIn = 18.0, PresetBarrelLengthIn = 18.0, RefBarrelLengthIn = 18.0, StockType = StockType.Inline, StockRecoilPct = -20, HandguardReachM = 0.134, MeasuredMuzzleDistM = 0.85, TotalErgonomics = 60 };
+            double levShort = PhysicsSynthesizer.Synthesize(rfbSpec, m80, shortM).HandLeverage;
+            double levLong = PhysicsSynthesizer.Synthesize(rfbSpec, m80, longM).HandLeverage;
+            double diff = Math.Abs(levLong - levShort);
+            Record("Bullpup Barrel-Overhang Reach Invariance (RFB)", diff < 1e-6 && levLong >= 0.90,
+                $"RFB(reach=13.4cm): L_muz=58cm lev={levShort:F3}x vs L_muz=85cm lev={levLong:F3}x (diff={diff:E1}, >=0.90x)");
+        }
+
+        // 17. Top-Heavy Optic Stack Under Heavy Lower Chassis (Cursed M700 Pro700 regression)
+        {
+            var m700Spec = new WeaponArchetype { Name = "M700Cursed", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.020, BcgMassKg = 0.0, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.Inline };
+            var m80 = new AmmoPhysicsInput { Name = "7.62x51", Caliber = "Caliber762x51", BulletMassGrams = 9.5, InitialSpeedMps = 820, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.62 };
+            // Heavy Pro700 lower chassis pulls net CoM Y to -1.1 cm despite 2.16 kg of stacked optics above bore!
+            var cursedMods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 7.90, BarrelLengthIn = 20.0, PresetBarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0,
+                BarrelWeightKg = 1.20, MuzzleType = MuzzleType.Suppressor, MuzzleWeightKg = 0.68, StockType = StockType.Inline, StockWeightKg = 1.25,
+                OpticWeightKg = 2.16, TotalErgonomics = 41, AmmoMassKg = 0.12, MeasuredMuzzleDistM = 0.997,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 7, fixedModMassKg: 6.10,
+                    sumMx: 0.0, sumMy: 2.16 * 0.085 + 3.94 * (-0.068), sumMz: 6.10 * 0.60,
+                    sumMxx: 0.002, sumMyy: 2.16 * (0.085 * 0.085) + 3.94 * (0.068 * 0.068), sumMzz: 6.10 * (0.60 * 0.60),
+                    magX: 0.0, magY: -0.07, magZ: 0.34, receiverZ: 0.35,
+                    aboveBoreMassKg: 2.16, belowBoreMassKg: 3.94, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: true, receiverX: 0.0, receiverY: -0.02)
+            };
+            var sCursed = PhysicsSynthesizer.Synthesize(m700Spec, m80, cursedMods);
+            var hCursed = WeaponHandlingModel.EvaluateHandling(sCursed, 41, false, Stance.Standing, 1.0, 1.0);
+            double holdCursed = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(sCursed, 41, false, 1.0);
+
+            var cleanMods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.95, BarrelLengthIn = 16.0, PresetBarrelLengthIn = 16.0, RefBarrelLengthIn = 16.0,
+                StockType = StockType.Inline, OpticWeightKg = 0.32, TotalErgonomics = 60,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 4, fixedModMassKg: 2.20,
+                    sumMx: 0.0, sumMy: 0.32 * 0.055 + 1.88 * (-0.035), sumMz: 2.20 * 0.44,
+                    sumMxx: 0.0, sumMyy: 0.32 * (0.055 * 0.055) + 1.88 * (0.035 * 0.035), sumMzz: 2.20 * (0.44 * 0.44),
+                    magX: 0.0, magY: -0.07, magZ: 0.34, receiverZ: 0.32,
+                    aboveBoreMassKg: 0.32, belowBoreMassKg: 1.88, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: true, receiverX: 0.0, receiverY: -0.02)
+            };
+            var sClean = PhysicsSynthesizer.Synthesize(m700Spec, m80, cleanMods);
+            bool ok = sCursed.TopHeavyLoad >= 0.65 && hCursed.SwayRollMult >= 2.40 && holdCursed <= 18.5 && sClean.TopHeavyLoad < 0.01;
+            Record("Top-Heavy Optic Stack Under Heavy Chassis", ok,
+                $"Cursed(2.16kg opt, CoM_y={sCursed.ComYMeters * 100:+0.0;-0.0}cm): TopH={sCursed.TopHeavyLoad * 100:F0}%, Roll={hCursed.SwayRollMult:F2}x, Hold={holdCursed:F1}s | Clean(0.32kg): TopH={sClean.TopHeavyLoad * 100:F0}%");
+        }
+
+        // 18. RedirectedBolt (KRISS Vector) Vertical-Track Chatter & Cheek-Shock Ordering
+        {
+            var ammo45 = new AmmoPhysicsInput { Name = ".45 ACP", Caliber = "Caliber1143x23ACP", BulletMassGrams = 14.9, InitialSpeedMps = 260, CartridgeWeightKg = 0.021, BulletDiameterMm = 11.43 };
+            var mods45 = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.70, BarrelLengthIn = 6.7, PresetBarrelLengthIn = 6.7, RefBarrelLengthIn = 6.7, StockType = StockType.Inline, StockRecoilPct = -20, HandguardReachM = 0.16, TotalErgonomics = 65 };
+            var vecSpec = new WeaponArchetype { Name = "Vector45", Action = ActionType.RedirectedBolt, Rpm = 1100, BoreOffsetInlineM = 0.011, BcgMassKg = 0.45, BcgHeightOffsetM = 0.002, RefBarrelLengthIn = 6.7, DefaultStockType = StockType.Inline };
+            var sbSpec = new WeaponArchetype { Name = "Blowback45", Action = ActionType.StraightBlowback, Rpm = 1100, BoreOffsetInlineM = 0.011, BcgMassKg = 0.45, BcgHeightOffsetM = 0.008, RefBarrelLengthIn = 6.7, DefaultStockType = StockType.Inline };
+            var sVec = PhysicsSynthesizer.Synthesize(vecSpec, ammo45, mods45);
+            var sSb = PhysicsSynthesizer.Synthesize(sbSpec, ammo45, mods45);
+            bool ok = sVec.BcgChatterMult <= sSb.BcgChatterMult * 0.55 && sVec.CheekShockFactor <= sSb.CheekShockFactor * 0.65;
+            Record("RedirectedBolt (Vector) Chatter & Cheek-Shock Ordering", ok,
+                $"Vector chatter={sVec.BcgChatterMult:F2} vs Blowback={sSb.BcgChatterMult:F2} | shock={sVec.CheekShockFactor:F2} vs {sSb.CheekShockFactor:F2}");
+        }
+
+        // 19. Unstocked Pistol ADS Ceiling (no +14% double-dip over EFT lightweight native ADS)
+        {
+            var g19Spec = new WeaponArchetype { Name = "Glock19X", Action = ActionType.PistolTiltBarrel, Rpm = 400, IsPistol = true, BoreOffsetInlineM = 0.022, BcgMassKg = 0.32, RefBarrelLengthIn = 4.0, DefaultStockType = StockType.FoldedOrNone };
+            var a9 = new AmmoPhysicsInput { Name = "9x19", Caliber = "Caliber9x19PARA", BulletMassGrams = 7.5, InitialSpeedMps = 360, CartridgeWeightKg = 0.012, BulletDiameterMm = 9.0 };
+            var mG19 = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 1.05, BarrelLengthIn = 4.0, PresetBarrelLengthIn = 4.0, RefBarrelLengthIn = 4.0, StockType = StockType.FoldedOrNone, TotalErgonomics = 85 };
+            var sG19 = PhysicsSynthesizer.Synthesize(g19Spec, a9, mG19);
+            var hG19 = WeaponHandlingModel.EvaluateHandling(sG19, 85, true, Stance.Standing, 1.0, 1.0);
+            Record("Unstocked Pistol ADS Ceiling (<= 1.02x)", hG19.AdsSpeedMult <= 1.02 && hG19.AdsSpeedMult >= 0.95,
+                $"Glock19X(1.05kg): ADS={hG19.AdsSpeedMult:F3}x (expected 0.95..1.02x)");
+        }
+
+        // 20. Native LMG Belt-Box SideRailMx Isolation (M249/RPD belt boxes must not create steady sideways drift)
+        {
+            var m249Spec = new WeaponArchetype { Name = "M249", Action = ActionType.LongStrokePiston, Rpm = 850, BoreOffsetInlineM = 0.023, BcgMassKg = 0.68, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.DropComb };
+            var a556 = new AmmoPhysicsInput { Name = "5.56", Caliber = "Caliber556x45NATO", BulletMassGrams = 3.4, InitialSpeedMps = 966, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 };
+            var m249Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 11.27, BarrelLengthIn = 20.0, PresetBarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0,
+                StockType = StockType.DropComb, StockRecoilPct = -22, AmmoMassKg = 2.40, TotalErgonomics = 35,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 5, fixedModMassKg: 5.80,
+                    sumMx: -2.40 * 0.095, sumMy: -5.80 * 0.045, sumMz: 5.80 * 0.52,
+                    sumMxx: 2.40 * (0.095 * 0.095), sumMyy: 5.80 * (0.045 * 0.045), sumMzz: 5.80 * (0.52 * 0.52),
+                    magX: -0.095, magY: -0.08, magZ: 0.44, receiverZ: 0.42,
+                    aboveBoreMassKg: 0.0, belowBoreMassKg: 5.80, offAxisMassKg: 0.0,
+                    hasSideRailMx: true, sideRailMx: 0.0)
+            };
+            var sM249 = PhysicsSynthesizer.Synthesize(m249Spec, a556, m249Mods);
+            Record("LMG Belt-Box SideRailMx Isolation (AsymYaw == 0)", Math.Abs(sM249.AsymYawLeverM) < 1e-6,
+                $"M249(CoM_x={sM249.ComXMeters * 100:+0.0;-0.0}cm, sideRailMx=0): AsymYawLeverM={sM249.AsymYawLeverM * 1000:F2}mm");
+        }
+
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");
         return (strict && failed > 0) ? 1 : 0;
     }

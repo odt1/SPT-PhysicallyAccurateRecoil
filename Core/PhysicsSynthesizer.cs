@@ -11,8 +11,8 @@ namespace PhysicallyAccurateRecoil.Core;
 public static class PhysicsSynthesizer
 {
     public const double DefaultErgoInfluenceHalfSpan = 0.04;
-    private const double MuzzleBrakeMaxGasCut = 0.95;
-    private const double CompensatorMaxPortFrac = 0.018;
+    private const double MuzzleBrakeMaxGasCut = 0.78;
+    private const double CompensatorMaxPortFrac = 0.014;
     private const double SuppressorMaxGasCut = 0.55;
     private const double StockBaseQuality = 0.79;
     private const double StockBoreTrimGain = 0.28;
@@ -292,7 +292,7 @@ public static class PhysicsSynthesizer
                 double rodSpread = effBarrelWt * (barrelLenM * barrelLenM) / 12.0 + handguardWt * 0.008;
                 iPitch = totMzz + yTerm + rodSpread;
                 iYaw = (totMzz + totMxx + rodSpread) * 1.05;
-                iRoll = Math.Max(0.006, totMxx + yTerm + weaponMassKg * 0.0020);
+                iRoll = Math.Max(0.006, totMxx + yTerm + weaponMassKg * 0.0020 + opticWt * 0.0035 + frontAccWt * 0.0035);
             }
             else
             {
@@ -458,8 +458,9 @@ public static class PhysicsSynthesizer
             stockCoupling = 0.05;
             boreOffsetM = baseInlineOffset + 0.022;
             shoulderLateralM = 0.009;
-            double stocklessBlastShock = SafeMath.Clamp((pTotalUnscaled - 6.2) / 5.0, 0.0, 1.0) * SafeMath.Clamp(uncorkMult, 1.0, 1.35);
-            cheekShockFactor = SafeMath.Clamp(0.28 + 0.44 * stocklessBlastShock, 0.28, 0.80);
+            double stocklessBlastShock = SafeMath.Clamp((pTotalUnscaled - 5.8) / 5.0, 0.0, 1.0)
+                * SafeMath.Clamp(uncorkMult * (0.85 + 0.55 * blastConcussion), 0.95, 1.65);
+            cheekShockFactor = SafeMath.Clamp(0.28 + 0.48 * stocklessBlastShock, 0.28, 0.95);
         }
         else
         {
@@ -494,9 +495,12 @@ public static class PhysicsSynthesizer
             if (SafeMath.IsFinite(mods.MeasuredButtpadDropM)
                 && mods.MeasuredButtpadDropM > 0.005 && mods.MeasuredButtpadDropM < 0.14)
             {
-                double dropTrim = mods.StockType == StockType.Inline
-                    ? SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.028) * 0.22, -0.004, 0.003)
-                    : SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.032) * 0.42, -0.005, 0.013);
+                double dropTrim = mods.StockType switch
+                {
+                    StockType.Inline => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.028) * 0.22, -0.004, 0.003),
+                    StockType.WireOrFolding => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.042) * 0.25, -0.004, 0.005),
+                    _ => SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.036) * 0.36, -0.005, 0.009),
+                };
                 baseBoreOffset += dropTrim;
             }
             boreOffsetM = SafeMath.Clamp(baseBoreOffset - stockVerticalDeltaM, 0.006, 0.095);
@@ -525,27 +529,45 @@ public static class PhysicsSynthesizer
             double comYRef = unstockedPistol ? -0.025 : -0.020;
             double comYDelta = comYMeters - comYRef;
             double boreComShiftM = SafeMath.Clamp(-comYDelta * 0.10 * boreComScale, -0.0035, 0.0030);
+            // Stockless weapons never gain bore-axis flip reduction from stacking heavy optics on top!
+            if (mods.StockType == StockType.FoldedOrNone)
+                boreComShiftM = Math.Max(0.0, boreComShiftM);
             boreOffsetM = SafeMath.Clamp(boreOffsetM + boreComShiftM, 0.006, 0.095);
-            asymYawLeverM = SafeMath.Clamp(-comXMeters * 0.60 * boreComScale, -0.016, 0.016);
+
+            // Lateral recoil drift comes from unbalanced off-axis side-rail attachments (when measured separately
+            // by 3D-Rigid) rather than native belt-fed LMG ammo boxes (M249/RPD) or double-barrel fireport offsets.
+            double asymComX = (usedMeasured3DMass && mods.Mass3D.HasSideRailMx)
+                ? SafeMath.Clamp(mods.Mass3D.SideRailMx / weaponMassKg, -0.08, 0.08)
+                : comXMeters;
+            asymYawLeverM = SafeMath.Clamp(-asymComX * 0.60 * boreComScale, -0.016, 0.016);
         }
 
         if (!unstockedPistol)
         {
             double rollAxisDropM = Math.Min(boreOffsetM, 0.020);
             double yAboveSupport = comYMeters + rollAxisDropM;
-            if (yAboveSupport > 0.008 && balanceScale > 1e-4)
+            double aboveMassKg = usedMeasured3DMass
+                ? Math.Max(opticWt, mods.Mass3D.AboveBoreMassKg)
+                : opticWt;
+            double excessAboveKg = Math.Max(0.0, aboveMassKg - 0.70);
+
+            if ((yAboveSupport > 0.008 || excessAboveKg > 1e-4) && balanceScale > 1e-4)
             {
-                double topHeavyTorqueNm = weaponMassKg * 9.81 * (yAboveSupport - 0.008);
+                double topHeavyTorqueNm = weaponMassKg * 9.81 * Math.Max(0.0, yAboveSupport - 0.008);
                 double rollRef = 0.012 + weaponMassKg * 0.0038;
                 double rollBulkExcess = Math.Max(0.0, iRoll - rollRef);
-                double topBlend = SafeMath.Clamp((yAboveSupport - 0.008) / 0.022, 0.0, 1.0);
+                double topBlend = Math.Max(
+                    SafeMath.Clamp((yAboveSupport - 0.008) / 0.022, 0.0, 1.0),
+                    SafeMath.Clamp(excessAboveKg / 0.80, 0.0, 1.0));
+                double opticStackLoad = excessAboveKg * 0.42;
                 topHeavyLoad = SafeMath.Clamp(
-                    (topHeavyTorqueNm / 3.6 + (rollBulkExcess / 0.052) * topBlend) * balanceScale,
+                    (topHeavyTorqueNm / 3.6 + opticStackLoad + (rollBulkExcess / 0.052) * topBlend) * balanceScale,
                     0.0, 1.0);
             }
-            else if (yAboveSupport < -0.004 && boreComScale > 1e-4)
+
+            if (yAboveSupport < -0.004 && boreComScale > 1e-4)
             {
-                keelStabilityBonus = SafeMath.Clamp((-yAboveSupport - 0.004) * 5.0 * boreComScale, 0.0, 0.18);
+                keelStabilityBonus = SafeMath.Clamp((-yAboveSupport - 0.004) * 5.0 * boreComScale * (1.0 - topHeavyLoad), 0.0, 0.18);
             }
         }
 
@@ -693,6 +715,13 @@ public static class PhysicsSynthesizer
             && mods.StockType == StockType.Inline && spec.BcgHeightOffsetM <= 0.003)
         {
             bcgChatterMult *= 0.58;
+        }
+        else if (spec.Action == ActionType.RedirectedBolt)
+        {
+            // Downward-redirected bolt track (KRISS Super V) vents reciprocating momentum vertically
+            // instead of slamming rearward into the shoulder/cheek, sharply cutting lateral chatter and cheek shock.
+            bcgChatterMult *= 0.42;
+            cheekShockFactor *= 0.55;
         }
 
         bool isCyclingAction = spec.Action != ActionType.BoltAction && spec.BcgMassKg > 0.05;

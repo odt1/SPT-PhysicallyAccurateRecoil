@@ -799,7 +799,9 @@ internal static class Weapon3DPhysicsOverlay
                 float railDrop = Vector3.Dot(supportPosLocal - d.FireportLocal, d.UpLocal);
                 railDrop = Mathf.Clamp(railDrop, -0.14f, -0.025f);
                 Vector3 railBase = firingPosLocal + d.UpLocal * (railDrop - Vector3.Dot(firingPosLocal - d.FireportLocal, d.UpLocal));
-                float barrelFrontReach = Mathf.Max(0.06f, Vector3.Dot(d.FireportLocal - firingPosLocal, d.FwdLocal) - 0.015f);
+                float muzzleSpan = Vector3.Dot(d.FireportLocal - firingPosLocal, d.FwdLocal);
+                float muzzleClearance = muzzleSpan > 0.24f ? 0.055f : 0.025f;
+                float barrelFrontReach = Mathf.Max(0.06f, muzzleSpan - muzzleClearance);
                 float tickH = 0.013f;
                 float optMinF = (float)optMinM;
                 float optMaxF = (float)optMaxM;

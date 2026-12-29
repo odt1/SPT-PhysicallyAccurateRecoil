@@ -333,13 +333,11 @@ public static class SupportArmBiomechanics
         bool allowDeepRearPenalty = false)
     {
         double refReachM;
-        double bullpupShift = 0.0;
         if (isBullpup && hasStock)
         {
-            double muzzleAheadM = Math.Max(0.14, muzzleDistM - effectiveLopM);
-            refReachM = SafeMath.Clamp(muzzleAheadM * 0.58, 0.10, 0.28);
-            // Smooth C^1 blend across refReachM in [0.16..0.24] m (zero cliff at 0.20 m)
-            bullpupShift = 0.05 * SmoothStep01((refReachM - 0.16) / 0.08);
+            // Bullpup ergonomic reference reach is a fixed human-span constant independent of exposed barrel or
+            // suppressor overhang (keeps P90's compact 10 cm thumbhole composed while eliminating RFB's long-barrel penalty).
+            refReachM = 0.110;
         }
         else
         {
@@ -357,7 +355,7 @@ public static class SupportArmBiomechanics
             floor += (deepFloor - floor) * rearBlend;
         }
 
-        return SafeMath.Clamp((reachM + bullpupShift) / refReachM, floor, 1.0 + DefaultReachInfluenceHalfSpan);
+        return SafeMath.Clamp(reachM / refReachM, floor, 1.0 + DefaultReachInfluenceHalfSpan);
     }
 
     /// <summary>

@@ -925,6 +925,7 @@ internal static partial class EftWeaponSynthesizer
                     bool hasMeasuredLop3D = false;
                     double measuredBaseLopM = 0.0;
                     double measuredButtpadDropM = 0.0;
+                    double measuredButtpadRearFwd = 0.0;
                     if (hasPistolGripBone)
                     {
                         // Real 3D firing-hand palm drop below bore line (mod_pistol_grip screw sits ~3.2 cm above palm;
@@ -942,11 +943,17 @@ internal static partial class EftWeaponSynthesizer
                                 out double buttpadRearFwd, out double buttpadDropBelowBore))
                         {
                             double pgFwd = Vector3.Dot(pistolGripRigidPos, fwdLocal);
-                            double palmTrim = pistolGripFromRightPose ? 0.02 : 0.0;
-                            double rawLopWithWc = (pgFwd - buttpadRearFwd) - palmTrim;
+                            // Normalize all firing-hand anchor bones into the canonical mod_pistol_grip LOP plane
+                            // expected by SupportArmBiomechanics: trigger sits ~3.5 cm ahead of mod_pistol_grip,
+                            // and Right GripPose/IK markers sit ~2.0 cm ahead of the rear grip screw.
+                            double boneLopOffset = pistolGripFromTrigger
+                                ? 0.035
+                                : (isPalmAnchor ? 0.020 : 0.0);
+                            double rawLopWithWc = (pgFwd - buttpadRearFwd) - boneLopOffset;
                             if (rawLopWithWc >= 0.15 && rawLopWithWc <= 0.50)
                             {
                                 measuredBaseLopM = SafeMath.Clamp(rawLopWithWc - wcStockAxialPre, 0.16, 0.46);
+                                measuredButtpadRearFwd = buttpadRearFwd;
                                 mods.MeasuredLopM = measuredBaseLopM;
                                 hasMeasuredLop3D = true;
                                 if (buttpadDropBelowBore >= 0.005 && buttpadDropBelowBore <= 0.14)
@@ -957,10 +964,10 @@ internal static partial class EftWeaponSynthesizer
                             }
                         }
 
-                        // Exact physical distance from firing hand (PistolGrip socket, Right GripPose, or Right IK marker)
-                        // to Fireport + true 3D buttpad-to-grip LOP (or default 32/35cm shoulder offset when stock is integral).
+                        // Exact physical distance from buttpad/shoulder to Fireport: when 3D buttpad was measured,
+                        // compute buttpad-to-fireport directly (100% invariant to grip/trigger bone origin!).
                         double pgToMuzzle = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
-                        double palmTrimMuz = pistolGripFromRightPose ? 0.02 : 0.0;
+                        double palmTrimMuz = isPalmAnchor ? 0.02 : 0.0;
                         double shoulderBehindGrip = unstockedPistol
                             ? (0.08 - palmTrimMuz)
                             : (hasEffectiveStock
@@ -968,7 +975,9 @@ internal static partial class EftWeaponSynthesizer
                                     ? measuredBaseLopM
                                     : ((arch.IsBullpup ? SupportArmBiomechanics.DefaultBullpupLopM : SupportArmBiomechanics.DefaultConventionalLopM) - palmTrimMuz))
                                 : (0.10 - palmTrimMuz));
-                        measuredMuzzleDist = pgToMuzzle + shoulderBehindGrip;
+                        measuredMuzzleDist = hasMeasuredLop3D
+                            ? ((fpDot - measuredButtpadRearFwd) - wcStockAxialPre)
+                            : (pgToMuzzle + shoulderBehindGrip);
                         string pgSrcTag = pistolGripFromTrigger
                             ? "trigToFp"
                             : (pistolGripFromRightPose ? "rPoseToFp" : (pistolGripFromRightMarker ? "rMkrToFp" : "pgToFp"));
@@ -1008,14 +1017,18 @@ internal static partial class EftWeaponSynthesizer
 
                         // Refine BarrelLengthIn from rigid 3D geometry only when the barrel did not provide an explicit
                         // physical length spec ("508mm", "14.5 inch", "750мм"), e.g. integral SBRs or unnamed mod barrels.
-                        // Note: EFT's CurrentFireport stays on the barrel muzzle crown even with brakes/suppressors
-                        // attached on most weapons, so zero muzzleOverhang subtraction is applied.
-                        if (!hasParsedBarrelLen && !isCompareClone)
+                        // Never overwrite barrel length when integrally suppressed or suppressed (Fireport sits at the
+                        // silencer tip on integral silencers like AS VAL/VSS, which would inflate 7.9" -> 16.2"!).
+                        bool muzzleExtendsFireport = arch.IsIntegrallySuppressed
+                            || mods.MuzzleType is MuzzleType.Suppressor or MuzzleType.FlowSuppressor;
+                        if (!hasParsedBarrelLen && !isCompareClone && !muzzleExtendsFireport)
                         {
                             if (hasPistolGripBone)
                             {
                                 double pgToMuz = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal);
-                                double chamberAheadOfGripM = unstockedPistol ? 0.035 : (arch.IsBullpup ? -0.10 : 0.14);
+                                double chamberAheadOfGripM = unstockedPistol
+                                    ? 0.035
+                                    : (arch.IsBullpup ? -0.10 : (pistolGripFromTrigger ? 0.185 : 0.14));
                                 double geomBarrelIn = (pgToMuz - chamberAheadOfGripM) / 0.0254;
                                 double minB = unstockedPistol ? 2.0 : 4.0;
                                 double maxB = unstockedPistol ? 10.0 : 32.0;
@@ -1148,6 +1161,14 @@ internal static partial class EftWeaponSynthesizer
                                         gripGeoInfo = $"{bareTag}={bareAheadM * 100:F1}cm";
                                     }
                                 }
+                                else if (hasPistolGripBone)
+                                {
+                                    // Pre-latch compact bullpup/SMG fallback (e.g. P90 pgToFp=13.9cm): never leave
+                                    // template reach sticking ahead of the actual 3D muzzle before live IK latches!
+                                    double pgToMuzCap = Vector3.Dot(fireportRigidPos - pistolGripRigidPos, fwdLocal) - 0.02;
+                                    if (pgToMuzCap >= 0.08 && mods.HandguardReachM > pgToMuzCap)
+                                        mods.HandguardReachM = pgToMuzCap;
+                                }
                             }
 
                             // B. Record pre-extracted WeaponCustomizer Stock delta & 3D buttpad diagnostics
@@ -1202,7 +1223,7 @@ internal static partial class EftWeaponSynthesizer
                             double sumMxx = 0.0, sumMyy = 0.0, sumMzz = 0.0;
                             double magX = 0.0, magY = -0.065, magZ = SafeMath.Clamp(receiverZ + (arch.IsBullpup ? -0.07 : 0.04), 0.04, measuredMuzzleDist);
                             bool hasMagBone = false;
-                            double aboveBoreKg = 0.0, belowBoreKg = 0.0, offAxisKg = 0.0;
+                            double aboveBoreKg = 0.0, belowBoreKg = 0.0, offAxisKg = 0.0, sideRailMx = 0.0;
 
                             for (int i = 0; i < allMods.Count; i++)
                             {
@@ -1288,7 +1309,10 @@ internal static partial class EftWeaponSynthesizer
 
                                 bool isSideRailGear = m is TacticalCombo || m is Flashlight || (m is Mount && IsMountedOnFrontRail(m, weapon));
                                 if (isSideRailGear && Math.Abs(mx) > 0.028)
+                                {
                                     offAxisKg += modWt;
+                                    sideRailMx += modWt * mx;
+                                }
                             }
 
                             if (!hasMagBone)
@@ -1316,7 +1340,9 @@ internal static partial class EftWeaponSynthesizer
                                     offAxisMassKg: offAxisKg,
                                     hasMeasuredReceiver: hasMeasuredReceiver,
                                     receiverX: receiverX,
-                                    receiverY: receiverY);
+                                    receiverY: receiverY,
+                                    hasSideRailMx: true,
+                                    sideRailMx: sideRailMx);
                             }
                         }
 

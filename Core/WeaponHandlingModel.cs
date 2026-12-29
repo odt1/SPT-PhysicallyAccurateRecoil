@@ -107,8 +107,10 @@ public static class WeaponHandlingModel
 
         // ADS Speed multiplier: light carbines/SMGs stay crisp; heavy 8-12 kg rifles/LMGs and stacked-optic towers
         // genuinely take much longer to hoist onto target standing even if raw Ergo is 40+.
+        // Unstocked pistols already get EFT's maximum lightweight native AimingSpeed -> no extra lightBonus double-dip
+        // (they stay ~1.00x bare and still slow down naturally when burdened with heavy suppressors/optics).
         double excess = Math.Max(0.0, handlingEffort - 1.0);
-        double lightBonus = Math.Max(0.0, 1.0 - handlingEffort) * 0.16 * inertiaScale;
+        double lightBonus = unstockedPistol ? 0.0 : (Math.Max(0.0, 1.0 - handlingEffort) * 0.16 * inertiaScale);
         double armAdsRaw = s.ArmRig.Active ? liveArm.CombinedAdsSpeedMult : s.SupportArm.AdsSpeedMult;
         double armAdsMult = 1.0 + (armAdsRaw - 1.0) * (0.45 + 0.55 * gravSupport);
         double adsSpeedMult = SafeMath.Clamp(

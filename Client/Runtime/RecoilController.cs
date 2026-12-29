@@ -664,6 +664,14 @@ internal static partial class RecoilController
                 double nextAmmoKg = Math.Max(0.0, Simulator.Mods.AmmoMassKg - firedCartridgeKg);
                 Simulator.UpdateAmmoAndWeight(updatedAmmo, nextTotalKg, Simulator.Mods.TotalErgonomics, nextAmmoKg);
 
+                if (updatedAmmo != null && RecoilSettings.VerboseLogging.Value)
+                {
+                    WeaponPhysicsSnapshot sNow = Simulator.Snapshot;
+                    Plugin.Log.LogInfo(
+                        $"[AmmoSwap] {Simulator.Archetype.Name} -> {updatedAmmo.Name} ({updatedAmmo.TemplateId}, {updatedAmmo.Caliber}) | " +
+                        $"p_tot={sNow.TotalImpulseNs:F2}N*s (E_r={sNow.FreeRecoilEnergyJ:F1}J)");
+                }
+
                 // Refresh live handling, sway, and ADS holding stamina smoothly as heavy boxes/drums burn down
                 // (every >= 0.10 kg depleted -> ~4 rounds of 7.62x54R or ~8 rounds of 5.56x45, zero per-shot spam).
                 if (_lastHandlingAmmoMassKg < 0.0 || Math.Abs(nextAmmoKg - _lastHandlingAmmoMassKg) >= 0.10)

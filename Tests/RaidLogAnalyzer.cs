@@ -126,7 +126,16 @@ internal static class RaidLogAnalyzer
             return 1;
         }
 
-        string[] lines = File.ReadAllLines(logPath);
+        string[] lines;
+        using (var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var sr = new StreamReader(fs))
+        {
+            var buf = new List<string>(4096);
+            string? ln;
+            while ((ln = sr.ReadLine()) != null)
+                buf.Add(ln);
+            lines = buf.ToArray();
+        }
         var weapons = new Dictionary<string, WeaponSummary>(StringComparer.Ordinal);
         var warnings = new List<string>();
         var errors = new List<string>();

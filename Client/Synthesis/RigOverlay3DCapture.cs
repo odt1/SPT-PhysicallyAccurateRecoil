@@ -374,11 +374,44 @@ internal static partial class EftWeaponSynthesizer
             // Reciprocating BCG travel vector inside receiver (in weaponTf local meters)
             bool hasBcg = arch.Action != ActionType.BoltAction && snapshot.BcgImpulseNs > 0.02;
             bool isRedirected = arch.Action == ActionType.RedirectedBolt;
-            float recZ = hasFiringHand
-                ? Mathf.Clamp(Vector3.Dot(firingHandLocal - pivotBoreLocal, fwdLocal) + (arch.IsBullpup ? -0.02f : 0.06f), 0.08f, (float)snapshot.MuzzleDistM * 0.78f)
-                : (float)SafeMath.Clamp(snapshot.ComZMeters * 0.75, 0.12, snapshot.MuzzleDistM * 0.70);
             float travelM = (float)SafeMath.FiniteClamp(arch.BcgTravelM, 0.04, 0.16, 0.095);
             float bcgH = (float)SafeMath.FiniteClamp(arch.BcgHeightOffsetM, -0.03, 0.04, 0.005);
+            float firingZ = hasFiringHand
+                ? Vector3.Dot(firingHandLocal - pivotBoreLocal, fwdLocal)
+                : (float)SafeMath.Clamp(snapshot.ComZMeters * 0.75, 0.12, snapshot.MuzzleDistM * 0.70);
+
+            float recZ;
+            if (arch.IsBullpup)
+            {
+                // Bullpup breech sits behind the firing hand directly above the rear magazine well (RFB, ASh-12, SA-1,
+                // AUG, MDR). Use the real 3D Magazine LOD0 center when it sits behind the grip; for top-mag bullpups
+                // (e.g. P90 where the horizontal mag runs forward on top), anchor in the rear receiver behind the grip.
+                float defaultBullpupRecZ = Mathf.Clamp(firingZ - 0.14f, 0.08f, Math.Max(0.09f, firingZ - 0.04f));
+                recZ = defaultBullpupRecZ;
+                for (int i = 0; i < allMods.Count; i++)
+                {
+                    if (allMods[i] is Magazine magMod
+                        && TryFindModBone(ccv, magMod, weapon, false, out Transform? magBone, out _) && magBone != null)
+                    {
+                        Vector3 magCenter;
+                        if (TryGetModOwnMeshCenterRigid(magBone, weaponTf, out magCenter)
+                            || TryGetRigidTransformRelativeTo(magBone, weaponTf, out magCenter, out _))
+                        {
+                            float magZ = Vector3.Dot(magCenter - pivotBoreLocal, fwdLocal);
+                            if (magZ >= 0.05f && magZ <= firingZ - 0.02f)
+                                recZ = Mathf.Clamp(magZ, 0.07f, Math.Max(0.08f, firingZ - 0.03f));
+                        }
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                recZ = hasFiringHand
+                    ? Mathf.Clamp(firingZ + 0.06f, 0.08f, (float)snapshot.MuzzleDistM * 0.78f)
+                    : (float)SafeMath.Clamp(snapshot.ComZMeters * 0.75, 0.12, snapshot.MuzzleDistM * 0.70);
+            }
+
             Vector3 bcgFrontLocal = pivotBoreLocal + fwdLocal * (recZ + travelM * 0.45f) + upLocal * bcgH;
             Vector3 bcgRearLocal = isRedirected
                 ? (bcgFrontLocal - fwdLocal * (travelM * 0.35f) - upLocal * (travelM * 0.90f))
