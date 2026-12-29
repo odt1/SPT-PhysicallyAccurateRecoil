@@ -1210,7 +1210,7 @@
       let mShoulder, armPitchI, armYawI, kZ0, kP0, kY0, tauCapP, tauCapY;
       if (unstockedPistol) {
         mShoulder = 2.4 * stanceM; armPitchI = 0.036; armYawI = 0.090;
-        kZ0 = 2050 * kM * torsoBrace; kP0 = 35.5 * ctrlP; kY0 = 33.5 * ctrlY;
+        kZ0 = 2050 * kM * torsoBrace; kP0 = 33.5 * ctrlP; kY0 = 32.5 * ctrlY;
         tauCapP = 2.5 * ctrlP; tauCapY = 3.8 * ctrlY;
       } else if (stocklessCarbine) {
         mShoulder = 2.6 * stanceM; armPitchI = 0.085; armYawI = 0.115;
@@ -1278,8 +1278,10 @@
       if (inBurst) state.par.firingTime = Math.min(0.30, state.par.firingTime + h);
       else state.par.firingTime = Math.max(0, state.par.firingTime - h * 2.5);
       const activeGain = clamp((state.par.firingTime - 0.14) / 0.12, 0, 1);
+      const isFullAutoPreset = !r.pr.isPistol && r.pr.rpm >= 500;
+      const physActiveGain = (!unstockedPistol && firingNow && isFullAutoPreset) ? activeGain : 0.0;
 
-      const burstArmBrace = 1.0 + (unstockedPistol ? 0.30 : 0.28) * activeGain;
+      const burstArmBrace = 1.0 + 0.28 * physActiveGain;
       const effStiffP = (1.0 - alphaP) * (1.0 - tanhP * tanhP) + alphaP;
       const zetaUp = (unstockedPistol ? (0.46 + 0.16 * effStiffP)
         : (stocklessCarbine ? (0.36 + 0.14 * effStiffP) : (0.50 + 0.18 * effStiffP) * (0.65 + 0.35 * braceMargin))) * burstArmBrace;
@@ -1289,7 +1291,7 @@
       const cR = 2.0 * 0.65 * Math.sqrt(kR * iR) * cM;
 
       // Eccentric vs concentric Maxwell-Bingham postural torso yield
-      const physBrace = 1.0 - 0.14 * activeGain;
+      const physBrace = 1.0 - 0.14 * physActiveGain;
       const stanceYieldMult = Math.max(0.05, yM * physBrace / torsoBrace);
       const braceEta = 0.65 + 0.35 * braceMargin;
       const yawBraceMargin = Math.max(0.68, braceMargin);
@@ -1297,15 +1299,15 @@
       const kMEta = kM >= 1.0 ? kM : Math.pow(Math.max(0.25, kM), 0.35);
       const etaCtrlP = (ctrlP / Math.max(0.25, kM)) * kMEta;
       const etaCtrlY = (ctrlY / Math.max(0.25, kM)) * kMEta;
-      const etaBaseP = (unstockedPistol ? 2.15 * 1.65 : (stocklessCarbine ? 2.15 * 1.52 * braceEta : 2.15 * braceEta)) * Math.pow(Math.max(0.30, etaCtrlP), 0.58);
-      const etaBaseY = (unstockedPistol ? 5.40 * 1.15 : (stocklessCarbine ? 5.40 * 0.95 * yawBraceEta : 5.40 * yawBraceEta)) * Math.pow(Math.max(0.30, etaCtrlY), 0.52);
+      const etaBaseP = (unstockedPistol ? 2.15 * 1.52 : (stocklessCarbine ? 2.15 * 1.52 * braceEta : 2.15 * braceEta)) * Math.pow(Math.max(0.30, etaCtrlP), 0.58);
+      const etaBaseY = (unstockedPistol ? 5.40 * 1.12 : (stocklessCarbine ? 5.40 * 0.95 * yawBraceEta : 5.40 * yawBraceEta)) * Math.pow(Math.max(0.30, etaCtrlY), 0.52);
       const etaP = etaBaseP / stanceYieldMult;
       const etaY = etaBaseY / stanceYieldMult;
 
-      const tauYieldP = (unstockedPistol ? 1.35 : (stocklessCarbine ? 0.64 * braceMargin : 0.56 * braceMargin)) * torsoBrace * (0.75 + 0.25 * kM) * (0.46 + 0.54 * clamp(etaCtrlP, 0.35, 2.4));
-      const tauYieldY = (unstockedPistol ? 1.80 : (stocklessCarbine ? 0.95 * yawBraceMargin : 0.38 * yawBraceMargin)) * torsoBrace * (0.75 + 0.25 * kM) * (0.50 + 0.50 * clamp(etaCtrlY, 0.35, 2.4));
-      const creepP = unstockedPistol ? 0.16 : (stocklessCarbine ? (0.28 + 0.14 * (1.0 - braceMargin)) : (0.32 + 0.18 * (1.0 - braceMargin)));
-      const creepY = unstockedPistol ? 0.18 : (stocklessCarbine ? 0.24 : 0.32);
+      const tauYieldP = (unstockedPistol ? 1.05 : (stocklessCarbine ? 0.64 * braceMargin : 0.56 * braceMargin)) * torsoBrace * (0.75 + 0.25 * kM) * (0.46 + 0.54 * clamp(etaCtrlP, 0.35, 2.4));
+      const tauYieldY = (unstockedPistol ? 1.70 : (stocklessCarbine ? 0.95 * yawBraceMargin : 0.38 * yawBraceMargin)) * torsoBrace * (0.75 + 0.25 * kM) * (0.50 + 0.50 * clamp(etaCtrlY, 0.35, 2.4));
+      const creepP = unstockedPistol ? 0.24 : (stocklessCarbine ? (0.28 + 0.14 * (1.0 - braceMargin)) : (0.32 + 0.18 * (1.0 - braceMargin)));
+      const creepY = unstockedPistol ? 0.20 : (stocklessCarbine ? 0.24 : 0.32);
 
       const eccFracP = 0.12 + 0.88 * outwardBlendP;
       const absTauP = Math.abs(tauElasticP);
@@ -1352,9 +1354,9 @@
         }
       }
 
-      // Anticipatory sustained-burst shoulder effort
-      const targetActP = (Math.max(0, tauElasticP) * 0.20 + cP * 0.10 * Math.max(0, state.par.vp)) * activeGain;
-      const targetActY = (tauElasticY * 0.24) * activeGain;
+      // Anticipatory sustained-burst shoulder effort (continuous shouldered full-auto only)
+      const targetActP = (Math.max(0, tauElasticP) * 0.20 + cP * 0.10 * Math.max(0, state.par.vp)) * physActiveGain;
+      const targetActY = (tauElasticY * 0.24) * physActiveGain;
       state.par.activeP += (targetActP - state.par.activeP) * (h / (targetActP >= state.par.activeP ? 0.075 : 0.032));
       state.par.activeY += (targetActY - state.par.activeY) * (h / 0.055);
 

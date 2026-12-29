@@ -116,8 +116,10 @@ internal static partial class RecoilController
     private static WeaponStructuralSignature _lastWeaponSignature;
 
     // Non-external-mag reload completion tracker (tube shotguns, revolvers, internal-mag rifles, break-actions)
+    // plus deferred 3D-Rigid resynth flag so magazine swaps mid-reload never bake animated magazine bone positions into 3D CoM!
     private static bool _wasInReloadOp;
     private static bool _resynthedDuringReload;
+    private static bool _deferredReloadResynth;
 
     // Shot handoff from FirearmController.Shot / LauncherShot -> NewRecoilShotEffect.AddRecoilForce
     private static AmmoTemplate? _pendingShotAmmo;
@@ -341,6 +343,7 @@ internal static partial class RecoilController
         _hasWeaponSignature = false;
         _wasInReloadOp = false;
         _resynthedDuringReload = false;
+        _deferredReloadResynth = false;
         _hasPendingShot = false;
         _pendingShotAmmo = null;
         _pendingShotAmmo2 = null;
@@ -399,6 +402,7 @@ internal static partial class RecoilController
         _hasWeaponSignature = false;
         _wasInReloadOp = false;
         _resynthedDuringReload = false;
+        _deferredReloadResynth = false;
         _hasPendingShot = false;
         _pendingShotAmmo = null;
         _pendingShotAmmo2 = null;
@@ -661,6 +665,19 @@ internal static partial class RecoilController
                 }
 
                 foldChanged = sig.Folded != _lastWeaponSignature.Folded;
+            }
+
+            // Defer full 3D-Rigid mesh sampling while a reload animation is in flight so an animated magazine
+            // held in the PMC's left hand never corrupts 3D CoM or pitch/roll inertia (e.g. PL-15 mag swaps).
+            // Update ammo mass & type immediately in-place, then run a clean 3D resynth once reload completes.
+            bool inReloadNow = _localFirearmController != null && _localFirearmController.IsInReloadOperation();
+            if (inReloadNow && !foldChanged && _lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal))
+            {
+                SyncActiveWeaponAmmoMassInPlace(_activeWeapon, in sig);
+                _wasInReloadOp = true;
+                _resynthedDuringReload = true;
+                _deferredReloadResynth = true;
+                return;
             }
 
             // e.g. stock folded/unfolded, suppressor attached/detached, mag swapped mid-raid!
@@ -1752,13 +1769,24 @@ internal static partial class RecoilController
         {
             _wasInReloadOp = false;
             bool alreadySynced = _resynthedDuringReload;
+            bool needFullResynth = _deferredReloadResynth;
             _resynthedDuringReload = false;
+            _deferredReloadResynth = false;
             if (_activeWeapon != null)
             {
-                WeaponStructuralSignature reloadSig = ComputeWeaponSignature(_activeWeapon);
-                if (!alreadySynced || !_hasWeaponSignature || !reloadSig.AmmoEquals(in _lastWeaponSignature))
+                if (needFullResynth)
                 {
-                    SyncActiveWeaponAmmoMassInPlace(_activeWeapon, in reloadSig);
+                    // Magazine/bolt are now seated in the receiver; schedule 1-frame settle resynth
+                    // so Unity's Animator has written the idle resting local transforms.
+                    _pendingDeferredResynthFrames = Math.Max(_pendingDeferredResynthFrames, 1);
+                }
+                else
+                {
+                    WeaponStructuralSignature reloadSig = ComputeWeaponSignature(_activeWeapon);
+                    if (!alreadySynced || !_hasWeaponSignature || !reloadSig.AmmoEquals(in _lastWeaponSignature))
+                    {
+                        SyncActiveWeaponAmmoMassInPlace(_activeWeapon, in reloadSig);
+                    }
                 }
             }
         }

@@ -1100,9 +1100,9 @@ internal static class InvariantAuditor
             var rsh = FirePistol(rshSpec, a127, rshMods);
             var de = FirePistol(deSpec, a50ae, deMods);
             var g19 = FirePistol(gSpec, a9, gMods);
-            bool ok = rsh.ip <= 0.065 && rsh.flip >= 8.5 && rsh.flip < de.flip && rsh.climb >= 2.8 && g19.climb <= 0.30;
+            bool ok = rsh.ip <= 0.065 && rsh.flip >= 8.5 && rsh.flip < de.flip && rsh.climb >= 2.8 && g19.climb >= 0.25 && g19.climb <= 0.45;
             Record("Unified Pistol Arm-Shove & Low-Bore Hand-Cannon (RSh-12 vs Deagle/G19X)", ok,
-                $"RSh-12(I_p={rsh.ip:F3}): flip={rsh.flip:F1}d (<Deagle {de.flip:F1}d), climb={rsh.climb:F2}d (>=2.8d), Z={rsh.zMm:F0}mm | G19X climb={g19.climb:F2}d (<=0.30d)");
+                $"RSh-12(I_p={rsh.ip:F3}): flip={rsh.flip:F1}d (<Deagle {de.flip:F1}d), climb={rsh.climb:F2}d (>=2.8d), Z={rsh.zMm:F0}mm | G19X climb={g19.climb:F2}d (0.25..0.45d)");
         }
 
         // 40. Bare Receiver Zero-TopH Immunity & Heavy Chassis Single-Scope Sanity (PM-9 & AK-50)
@@ -1294,6 +1294,48 @@ internal static class InvariantAuditor
                 && !lead.RuleTag.Contains("sg-shell-in-bullet") && !ap20.RuleTag.Contains("sg-shell-in-bullet");
             Record("12/70 .50 BMG Sabot Slug Shell-Fill Guard vs Real Heavy Slugs", ok,
                 $".50BMG-12g={slug50.EjectaKg * 1000:F1}g (tag='{slug50.RuleTag}') | Grizzly40={grizzly.EjectaKg * 1000:F1}g | Lead={lead.EjectaKg * 1000:F1}g | AP20={ap20.EjectaKg * 1000:F1}g");
+        }
+
+        // 45. Semi-Auto & Unstocked Pistol Rapid-Tap Consistency (No Phantom Burst-Brace Discount on G28 & 9mm Pistols)
+        {
+            double RunSemiTap(WeaponArchetype sp, AmmoPhysicsInput am, WeaponModInput md, int shots, double rpm)
+            {
+                var sim = new RecoilSimulator(sp, am, md, seed: 45);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = true;
+                int steps = Math.Max(1, (int)Math.Round((60.0 / rpm) / (1.0 / 240.0)));
+                for (int s = 0; s < shots; s++)
+                {
+                    sim.FireShot();
+                    for (int k = 0; k < steps; k++) sim.Step(1.0 / 240.0, isTriggerHeld: false);
+                }
+                for (int k = 0; k < 240; k++) sim.Step(1.0 / 240.0, isTriggerHeld: false);
+                return sim.TotalMuzzlePitchRad * SafeMath.RadToDeg / shots;
+            }
+
+            var g28Spec = new WeaponArchetype { Name = "G28", Action = ActionType.ShortStrokePiston, Rpm = 700, BoreOffsetInlineM = 0.017, BcgMassKg = 0.49, BcgHeightOffsetM = 0.006, BcgTravelM = 0.105 };
+            var m61 = new AmmoPhysicsInput { Name = "M61", Caliber = "Caliber762x51", BulletMassGrams = 9.75, InitialSpeedMps = 833.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 };
+            var g28Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 5.39, TotalErgonomics = 56, BarrelLengthIn = 16.6,
+                MeasuredMuzzleDistM = 0.897, MeasuredLopM = 0.312, MeasuredButtpadDropM = 0.019,
+                StockType = StockType.Inline, StockRecoilPct = -24, MuzzleType = MuzzleType.FlashHider, MuzzleRecoilPct = -10.5,
+                HandguardReachM = 0.278, ForegripStyle = ForegripStyle.Vertical, ForegripRecoilPct = -3.5, HasAdjustableGasBlock = true,
+                OpticWeightKg = 0.98, AmmoMassKg = 0.48
+            };
+            double g28One = RunSemiTap(g28Spec, m61, g28Mods, 1, 300.0);
+            double g28Rapid = RunSemiTap(g28Spec, m61, g28Mods, 15, 300.0);
+
+            var m9Spec = new WeaponArchetype { Name = "M9A3", Action = ActionType.PistolTiltBarrel, Rpm = 300, IsPistol = true, BoreOffsetInlineM = 0.020, BcgMassKg = 0.34, BcgHeightOffsetM = 0.002, BcgTravelM = 0.055, RefBarrelLengthIn = 4.9, DefaultStockType = StockType.FoldedOrNone };
+            var pst = new AmmoPhysicsInput { Name = "9x19 Pst", Caliber = "Caliber9x19PARA", BulletMassGrams = 5.4, InitialSpeedMps = 457.0, CartridgeWeightKg = 0.012, BulletDiameterMm = 9.02 };
+            var m9Mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 0.95, TotalErgonomics = 75, BarrelLengthIn = 4.9, MeasuredMuzzleDistM = 0.19, StockType = StockType.FoldedOrNone };
+            double m9One = RunSemiTap(m9Spec, pst, m9Mods, 1, 360.0);
+            double m9Rapid = RunSemiTap(m9Spec, pst, m9Mods, 13, 360.0);
+
+            bool ok = g28Rapid >= g28One * 0.92 && g28Rapid >= 0.55
+                && m9Rapid >= m9One * 0.80 && m9Rapid >= 0.26 && m9Rapid <= 0.55;
+            Record("Semi-Auto & Pistol Rapid-Tap Consistency (G28 .308 & M9A3 9mm)", ok,
+                $"G28 M61 Semi: 1rd={g28One:F2}d -> 15rd={g28Rapid:F2}d/rd (ratio={g28Rapid / g28One:F2}x) | M9A3 9mm: 1rd={m9One:F2}d -> 13rd={m9Rapid:F2}d/rd (ratio={m9Rapid / m9One:F2}x)");
         }
 
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");

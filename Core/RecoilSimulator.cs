@@ -1082,8 +1082,8 @@ public sealed class RecoilSimulator
             armPitchInertia = DefaultPistolForearmInertia;
             armYawInertia = Math.Max(DefaultPistolForearmInertia * 2.5, 0.090);
             kZ0 = 2050.0 * kM * torsoBrace;
-            kP0 = 35.5 * ctrlPitch;
-            kY0 = 33.5 * ctrlYaw;
+            kP0 = 33.5 * ctrlPitch;
+            kY0 = 32.5 * ctrlYaw;
             // Finite two-hand wrist pitch torque ceiling (~2.5 N*m): 9mm stays linear, .45 bends mildly,
             // .50 AE / RSh-12 naturally saturate wrists and break away without any magnumBreakaway hack!
             tauCapP = 2.5 * ctrlPitch;
@@ -1193,11 +1193,13 @@ public sealed class RecoilSimulator
         double tauReturnY = (tauConcentricFullY - tauElasticY) * returnBlendY;
 
         // Asymmetric eccentric-kick vs concentric-settle muscular damping based on returnBlendP (vOutP) so both
-        // positive and negative deflections damp cleanly on return. Unified across stocked and stockless builds
-        // (no stocklessCarbine auto-bracing override that would invert late-spray climb!).
+        // positive and negative deflections damp cleanly on return. Sustained physical shoulder bracing
+        // (physActiveGain) engages ONLY during continuous shouldered full-auto fire (not unstocked pistols or
+        // semi-auto rapid taps, which otherwise receive a phantom ~38% recoil discount after shot 2).
         double activeGain = SafeMath.Clamp((_firingActiveTime - delayS) / 0.12, 0.0, 1.0);
         LastActiveGain = activeGain;
-        double burstArmBrace = 1.0 + (unstockedPistol ? 0.30 : 0.28) * activeGain;
+        double physActiveGain = (!unstockedPistol && isTriggerHeld) ? activeGain : 0.0;
+        double burstArmBrace = 1.0 + 0.28 * physActiveGain;
 
         double sech2P = 1.0 - tanhP * tanhP;
         double effStiffFracP = (1.0 - alphaPassBaseP) * sech2P + alphaPassBaseP;
@@ -1217,7 +1219,7 @@ public sealed class RecoilSimulator
         // Lyapunov-Passive Maxwell-Bingham Viscoplastic Torso Yield (dE/dt = -c*v^2 - tauElastic*dtheta_t <= 0):
         //   Torso yield is driven purely by position-only elastic arm torque tauElastic(phi) exceeding static
         //   postural hold torque tau_yield, while concentric return assist and viscous damping act solely on gun motion.
-        double physBrace = 1.0 - 0.14 * activeGain;
+        double physBrace = 1.0 - 0.14 * physActiveGain;
         double compliance = SafeMath.FiniteClamp(Operator.TorsoCompliance, 0.35, 2.0, 1.0);
         double stanceYieldMult = Math.Max(0.05, compliance * yM * physBrace / torsoBrace);
 
@@ -1235,23 +1237,23 @@ public sealed class RecoilSimulator
         double yawBraceMargin = Math.Max(0.68, braceMargin);
         double yawBraceEtaScale = 0.65 + 0.35 * yawBraceMargin;
         double etaBaseP = (unstockedPistol
-            ? (BaseTorsoPitchViscosityNms * 1.65)
+            ? (BaseTorsoPitchViscosityNms * 1.52)
             : (stocklessCarbine ? (BaseTorsoPitchViscosityNms * 1.52 * braceEtaScale) : (BaseTorsoPitchViscosityNms * braceEtaScale))) * ctrlEtaScaleP;
         double etaBaseY = (unstockedPistol
-            ? (BaseTorsoYawViscosityNms * 1.15)
+            ? (BaseTorsoYawViscosityNms * 1.12)
             : (stocklessCarbine ? (BaseTorsoYawViscosityNms * 0.95 * yawBraceEtaScale) : (BaseTorsoYawViscosityNms * yawBraceEtaScale))) * ctrlEtaScaleY;
 
         double etaP = etaBaseP / stanceYieldMult;
         double etaY = etaBaseY / (stanceYieldMult * Math.Max(0.2, yawDisc));
 
-        double tauYieldP = (unstockedPistol ? 1.35 : (stocklessCarbine ? 0.64 * braceMargin : 0.56 * braceMargin))
+        double tauYieldP = (unstockedPistol ? 1.05 : (stocklessCarbine ? 0.64 * braceMargin : 0.56 * braceMargin))
             * torsoBrace * (0.75 + 0.25 * kM) * ctrlYieldScaleP;
-        double tauYieldY = (unstockedPistol ? 1.80 : (stocklessCarbine ? 0.95 * yawBraceMargin : 0.38 * yawBraceMargin))
+        double tauYieldY = (unstockedPistol ? 1.70 : (stocklessCarbine ? 0.95 * yawBraceMargin : 0.38 * yawBraceMargin))
             * torsoBrace * (0.75 + 0.25 * kM) * ctrlYieldScaleY;
         double creepFracP = unstockedPistol
-            ? 0.16
+            ? 0.24
             : (stocklessCarbine ? (0.28 + 0.14 * (1.0 - braceMargin)) : (0.32 + 0.18 * (1.0 - braceMargin)));
-        double creepFracY = unstockedPistol ? 0.18 : (stocklessCarbine ? 0.24 : 0.32);
+        double creepFracY = unstockedPistol ? 0.20 : (stocklessCarbine ? 0.24 : 0.32);
 
         // Eccentric vs concentric postural viscosity: pitch yields crisply during eccentric upward kick
         // (0.12 + 0.88 * outwardBlendP) and yaw resists passive return drift on heavy rifles (0.50 + 0.50 * outwardBlendY),
@@ -1347,8 +1349,8 @@ public sealed class RecoilSimulator
         // (unified across stocked and stockless builds; driven by position-only tauElasticP/tauElasticY).
         const double activeSpringGain = 0.20;
         const double activeDampGain = 0.10;
-        double targetActiveP = (Math.Max(0.0, tauElasticP) * activeSpringGain + cP * activeDampGain * Math.Max(0.0, _vpitch)) * activeGain;
-        double targetActiveY = (tauElasticY * 0.24) * activeGain;
+        double targetActiveP = (Math.Max(0.0, tauElasticP) * activeSpringGain + cP * activeDampGain * Math.Max(0.0, _vpitch)) * physActiveGain;
+        double targetActiveY = (tauElasticY * 0.24) * physActiveGain;
         double effortTau = targetActiveP >= _activePitchEffort ? 0.075 : 0.032;
         _activePitchEffort += (targetActiveP - _activePitchEffort) * (h / effortTau);
         _activeYawEffort += (targetActiveY - _activeYawEffort) * (h / 0.055);
