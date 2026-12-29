@@ -138,9 +138,9 @@ internal static class Weapon3DPhysicsOverlay
     private static bool _hotkeySubscribed;
     private static bool _hotkeyDirty = true;
     private static KeyCode _cachedHotkeyMainKey = KeyCode.None;
-    private static string _cachedHotkeyLabel = "F9";
-    private static string _cachedPillOnText = "3D X-Ray: ON [F9]";
-    private static string _cachedPillOffText = "3D X-Ray [F9]";
+    private static string _cachedHotkeyLabel = "A+F9";
+    private static string _cachedPillOnText = "3D X-Ray: ON [A+F9]";
+    private static string _cachedPillOffText = "3D X-Ray [A+F9]";
 
     private static void OnHotkeySettingChanged(object? sender, EventArgs e)
     {
@@ -173,7 +173,7 @@ internal static class Weapon3DPhysicsOverlay
     private static string FormatHotkeyLabel(KeyboardShortcut ks)
     {
         if (ks.MainKey == KeyCode.None)
-            return "F9";
+            return "A+F9";
         bool ctrl = false, alt = false, shift = false;
         foreach (KeyCode mod in ks.Modifiers)
         {
@@ -235,6 +235,10 @@ internal static class Weapon3DPhysicsOverlay
 
     public static void OnWeaponPreviewHidden(WeaponPreview? preview)
     {
+        if (preview == null)
+        {
+            ActiveCameraImages.Clear();
+        }
         if (preview == null || ReferenceEquals(_activePreview, preview))
         {
             _activePreview = null;
@@ -308,7 +312,7 @@ internal static class Weapon3DPhysicsOverlay
         _lastFontScaleKey = -1;
     }
 
-    private static void UpdateBehaviourEnabled()
+    internal static void UpdateBehaviourEnabled()
     {
         if (_behaviour != null)
             _behaviour.enabled = HasActivePreview || HasActiveLiveXRay;

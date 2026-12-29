@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using Comfort.Common;
 using EFT;
 using EFT.Animations;
 using EFT.Animations.NewRecoil;
@@ -302,8 +303,11 @@ internal sealed class GameWorldDisposeResetPatch : ModulePatch
     }
 
     [PatchPrefix]
-    private static void Prefix()
+    private static void Prefix(GameWorld __instance)
     {
+        if (Singleton<GameWorld>.Instantiated && !ReferenceEquals(Singleton<GameWorld>.Instance, __instance))
+            return;
+
         RecoilController.ResetSession("Raid/Hideout ended");
         ModdingSprayPreviewOverlay.DetachPanel(null);
         Weapon3DPhysicsOverlay.OnWeaponPreviewHidden(null);

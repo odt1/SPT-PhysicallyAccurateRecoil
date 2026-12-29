@@ -118,11 +118,11 @@ internal static class RecoilSettings
             null, new ConfigurationManagerAttributes { Order = 80 }));
 
         ShowRecoilVisualizer = config.Bind(secGen, "Show Recoil Visualizer in HUD", true, new ConfigDescription(
-            "[Visual Only] Adds the live 2D recoil path plot, mouse pull-down / side-stroke meters, assist pull-back readouts, and active skill / stance modifier panel inside the F8 Debug HUD.",
+            "[Visual Only] Adds the live 2D recoil path plot, mouse pull-down / side-stroke meters, assist pull-back readouts, and active skill / stance modifier panel inside the Alt+F8 Debug HUD.",
             null, new ConfigurationManagerAttributes { Order = 75 }));
 
-        DebugHudHotkey = config.Bind(secGen, "Debug HUD Toggle Hotkey", new KeyboardShortcut(KeyCode.F8), new ConfigDescription(
-            "Hotkey to toggle the Physics Debug HUD on/off without opening F12.",
+        DebugHudHotkey = config.Bind(secGen, "Debug HUD Toggle Hotkey", new KeyboardShortcut(KeyCode.F8, KeyCode.LeftAlt), new ConfigDescription(
+            "Hotkey to toggle the Physics Debug HUD on/off without opening F12 (default Alt+F8 so it never collides with FIKA's F8 ExtractKey).",
             null, new ConfigurationManagerAttributes { Order = 70 }));
 
         config.Bind(secGen, "Reset All Settings", string.Empty, new ConfigDescription(
@@ -328,19 +328,19 @@ internal static class RecoilSettings
             null, new ConfigurationManagerAttributes { Order = 80 }));
 
         Show3DPhysicsXRay = config.Bind(secUi, "Show 3D Physics X-Ray Overlay", false, new ConfigDescription(
-            "[UI / X-Ray] Projects color-coded forces, 3D Center of Mass, optimal hand/LOP brackets, BCG stroke, and measured part mass bubbles live onto the rotating 3D gun in Inspect, Weapon Modding, and Edit Preset. Toggle anytime with F9 or the preview pill.",
+            "[UI / X-Ray] Projects color-coded forces, 3D Center of Mass, optimal hand/LOP brackets, BCG stroke, and measured part mass bubbles live onto the rotating 3D gun in Inspect, Weapon Modding, and Edit Preset. Toggle anytime with Alt+F9 or the preview pill.",
             null, new ConfigurationManagerAttributes { Order = 70 }));
 
         ShowMainCameraXRay = config.Bind(secUi, "Show 3D X-Ray on Main Camera (FPS)", false, new ConfigDescription(
-            "[UI / X-Ray] Projects the live 3D Physics X-Ray Rig directly onto your held weapon in first-person (Hideout shooting range or raid) with real-time recoil, live CoM depletion, shoulder swap, stance, and hip-fire updates. Toggle anytime in-game with F9.",
+            "[UI / X-Ray] Projects the live 3D Physics X-Ray Rig directly onto your held weapon in first-person (Hideout shooting range or raid) with real-time recoil, live CoM depletion, shoulder swap, stance, and hip-fire updates. Toggle anytime in-game with Alt+F9.",
             null, new ConfigurationManagerAttributes { Order = 65 }));
 
         XRayShowInspectButton = config.Bind(secUi, "Show 3D X-Ray Button in Inspector", false, new ConfigDescription(
             "[UI / X-Ray] OFF (default) hides the floating 3D X-Ray toggle pill inside the Item Inspector window so it never crowds the preview or weight display (the hotkey still toggles X-Ray anywhere, and the pill stays visible in Weapon Modding and Edit Preset).",
             null, new ConfigurationManagerAttributes { Order = 62 }));
 
-        Toggle3DXRayHotkey = config.Bind(secUi, "3D Physics X-Ray Toggle Hotkey", new KeyboardShortcut(KeyCode.F9), new ConfigDescription(
-            "Hotkey to toggle the 3D Physics X-Ray Rig Overlay on/off (toggles Preview X-Ray in Inspect/Modding/Edit Preset, or Live Main-Camera X-Ray while holding a weapon in Hideout/raid).",
+        Toggle3DXRayHotkey = config.Bind(secUi, "3D Physics X-Ray Toggle Hotkey", new KeyboardShortcut(KeyCode.F9, KeyCode.LeftAlt), new ConfigDescription(
+            "Hotkey to toggle the 3D Physics X-Ray Rig Overlay on/off (default Alt+F9 so it never collides with FIKA's F9 FreeCamButton; toggles Preview X-Ray in Inspect/Modding/Edit Preset, or Live Main-Camera X-Ray while holding a weapon in Hideout/raid).",
             null, new ConfigurationManagerAttributes { Order = 60 }));
 
         XRayUiScale = config.Bind(secUi, "X-Ray UI & Text Scale", 1.0f, new ConfigDescription(

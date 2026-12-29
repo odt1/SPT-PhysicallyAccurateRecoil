@@ -245,6 +245,28 @@ internal static class WeaponInspectorUi
         catch { }
     }
 
+    private static bool IsWeaponTrackedLocally(Weapon weapon)
+    {
+        if (ReferenceEquals(weapon, RecoilController.ActiveWeapon))
+            return true;
+        if (PreviewCache.TryGetValue(weapon, out _)
+            || PreviewRigs.TryGetValue(weapon, out _)
+            || BaseToCompareWeapon.TryGetValue(weapon, out _)
+            || CompareToBaseWeapon.TryGetValue(weapon, out _))
+            return true;
+
+        for (int i = OpenSpecPanels.Count - 1; i >= 0; i--)
+        {
+            if (OpenSpecPanels[i].TryGetTarget(out ItemSpecificationPanel? panel) && panel != null)
+            {
+                if (SpecPanelItemField?.GetValue(panel) is Weapon panelWeapon && ReferenceEquals(panelWeapon, weapon))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
     public static void OnAfterFoldableSetFolded(FoldableComponent? foldable)
     {
         Item? item = foldable?.Item;
@@ -256,7 +278,7 @@ internal static class WeaponInspectorUi
             Weapon? weapon = item as Weapon;
             if (weapon == null && item.CurrentAddress != null)
                 weapon = item.GetRootItem() as Weapon;
-            if (weapon == null)
+            if (weapon == null || !IsWeaponTrackedLocally(weapon))
                 return;
 
             InvalidateItemCache(weapon);

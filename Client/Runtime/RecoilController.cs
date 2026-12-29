@@ -172,6 +172,9 @@ internal static partial class RecoilController
     public static int BurstVersion { get; private set; }
 
     // Public read-only accessors for Debug HUD (uses Unity != null checks on UnityEngine.Object subclasses!)
+    // Require live FirstPerson + Alive so FIKA FreeCam, post-extract spectator, join-as-spectator, death fade,
+    // and downed states never leave Live X-Ray, F8 HUD, or kinematics running while preserving cached refs for
+    // instant resume when returning from mid-raid FreeCam to FirstPerson.
     public static bool IsActive =>
         RecoilSettings.Enabled.Value
         && !_latchedOffByErrors
@@ -180,7 +183,10 @@ internal static partial class RecoilController
         && _localPlayer != null
         && _localPwa != null
         && _localFirearmController != null
-        && ReferenceEquals(_localPlayer.HandsController, _localFirearmController);
+        && ReferenceEquals(_localPlayer.HandsController, _localFirearmController)
+        && _localPwa.PointOfView == EPointOfView.FirstPerson
+        && _localPlayer.PointOfView == EPointOfView.FirstPerson
+        && (_localPlayer.HealthController == null || _localPlayer.HealthController.IsAlive);
 
     public static bool IsLatchedOff => _latchedOffByErrors;
     public static bool IsBypassed => _bypassActive;
@@ -1156,15 +1162,16 @@ internal static partial class RecoilController
 
         try
         {
-            // Suppress EFT's secondary animation-curve WeaponRecoil on the exact live instance
-            // and zero any residual curve offsets so live Enable toggles never freeze viewmodel offsets.
-            SuppressVanillaWeaponRecoil(effect.WeaponRecoil);
-
-            // Bypass if player is dead, in third person, or in buffer zone
+            // Bypass if player is dead, in third person / FreeCam, or in buffer zone before suppressing vanilla recoil
             if (pwa.PointOfView != EPointOfView.FirstPerson
+                || player.PointOfView != EPointOfView.FirstPerson
                 || player.IsInBufferZone
                 || (player.HealthController != null && !player.HealthController.IsAlive))
                 return false;
+
+            // Suppress EFT's secondary animation-curve WeaponRecoil on the exact live instance
+            // and zero any residual curve offsets so live Enable toggles never freeze viewmodel offsets.
+            SuppressVanillaWeaponRecoil(effect.WeaponRecoil);
 
             PollOperatorState(player, pwa, deltaTime);
 
@@ -1552,7 +1559,9 @@ internal static partial class RecoilController
         try
         {
             Stamina hands = _localPlayer.Physical.HandsStamina;
-            if (hands.ForceMode || (_localPlayer.Physical.Stamina != null && _localPlayer.Physical.Stamina.ForceMode))
+            // Check HandsStamina.ForceMode only (not leg Stamina.ForceMode): vanilla Berserk sets both,
+            // while FIKA's DisableLegStamina sets leg Stamina.ForceMode independently of DisableArmStamina.
+            if (hands.ForceMode)
                 return;
             float cap = hands.TotalCapacity.Value;
             if (cap <= 1f) cap = (float)WeaponHandlingModel.DefaultHandsCapacity;

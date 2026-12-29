@@ -27,7 +27,7 @@ flowchart LR
     F["Player.Rotate (Mouse Pull-Down / Side Strokes)"] --> E
     E --> G["NewRecoilShotEffect + MovementContext.Rotation"]
     W --> H["ProceduralWeaponAnimation + Physical.Aim + MovementContext.DirectApplyMotion"]
-    C --> I["WeaponInspectorUi + 2D Spray Preview + 3D Physics X-Ray + F8 HUD"]
+    C --> I["WeaponInspectorUi + 2D Spray Preview + 3D Physics X-Ray + Alt+F8 HUD"]
 ```
 
 ---
@@ -139,10 +139,11 @@ EFT's item database does not store operating mechanism (DI, short-stroke piston,
 - Works natively with **ODT-EngineFixes** `ViewmodelInterpolation` by writing into `NewRecoilShotEffect`'s existing `HandPositionRecoil.Current`, `HandRotationRecoil.Current`, and `CameraRotationRecoil.Current` without replacing the effector or clearing `HandRotationRecoil.Offset`.
 - Normalizes rearward `HandPositionRecoil` Z by `player.RibcageScaleCurrent` for FOV/FOVFix invariance; feeds clamped `MovementContext.Rotation` deltas back via `ClipAppliedCameraDelta` (inverse-rotated by `LeanRollRad`) so prone/mounted caps never accumulate phantom climb.
 - Non-local players/AI exit on a single `ReferenceEquals` check; per-shot weight subtracts incrementally without LINQ; 5 consecutive caught exceptions restore vanilla state and latch off safely until next equip or raid.
+- **FIKA 4.x Co-op & Headless**: Soft-depends on `com.fika.headless` and `com.fika.core`; stays cleanly dormant on FIKA Headless / batchmode / null-graphics hosts (`0` Harmony hooks installed, `0` MonoBehaviours, no `Awake` throw so server plugin whitelists remain valid); gates `RecoilController.IsActive`, `TryHandleFixedUpdate`, live X-Ray, and the Debug HUD on `FirstPerson` POV and `HealthController.IsAlive` (pausing cleanly during FreeCam/Spectator without losing cached local refs); checks `HandsStamina.ForceMode` independently of leg stamina; scopes `GameWorld.Dispose` to `Singleton<GameWorld>.Instance` and `FoldableComponent.SetFolded` to locally tracked weapons; and defaults hotkeys to `Alt+F8` / `Alt+F9` so they never collide with FIKA's `F8` extract or `F9` FreeCam defaults.
 
 ---
 
-## 6. Configuration, Inspector UI, 2D Spray Preview, 3D X-Ray & F8 Visualizer
+## 6. Configuration, Inspector UI, 2D Spray Preview, 3D X-Ray & Alt+F8 Visualizer
 
 ### F12 Menu ([RecoilSettings.cs](../Client/Config/RecoilSettings.cs))
 - Organized into 7 active ordered sections (`01. General` through `06. Advanced Multipliers`, plus `08. Diagnostics`; legacy section `07` was consolidated into orthogonal dials), promoting `05. In-Game Weapon UI & X-Ray` ahead of Advanced multipliers so everyday players can find UI/X-Ray toggles without checking Advanced Settings.
@@ -160,7 +161,7 @@ EFT's item database does not store operating mechanism (DI, short-stroke piston,
   - **3D Optimal Hand & Stock-LOP Guides**: Projects `SupportArmBiomechanics.TryComputeSupportReachZones` and `TryComputeOptimalLopBand` into 3D weapon space as green `[=== OPT ===]` rails, red `MAX` 180-degree reach caps, and green `[=== LOP ===]` stock brackets.
   - **Zero-Alloc `OnGUI` & Smart Anti-Overlap**: Pre-formats `RigPartMassNode.WeightLabel` at capture time (zero per-frame string formatting on mass nodes), resolves vertical tag collisions in two pre-allocated passes (sorting tags by Y and pushing overlapping rects apart cleanly), and clamps Main-Camera tags away from EFT's bottom-left health widget, bottom-right ammo counter, and bottom legend bar.
 
-### F8 Physics Inspector & Live Recoil Visualizer ([PhysicsDebugHud.cs](../Client/UI/PhysicsDebugHud.cs), [RecoilVisualizerBuffer.cs](../Client/Runtime/RecoilVisualizerBuffer.cs))
+### Physics Inspector & Live Recoil Visualizer (`Alt+F8`) ([PhysicsDebugHud.cs](../Client/UI/PhysicsDebugHud.cs), [RecoilVisualizerBuffer.cs](../Client/Runtime/RecoilVisualizerBuffer.cs))
 - Attached to its own `MonoBehaviour` disabled whenever `ShowDebugHud` is false (zero Unity `OnGUI` dispatch when closed).
 - Uses fixed-size pre-allocated trace (`240`) and shot (`100`) buffers, caches static strings per `SnapshotVersion`, throttles dynamic labels to `~15 Hz`, and draws pixel-exact scale-safe vector arrows via direct `Matrix4x4.TRS` composition.
 
