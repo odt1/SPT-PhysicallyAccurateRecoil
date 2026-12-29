@@ -214,7 +214,7 @@ internal static class InvariantAuditor
             Record("Cross-Caliber Shock Ordering (UZI 9mm < .338 LM)", uzi.BurstPeakShockDeg < axmc.SingleShockDeg * 0.75,
                 $"UZI(1075RPM 9mm)={uzi.BurstPeakShockDeg:F2}d vs AXMC(.338)={axmc.SingleShockDeg:F2}d");
             Record("Inline AR-15 3D Drop Bore Height (h <= 22mm)", m4.BoreHm <= 22.0,
-                $"M4A1(drop=50mm) h={m4.BoreHm:F1}mm");
+                $"M4A1(drop=28mm) h={m4.BoreHm:F1}mm");
             Record("12ga vs 5.56 Firing Stamina Ratio (<= 6.5x)", mp153.StamPerRd <= m4.StamPerRd * 6.5 && mp153.StamPerRd <= 4.0,
                 $"MP-153={mp153.StamPerRd:F2}%/rd vs M4A1={m4.StamPerRd:F2}%/rd (ratio={mp153.StamPerRd / Math.Max(0.01, m4.StamPerRd):F1}x)");
             Record("Ultra-Heavy Rifle Settle (CT M200 EndSplit < 0.12d)", m200.EndSplitDeg < 0.12,

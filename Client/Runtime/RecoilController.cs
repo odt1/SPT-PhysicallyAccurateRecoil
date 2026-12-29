@@ -92,12 +92,17 @@ internal static partial class RecoilController
 
     private static float _lastRibcageScale = 1.0f;
 
-    // True world-space horizontal displacement velocity tracker (immune to EFT SimpleCharacterController._velocity
-    // staying permanently frozen when stationary or mounted!)
+    // True world-space displacement velocity tracker sampled per-frame in OnUnityUpdate (immune to both
+    // EFT SimpleCharacterController._velocity staying frozen AND 50 Hz FixedUpdate step aliasing),
+    // plus debounced airborne detector so stair/curb micro-hops never trigger the 1.45x airborne penalty.
     private static bool _hasLastPlayerPos;
     private static Vector3 _lastPlayerPos;
     private static double _smoothedFwdSpeedMps;
     private static double _smoothedStrafeSpeedMps;
+    private static double _smoothedVertSpeedMps;
+    private static int _lastKinematicsSampleFrame = -1;
+    private static AirborneDebouncer _airborneDebouncer;
+    private static bool _liveWeaponDrawSettled;
 
     // Sustained rearward firing thrust (N) integrated with tau = 0.18s (exact steady-state F_avg = p_tot * RPM/60)
     private static double _recoilThrustN;
@@ -139,6 +144,8 @@ internal static partial class RecoilController
     public static EftWeaponSynthesizer.SynthesisDiagnostics LastDiag => _lastDiag;
     internal static bool IsPendingRigidResynth =>
         _deferredResynthRetries > 0 && !_lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal);
+    internal static bool IsLiveRigSettledForOverlay =>
+        !IsPendingRigidResynth && _liveWeaponDrawSettled;
     public static AxisMapping Axes => _axes;
     public static float LastRibcageScale => _lastRibcageScale;
     public static double LastRecoilThrustN => _recoilThrustN;
@@ -275,6 +282,10 @@ internal static partial class RecoilController
         _hasLastPlayerPos = false;
         _smoothedFwdSpeedMps = 0.0;
         _smoothedStrafeSpeedMps = 0.0;
+        _smoothedVertSpeedMps = 0.0;
+        _lastKinematicsSampleFrame = -1;
+        _airborneDebouncer.Reset();
+        _liveWeaponDrawSettled = false;
         _recoilThrustN = 0.0;
         _hasVanillaHandling = false;
         _lastHandlingStance = Stance.Standing;
@@ -316,6 +327,13 @@ internal static partial class RecoilController
         _bypassActive = true;
         _bypassReason = "No firearm";
         _lastOutput = default;
+        _hasLastPlayerPos = false;
+        _smoothedFwdSpeedMps = 0.0;
+        _smoothedStrafeSpeedMps = 0.0;
+        _smoothedVertSpeedMps = 0.0;
+        _lastKinematicsSampleFrame = -1;
+        _airborneDebouncer.Reset();
+        _liveWeaponDrawSettled = false;
         _recoilThrustN = 0.0;
         _hasVanillaHandling = false;
         _lastHandlingCanted = false;
@@ -331,12 +349,23 @@ internal static partial class RecoilController
     }
 
     /// <summary>
-    /// Called once per Unity Update frame from Plugin.Update to wait until HandsContainer.Fireport
-    /// is attached to the new HandsContainer.Weapon prefab (plus WeaponCustomizer bones), then
-    /// sample rigid weapon-local 3D geometry cleanly once.
+    /// Called once per Unity Update frame from Plugin.Update to:
+    /// 1) Sample true per-frame world-space player displacement velocity (horizontal + vertical) without 50 Hz
+    ///    FixedUpdate step aliasing;
+    /// 2) Wait until HandsContainer.Fireport is attached to the new HandsContainer.Weapon prefab (plus
+    ///    WeaponCustomizer bones), then sample rigid weapon-local 3D geometry cleanly once.
     /// </summary>
     public static void OnUnityUpdate()
     {
+        if (IsActive && _localPlayer != null && _localPwa != null)
+        {
+            try
+            {
+                SamplePlayerKinematics(_localPlayer, _localPwa, Time.deltaTime);
+            }
+            catch { /* non-fatal */ }
+        }
+
         if (_deferredResynthRetries <= 0)
             return;
 
@@ -454,6 +483,7 @@ internal static partial class RecoilController
             _bypassActive = false;
             _bypassReason = string.Empty;
             _consecutiveErrors = 0;
+            _liveWeaponDrawSettled = false;
 
             ResynthesizeActiveWeapon(resetSimState: true);
             RefreshLocalHipInaccuracy();
@@ -698,6 +728,7 @@ internal static partial class RecoilController
                 PushVisualizerShot(shotRawP, shotRawY, shotNetP, shotNetY);
             }
             Simulator.FireShot(shotScale);
+            _liveWeaponDrawSettled = true;
             // Integrate shot impulse into sustained rearward firing thrust (tau = 0.18s -> steady-state F_avg = p_tot * f)
             _recoilThrustN = Math.Min(320.0, _recoilThrustN + Simulator.Snapshot.TotalImpulseNs * shotScale / 0.18);
             ApplyDynamicFiringStaminaDrain(shotScale);
@@ -758,15 +789,9 @@ internal static partial class RecoilController
             // Apply incremental plastic torso yield to world-horizon MovementContext.Rotation (Pitch < 0 is UP, Yaw > 0 is RIGHT).
             // Rotate the camera delta by Q/E LeanRollRad so world-horizon climb stays 100% aligned with the leaned weapon & camera!
             double leanRad = Simulator.Operator.LeanRollRad;
-            bool hasLean = Math.Abs(leanRad) > 0.02;
-            double leanCos = hasLean ? Math.Cos(leanRad) : 1.0;
-            double leanSin = hasLean ? Math.Sin(leanRad) : 0.0;
-            double worldCamP = hasLean
-                ? (output.DeltaCamPitchDeg * leanCos - output.DeltaCamYawDeg * leanSin)
-                : output.DeltaCamPitchDeg;
-            double worldCamY = hasLean
-                ? (output.DeltaCamPitchDeg * leanSin + output.DeltaCamYawDeg * leanCos)
-                : output.DeltaCamYawDeg;
+            LeanFrameRotation.WeaponToWorld(
+                output.DeltaCamPitchDeg, output.DeltaCamYawDeg, leanRad,
+                out double worldCamP, out double worldCamY);
 
             double appliedCamP = worldCamP;
             double appliedCamY = worldCamY;
@@ -787,8 +812,7 @@ internal static partial class RecoilController
 
                     double worldClipP = worldCamP - appliedCamP;
                     double worldClipY = worldCamY - appliedCamY;
-                    clippedP = hasLean ? (worldClipP * leanCos + worldClipY * leanSin) : worldClipP;
-                    clippedY = hasLean ? (-worldClipP * leanSin + worldClipY * leanCos) : worldClipY;
+                    LeanFrameRotation.WorldToWeapon(worldClipP, worldClipY, leanRad, out clippedP, out clippedY);
                     if (Math.Abs(clippedP) > 1e-4 || Math.Abs(clippedY) > 1e-4)
                     {
                         Simulator.ClipAppliedCameraDelta(clippedP, clippedY);
@@ -1217,8 +1241,14 @@ internal static partial class RecoilController
             if (!RecoilSettings.CompensationAware.Value)
                 return;
 
-            // EFT actualYaw = RIGHT (+), actualPitchDown = DOWN (+ -> pitch UP = -actualPitchDown)
-            Simulator.FilterExternalMouseInput(-actualPitchDown, actualYaw, out double camUpDeg, out double camRightDeg);
+            // EFT actualYaw = RIGHT (+), actualPitchDown = DOWN (+ -> pitch UP = -actualPitchDown).
+            // Rotate world-horizon mouse delta into the leaned weapon frame before CompensationAware unwind,
+            // then rotate the filtered camera output back to world horizon so leaned diagonal counter-pulls
+            // unwind recoil cleanly along the leaned pitch/yaw axes (at CameraClimbScale == 1.0, diff == 0).
+            double leanRad = Simulator.Operator.LeanRollRad;
+            LeanFrameRotation.WorldToWeapon(-actualPitchDown, actualYaw, leanRad, out double weapMouseUp, out double weapMouseRight);
+            Simulator.FilterExternalMouseInput(weapMouseUp, weapMouseRight, out double weapCamUpDeg, out double weapCamRightDeg);
+            LeanFrameRotation.WeaponToWorld(weapCamUpDeg, weapCamRightDeg, leanRad, out double camUpDeg, out double camRightDeg);
 
             if (_burstShots > 0)
             {
@@ -1272,16 +1302,42 @@ internal static partial class RecoilController
         op.LeftStance = pwa.LeftStance;
 
         // Live canted-sight receiver roll (from EFT's smoothed _scopeRotation Y angle; ~ -45 deg on right-rail RDS)
-        // and Q/E lean roll (HandsRotation.Zero.y = SmoothedTilt * PossibleTilt, steady state ~ 2x in deg; + = CW right).
-        // Zero feedback from HandRollDeg!
+        // and true camera-up roll around forward axis (+ = CW right). Pitch cheek-shock leaves camUp orthogonal to
+        // refRight, so camera-up roll has zero recoil feedback; falls back to SmoothedTilt*PossibleTilt near zenith/nadir.
         float cantDeg = Mathf.DeltaAngle(0f, pwa._scopeRotation.eulerAngles.y);
         op.ReceiverCantRad = Math.Abs(cantDeg) >= 2.0f
             ? SafeMath.Clamp(cantDeg * SafeMath.DegToRad, -1.05, 1.05)
             : 0.0;
-        float leanDeg = Mathf.Clamp(pwa.SmoothedTilt * pwa.PossibleTilt * 2.0f, -20.0f, 20.0f);
-        op.LeanRollRad = Math.Abs(leanDeg) >= 1.5f
-            ? leanDeg * SafeMath.DegToRad
-            : 0.0;
+        Transform? camTf = pwa.HandsContainer != null && pwa.HandsContainer.CameraTransform != null
+            ? pwa.HandsContainer.CameraTransform
+            : (Camera.main != null ? Camera.main.transform : null);
+        if (camTf != null)
+        {
+            Vector3 cu = camTf.up;
+            Vector3 cf = camTf.forward;
+            if (LeanFrameRotation.TryComputeCameraRollRad(cu.x, cu.y, cu.z, cf.x, cf.y, cf.z, out double realRollRad))
+            {
+                op.LeanRollRad = realRollRad;
+            }
+            else
+            {
+                float leanDeg = Mathf.Clamp(pwa.SmoothedTilt * pwa.PossibleTilt * 2.0f, -20.0f, 20.0f);
+                op.LeanRollRad = Math.Abs(leanDeg) >= 1.5f ? leanDeg * SafeMath.DegToRad : 0.0;
+            }
+        }
+        else
+        {
+            float leanDeg = Mathf.Clamp(pwa.SmoothedTilt * pwa.PossibleTilt * 2.0f, -20.0f, 20.0f);
+            op.LeanRollRad = Math.Abs(leanDeg) >= 1.5f ? leanDeg * SafeMath.DegToRad : 0.0;
+        }
+
+        // Mark initial draw/equip animation settled once rigid 3D geometry is ready and animator enters idle
+        if (!_liveWeaponDrawSettled && !IsPendingRigidResynth)
+        {
+            FirearmsAnimator? fa = _localFirearmController != null ? _localFirearmController.FirearmsAnimator : null;
+            if (fa != null && fa.IsIdling())
+                _liveWeaponDrawSettled = true;
+        }
 
         // Sample & latch rigid HandsHierarchy IK hand target per (Ads, LeftStance) posture when idle & settled
         bool liveHandsChanged = UpdateLivePostureHands(player, pwa, _localFirearmController, op, deltaTime);
@@ -1309,64 +1365,21 @@ internal static partial class RecoilController
             }
         }
 
-        // Measure TRUE world-space horizontal displacement velocity relative to the shooter's aim frame.
-        // EFT's SimpleCharacterController.Move() skips CalculateVelocity() when motion == 0 or IsMoveIgnored,
-        // leaving MovementContext.Velocity permanently frozen at the last non-zero step (even while Mounted!).
-        Vector3 curPos = player.Position;
+        // Ensure player displacement kinematics are fresh even if FixedUpdate ticks before Unity Update
+        if (_lastKinematicsSampleFrame != Time.frameCount)
+        {
+            SamplePlayerKinematics(player, pwa, deltaTime);
+        }
+
         if (pwa.IsMountedState)
         {
-            _lastPlayerPos = curPos;
-            _hasLastPlayerPos = true;
-            _smoothedFwdSpeedMps = 0.0;
-            _smoothedStrafeSpeedMps = 0.0;
             op.MoveSpeedFactor = 0.0;
             op.MoveForwardFactor = 0.0;
             op.MoveStrafeFactor = 0.0;
-            op.IsAirborne = false;
+            op.IsAirborne = _airborneDebouncer.Update(isGrounded: true, isMounted: true, verticalSpeedMps: 0.0, dtSeconds: deltaTime);
         }
         else
         {
-            double instFwd = 0.0;
-            double instStrafe = 0.0;
-            if (_hasLastPlayerPos && deltaTime > 1e-4f)
-            {
-                float dx = curPos.x - _lastPlayerPos.x;
-                float dz = curPos.z - _lastPlayerPos.z;
-                float distSq = dx * dx + dz * dz;
-                // Guard teleports / scene transitions (> 2.5 m in one tick)
-                if (distSq > 1e-8f && distSq < 6.25f)
-                {
-                    Vector3 look = player.LookDirection;
-                    float lx = look.x;
-                    float lz = look.z;
-                    float lMagSq = lx * lx + lz * lz;
-                    if (lMagSq > 1e-4f)
-                    {
-                        float invL = 1f / Mathf.Sqrt(lMagSq);
-                        float fx = lx * invL;
-                        float fz = lz * invL;
-                        // Unity left-handed right vector = Cross(Up=(0,1,0), Fwd=(fx,0,fz)) = (fz, 0, -fx)
-                        float rx = fz;
-                        float rz = -fx;
-                        double invDt = 1.0 / deltaTime;
-                        instFwd = (dx * fx + dz * fz) * invDt;
-                        instStrafe = (dx * rx + dz * rz) * invDt;
-                    }
-                    else
-                    {
-                        instFwd = Math.Sqrt(distSq) / deltaTime;
-                    }
-                }
-            }
-            _lastPlayerPos = curPos;
-            _hasLastPlayerPos = true;
-
-            double alpha = 1.0 - Math.Exp(-Mathf.Clamp(deltaTime, 0f, 0.1f) / 0.07);
-            _smoothedFwdSpeedMps += (instFwd - _smoothedFwdSpeedMps) * alpha;
-            _smoothedStrafeSpeedMps += (instStrafe - _smoothedStrafeSpeedMps) * alpha;
-            if (Math.Abs(_smoothedFwdSpeedMps) < 0.02) _smoothedFwdSpeedMps = 0.0;
-            if (Math.Abs(_smoothedStrafeSpeedMps) < 0.02) _smoothedStrafeSpeedMps = 0.0;
-
             double horizSpeed = Math.Sqrt(_smoothedFwdSpeedMps * _smoothedFwdSpeedMps + _smoothedStrafeSpeedMps * _smoothedStrafeSpeedMps);
             op.MoveSpeedFactor = SafeMath.Clamp((horizSpeed - 0.15) / 2.65, 0.0, 1.0);
             if (op.MoveSpeedFactor > 0.0)
@@ -1379,7 +1392,8 @@ internal static partial class RecoilController
                 op.MoveForwardFactor = 0.0;
                 op.MoveStrafeFactor = 0.0;
             }
-            op.IsAirborne = mc != null && !mc.IsGrounded;
+            bool grounded = mc == null || mc.IsGrounded;
+            op.IsAirborne = _airborneDebouncer.Update(grounded, isMounted: false, _smoothedVertSpeedMps, deltaTime);
         }
         op.IsBlindfiring = Math.Abs(pwa.BlindfireBlender.Value) > 0.25f;
 
@@ -1445,6 +1459,74 @@ internal static partial class RecoilController
         {
             op.WeaponSkillLevel = ResolveWeaponSkillLevel(player.Skills, _activeWeapon);
         }
+    }
+
+    private static void SamplePlayerKinematics(Player player, ProceduralWeaponAnimation pwa, float rawDt)
+    {
+        _lastKinematicsSampleFrame = Time.frameCount;
+        Vector3 curPos = player.Position;
+        if (pwa.IsMountedState)
+        {
+            _lastPlayerPos = curPos;
+            _hasLastPlayerPos = true;
+            _smoothedFwdSpeedMps = 0.0;
+            _smoothedStrafeSpeedMps = 0.0;
+            _smoothedVertSpeedMps = 0.0;
+            return;
+        }
+
+        float dt = Mathf.Clamp(rawDt, 0.0005f, 0.10f);
+        double instFwd = 0.0;
+        double instStrafe = 0.0;
+        double instVert = 0.0;
+
+        if (_hasLastPlayerPos && dt > 1e-4f)
+        {
+            float dx = curPos.x - _lastPlayerPos.x;
+            float dy = curPos.y - _lastPlayerPos.y;
+            float dz = curPos.z - _lastPlayerPos.z;
+            float distSq3 = dx * dx + dy * dy + dz * dz;
+            // Guard teleports / scene transitions (> 2.5 m in one frame)
+            if (distSq3 > 1e-8f && distSq3 < 6.25f)
+            {
+                double invDt = 1.0 / dt;
+                instVert = dy * invDt;
+                float horizSq = dx * dx + dz * dz;
+                if (horizSq > 1e-8f)
+                {
+                    Vector3 look = player.LookDirection;
+                    float lx = look.x;
+                    float lz = look.z;
+                    float lMagSq = lx * lx + lz * lz;
+                    if (lMagSq > 1e-4f)
+                    {
+                        float invL = 1f / Mathf.Sqrt(lMagSq);
+                        float fx = lx * invL;
+                        float fz = lz * invL;
+                        // Unity left-handed right vector = Cross(Up=(0,1,0), Fwd=(fx,0,fz)) = (fz, 0, -fx)
+                        float rx = fz;
+                        float rz = -fx;
+                        instFwd = (dx * fx + dz * fz) * invDt;
+                        instStrafe = (dx * rx + dz * rz) * invDt;
+                    }
+                    else
+                    {
+                        instFwd = Math.Sqrt(horizSq) * invDt;
+                    }
+                }
+            }
+        }
+        _lastPlayerPos = curPos;
+        _hasLastPlayerPos = true;
+
+        double alphaH = 1.0 - Math.Exp(-dt / 0.07);
+        double alphaV = 1.0 - Math.Exp(-dt / 0.04);
+        _smoothedFwdSpeedMps += (instFwd - _smoothedFwdSpeedMps) * alphaH;
+        _smoothedStrafeSpeedMps += (instStrafe - _smoothedStrafeSpeedMps) * alphaH;
+        _smoothedVertSpeedMps += (instVert - _smoothedVertSpeedMps) * alphaV;
+        if (Math.Abs(_smoothedFwdSpeedMps) < 0.02) _smoothedFwdSpeedMps = 0.0;
+        if (Math.Abs(_smoothedStrafeSpeedMps) < 0.02) _smoothedStrafeSpeedMps = 0.0;
+        if (Math.Abs(_smoothedVertSpeedMps) < 0.05) _smoothedVertSpeedMps = 0.0;
     }
 
     private static int ResolveWeaponSkillLevel(SkillManager skills, Weapon weapon)

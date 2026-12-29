@@ -438,11 +438,11 @@ internal static class PhysicsMatrixAuditor
             new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 1.85, BarrelLengthIn = 5.0, PresetBarrelLengthIn = 5.0, RefBarrelLengthIn = 5.0, BarrelWeightKg = 0.36, AmmoMassKg = 0.22, StockType = StockType.FoldedOrNone, MeasuredMuzzleDistM = 0.27, TotalErgonomics = 64 },
             HasAuto: false, BurstRounds: 5));
 
-        // 5. APS 9x18 with APB wire stock (3D drop=97mm from real raid)
+        // 5. APS 9x18 with APB wire stock (upper-pocket 3D drop=75mm)
         list.Add(new MatrixSpec("APS 9x18 (Wire 3D)", "Canonical",
             new WeaponArchetype { Name = "APS", Action = ActionType.StraightBlowback, Rpm = 750, IsPistol = true, BoreOffsetInlineM = 0.024, BcgMassKg = 0.28, BcgHeightOffsetM = 0.003, RefBarrelLengthIn = 5.5, DefaultStockType = StockType.FoldedOrNone },
             new AmmoPhysicsInput { Name = "9x18 HT", Caliber = "Caliber9x18PM", BulletMassGrams = 7.5, InitialSpeedMps = 305, CartridgeWeightKg = 0.011, BulletDiameterMm = 9.2 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 1.38, DirectSpeedFactor = 0.955, BarrelLengthIn = 5.5, PresetBarrelLengthIn = 5.5, RefBarrelLengthIn = 5.5, BarrelWeightKg = 0.14, StockWeightKg = 0.15, AmmoMassKg = 0.20, StockType = StockType.WireOrFolding, StockRecoilPct = -27, MeasuredLopM = 0.354, MeasuredButtpadDropM = 0.097, MeasuredMuzzleDistM = 0.541, TotalErgonomics = 73 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 1.38, DirectSpeedFactor = 0.955, BarrelLengthIn = 5.5, PresetBarrelLengthIn = 5.5, RefBarrelLengthIn = 5.5, BarrelWeightKg = 0.14, StockWeightKg = 0.15, AmmoMassKg = 0.20, StockType = StockType.WireOrFolding, StockRecoilPct = -27, MeasuredLopM = 0.354, MeasuredButtpadDropM = 0.075, MeasuredMuzzleDistM = 0.541, TotalErgonomics = 73 },
             HasAuto: true, BurstRounds: 15));
 
         // 6. FN P90 5.7x28 Bullpup
@@ -456,7 +456,7 @@ internal static class PhysicsMatrixAuditor
         list.Add(new MatrixSpec("UZI PRO 9x19 (1075 RPM)", "Canonical",
             new WeaponArchetype { Name = "UZI PRO SMG", Action = ActionType.StraightBlowback, Rpm = 1075, BoreOffsetInlineM = 0.018, BcgMassKg = 0.48, BcgHeightOffsetM = 0.004, RefBarrelLengthIn = 4.5, DefaultStockType = StockType.WireOrFolding },
             new AmmoPhysicsInput { Name = "9x19 QuakeMaker", Caliber = "Caliber9x19PARA", BulletMassGrams = 11.99, InitialSpeedMps = 290, CartridgeWeightKg = 0.015, BulletDiameterMm = 9.0 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.24, DirectSpeedFactor = 1.130, BarrelLengthIn = 9.4, PresetBarrelLengthIn = 9.4, RefBarrelLengthIn = 4.5, BarrelWeightKg = 0.29, StockWeightKg = 0.38, AmmoMassKg = 0.31, OpticWeightKg = 0.54, StockType = StockType.WireOrFolding, StockRecoilPct = -21.5, HandguardReachM = 0.239, MeasuredLopM = 0.318, MeasuredButtpadDropM = 0.033, MeasuredMuzzleDistM = 0.580, TotalErgonomics = 87 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.24, DirectSpeedFactor = 1.130, BarrelLengthIn = 9.4, PresetBarrelLengthIn = 9.4, RefBarrelLengthIn = 4.5, BarrelWeightKg = 0.29, StockWeightKg = 0.38, AmmoMassKg = 0.31, OpticWeightKg = 0.54, StockType = StockType.WireOrFolding, StockRecoilPct = -21.5, HandguardReachM = 0.239, MeasuredLopM = 0.318, MeasuredButtpadDropM = 0.020, MeasuredMuzzleDistM = 0.580, TotalErgonomics = 87 },
             HasAuto: true, BurstRounds: 14));
 
         // 8. SR-3M 9x39 NoStock 3D (from real Factory raid: L_muz=45.3cm, reach=22.4cm!)
@@ -466,72 +466,72 @@ internal static class PhysicsMatrixAuditor
             new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.25, BarrelLengthIn = 8.4, PresetBarrelLengthIn = 8.4, RefBarrelLengthIn = 7.9, BarrelWeightKg = 0.52, AmmoMassKg = 0.67, OpticWeightKg = 0.36, StockType = StockType.FoldedOrNone, HandguardReachM = 0.224, MeasuredMuzzleDistM = 0.453, TotalErgonomics = 50 },
             HasAuto: true, BurstRounds: 15));
 
-        // 9. M4A1 5.56 Inline 3D (real 3D drop=50mm from Wages of Sin / AR-15 MOE)
+        // 9. M4A1 5.56 Inline 3D (upper-pocket 3D drop=28mm)
         list.Add(new MatrixSpec("M4A1 5.56 (Inline 3D)", "Canonical",
             new WeaponArchetype { Name = "M4A1 14.5\"", Action = ActionType.DirectImpingement, Rpm = 800, BoreOffsetInlineM = 0.019, BcgMassKg = 0.33, BcgHeightOffsetM = 0.002, RefBarrelLengthIn = 16.0, DefaultStockType = StockType.Inline },
             new AmmoPhysicsInput { Name = "5.56x45 M855A1", Caliber = "Caliber556x45NATO", BulletMassGrams = 4.0, InitialSpeedMps = 945, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.85, BarrelLengthIn = 14.5, PresetBarrelLengthIn = 14.5, RefBarrelLengthIn = 16.0, BarrelVelocityPct = -4.0, BarrelWeightKg = 0.51, MuzzleType = MuzzleType.FlashHider, MuzzleRecoilPct = -5.0, MuzzleWeightKg = 0.06, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.47, HandguardReachM = 0.26, MeasuredLopM = 0.31, MeasuredButtpadDropM = 0.050, MeasuredMuzzleDistM = 0.78, TotalErgonomics = 58, AmmoMassKg = 0.36 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.85, BarrelLengthIn = 14.5, PresetBarrelLengthIn = 14.5, RefBarrelLengthIn = 16.0, BarrelVelocityPct = -4.0, BarrelWeightKg = 0.51, MuzzleType = MuzzleType.FlashHider, MuzzleRecoilPct = -5.0, MuzzleWeightKg = 0.06, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.47, HandguardReachM = 0.26, MeasuredLopM = 0.31, MeasuredButtpadDropM = 0.028, MeasuredMuzzleDistM = 0.78, TotalErgonomics = 58, AmmoMassKg = 0.36 },
             HasAuto: true, BurstRounds: 15));
 
         // 10. M4A1 5.56 Meta (Brake + Foregrip + Inline 3D)
         list.Add(new MatrixSpec("M4A1 5.56 (Meta Brake)", "Canonical",
             new WeaponArchetype { Name = "M4A1 Meta", Action = ActionType.DirectImpingement, Rpm = 800, BoreOffsetInlineM = 0.019, BcgMassKg = 0.33, BcgHeightOffsetM = 0.002, RefBarrelLengthIn = 16.0, DefaultStockType = StockType.Inline },
             new AmmoPhysicsInput { Name = "5.56x45 M855A1", Caliber = "Caliber556x45NATO", BulletMassGrams = 4.0, InitialSpeedMps = 945, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.20, BarrelLengthIn = 16.0, PresetBarrelLengthIn = 16.0, RefBarrelLengthIn = 16.0, BarrelWeightKg = 0.78, MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -14.0, MuzzleWeightKg = 0.12, StockType = StockType.Inline, StockRecoilPct = -30.0, StockWeightKg = 0.52, HasButtpad = true, ButtpadRecoilPct = -5.0, ForegripStyle = ForegripStyle.Vertical, ForegripRecoilPct = -4.0, HandguardReachM = 0.32, MeasuredLopM = 0.32, MeasuredButtpadDropM = 0.048, MeasuredMuzzleDistM = 0.84, TotalErgonomics = 64, AmmoMassKg = 0.36 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.20, BarrelLengthIn = 16.0, PresetBarrelLengthIn = 16.0, RefBarrelLengthIn = 16.0, BarrelWeightKg = 0.78, MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -14.0, MuzzleWeightKg = 0.12, StockType = StockType.Inline, StockRecoilPct = -30.0, StockWeightKg = 0.52, HasButtpad = true, ButtpadRecoilPct = -5.0, ForegripStyle = ForegripStyle.Vertical, ForegripRecoilPct = -4.0, HandguardReachM = 0.32, MeasuredLopM = 0.32, MeasuredButtpadDropM = 0.026, MeasuredMuzzleDistM = 0.84, TotalErgonomics = 64, AmmoMassKg = 0.36 },
             HasAuto: true, BurstRounds: 15));
 
         // 11. AK-74M 5.45x39
         list.Add(new MatrixSpec("AK-74M 5.45 (Brake)", "Canonical",
             new WeaponArchetype { Name = "AK-74M", Action = ActionType.LongStrokePiston, Rpm = 650, BoreOffsetInlineM = 0.020, BcgMassKg = 0.47, BcgHeightOffsetM = 0.006, RefBarrelLengthIn = 16.3, DefaultStockType = StockType.Inline },
             new AmmoPhysicsInput { Name = "5.45x39 PS", Caliber = "Caliber545x39", BulletMassGrams = 3.4, InitialSpeedMps = 890, CartridgeWeightKg = 0.010, BulletDiameterMm = 5.45 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.90, BarrelLengthIn = 16.3, PresetBarrelLengthIn = 16.3, RefBarrelLengthIn = 16.3, BarrelWeightKg = 0.66, MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -7.0, MuzzleWeightKg = 0.10, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.35, HandguardReachM = 0.27, MeasuredLopM = 0.32, MeasuredButtpadDropM = 0.046, MeasuredMuzzleDistM = 0.85, TotalErgonomics = 49, AmmoMassKg = 0.30 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.90, BarrelLengthIn = 16.3, PresetBarrelLengthIn = 16.3, RefBarrelLengthIn = 16.3, BarrelWeightKg = 0.66, MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -7.0, MuzzleWeightKg = 0.10, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.35, HandguardReachM = 0.27, MeasuredLopM = 0.32, MeasuredButtpadDropM = 0.025, MeasuredMuzzleDistM = 0.85, TotalErgonomics = 49, AmmoMassKg = 0.30 },
             HasAuto: true, BurstRounds: 15));
 
-        // 12. RPK-16 5.45 Suppressed Drum (3D drop=54mm from Factory raid)
+        // 12. RPK-16 5.45 Suppressed Drum (upper-pocket 3D drop=32mm)
         list.Add(new MatrixSpec("RPK-16 5.45 (Drum+Can 3D)", "Canonical",
             new WeaponArchetype { Name = "RPK-16", Action = ActionType.LongStrokePiston, Rpm = 650, BoreOffsetInlineM = 0.020, BcgMassKg = 0.47, BcgHeightOffsetM = 0.006, RefBarrelLengthIn = 16.3, DefaultStockType = StockType.Inline },
             new AmmoPhysicsInput { Name = "5.45x39 7N40", Caliber = "Caliber545x39", BulletMassGrams = 3.65, InitialSpeedMps = 915, CartridgeWeightKg = 0.011, BulletDiameterMm = 5.45 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 6.59, DirectSpeedFactor = 0.946, BarrelLengthIn = 14.6, PresetBarrelLengthIn = 14.6, RefBarrelLengthIn = 16.3, BarrelWeightKg = 0.54, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -7.0, MuzzleWeightKg = 0.70, MuzzleBackpressure = 0.41, StockType = StockType.Inline, StockRecoilPct = -24.0, StockWeightKg = 0.40, ForegripStyle = ForegripStyle.Canted45, ForegripRecoilPct = -2.5, HandguardReachM = 0.291, MeasuredLopM = 0.276, MeasuredButtpadDropM = 0.054, MeasuredMuzzleDistM = 0.798, OpticWeightKg = 0.71, FrontAccessoryWeightKg = 0.35, FrontAccessoryCount = 1, AmmoMassKg = 1.03, TotalErgonomics = 37 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 6.59, DirectSpeedFactor = 0.946, BarrelLengthIn = 14.6, PresetBarrelLengthIn = 14.6, RefBarrelLengthIn = 16.3, BarrelWeightKg = 0.54, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -7.0, MuzzleWeightKg = 0.70, MuzzleBackpressure = 0.41, StockType = StockType.Inline, StockRecoilPct = -24.0, StockWeightKg = 0.40, ForegripStyle = ForegripStyle.Canted45, ForegripRecoilPct = -2.5, HandguardReachM = 0.291, MeasuredLopM = 0.276, MeasuredButtpadDropM = 0.032, MeasuredMuzzleDistM = 0.798, OpticWeightKg = 0.71, FrontAccessoryWeightKg = 0.35, FrontAccessoryCount = 1, AmmoMassKg = 1.03, TotalErgonomics = 37 },
             HasAuto: true, BurstRounds: 15));
 
-        // 13. AKMS 7.62x39 Wire/Folder (3D drop=66mm from Factory raid)
+        // 13. AKMS 7.62x39 Wire/Folder (upper-pocket 3D drop=44mm)
         list.Add(new MatrixSpec("AKMS 7.62x39 (Wire 3D)", "Canonical",
             new WeaponArchetype { Name = "AKMS", Action = ActionType.LongStrokePiston, Rpm = 600, BoreOffsetInlineM = 0.022, BcgMassKg = 0.52, BcgHeightOffsetM = 0.006, RefBarrelLengthIn = 16.3, DefaultStockType = StockType.DropComb },
             new AmmoPhysicsInput { Name = "7.62x39 SP", Caliber = "Caliber762x39", BulletMassGrams = 7.9, InitialSpeedMps = 772, CartridgeWeightKg = 0.016, BulletDiameterMm = 7.62 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.81, DirectSpeedFactor = 1.018, BarrelLengthIn = 16.9, PresetBarrelLengthIn = 16.9, RefBarrelLengthIn = 16.3, BarrelWeightKg = 0.52, StockType = StockType.WireOrFolding, StockRecoilPct = -19.5, StockWeightKg = 0.60, HandguardReachM = 0.294, MeasuredLopM = 0.321, MeasuredButtpadDropM = 0.066, MeasuredMuzzleDistM = 0.889, AmmoMassKg = 0.30, TotalErgonomics = 60 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.81, DirectSpeedFactor = 1.018, BarrelLengthIn = 16.9, PresetBarrelLengthIn = 16.9, RefBarrelLengthIn = 16.3, BarrelWeightKg = 0.52, StockType = StockType.WireOrFolding, StockRecoilPct = -19.5, StockWeightKg = 0.60, HandguardReachM = 0.294, MeasuredLopM = 0.321, MeasuredButtpadDropM = 0.044, MeasuredMuzzleDistM = 0.889, AmmoMassKg = 0.30, TotalErgonomics = 60 },
             HasAuto: true, BurstRounds: 15));
 
         // 14. SPEAR 6.8x51
         list.Add(new MatrixSpec("SPEAR 6.8x51 (Brake)", "Canonical",
             new WeaponArchetype { Name = "SPEAR 6.8", Action = ActionType.ShortStrokePiston, Rpm = 800, BoreOffsetInlineM = 0.018, BcgMassKg = 0.44, BcgHeightOffsetM = 0.005, RefBarrelLengthIn = 13.0, DefaultStockType = StockType.Inline },
             new AmmoPhysicsInput { Name = "6.8x51 Hybrid", Caliber = "Caliber68x51", BulletMassGrams = 8.75, InitialSpeedMps = 914, CartridgeWeightKg = 0.021, BulletDiameterMm = 6.8 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.65, BarrelLengthIn = 13.0, PresetBarrelLengthIn = 13.0, RefBarrelLengthIn = 13.0, BarrelWeightKg = 0.68, MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -10.0, MuzzleWeightKg = 0.14, StockType = StockType.Inline, StockRecoilPct = -24.0, StockWeightKg = 0.46, HandguardReachM = 0.29, MeasuredLopM = 0.32, MeasuredButtpadDropM = 0.048, MeasuredMuzzleDistM = 0.78, AmmoMassKg = 0.42, TotalErgonomics = 48 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.65, BarrelLengthIn = 13.0, PresetBarrelLengthIn = 13.0, RefBarrelLengthIn = 13.0, BarrelWeightKg = 0.68, MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -10.0, MuzzleWeightKg = 0.14, StockType = StockType.Inline, StockRecoilPct = -24.0, StockWeightKg = 0.46, HandguardReachM = 0.29, MeasuredLopM = 0.32, MeasuredButtpadDropM = 0.026, MeasuredMuzzleDistM = 0.78, AmmoMassKg = 0.42, TotalErgonomics = 48 },
             HasAuto: true, BurstRounds: 15));
 
-        // 15. AK-308 7.62x51 QD Can (3D drop=20mm PT-1 from Factory raid)
+        // 15. AK-308 7.62x51 QD Can (upper-pocket 3D drop=18mm PT-1)
         list.Add(new MatrixSpec("AK-308 7.62x51 (Can 3D)", "Canonical",
             new WeaponArchetype { Name = "AK-308", Action = ActionType.LongStrokePiston, Rpm = 700, BoreOffsetInlineM = 0.020, BcgMassKg = 0.56, BcgHeightOffsetM = 0.006, RefBarrelLengthIn = 16.3, DefaultStockType = StockType.Inline },
             new AmmoPhysicsInput { Name = "7.62x51 M61", Caliber = "Caliber762x51", BulletMassGrams = 9.75, InitialSpeedMps = 833, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.62 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 5.51, DirectSpeedFactor = 1.026, BarrelLengthIn = 17.1, PresetBarrelLengthIn = 17.1, RefBarrelLengthIn = 16.3, BarrelWeightKg = 0.52, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -4.0, MuzzleWeightKg = 0.91, MuzzleBackpressure = 0.38, StockType = StockType.Inline, StockRecoilPct = -25.0, StockWeightKg = 0.32, ForegripStyle = ForegripStyle.Vertical, ForegripRecoilPct = -3.5, HandguardReachM = 0.275, MeasuredLopM = 0.283, MeasuredButtpadDropM = 0.020, MeasuredMuzzleDistM = 0.858, AmmoMassKg = 0.58, TotalErgonomics = 45 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 5.51, DirectSpeedFactor = 1.026, BarrelLengthIn = 17.1, PresetBarrelLengthIn = 17.1, RefBarrelLengthIn = 16.3, BarrelWeightKg = 0.52, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -4.0, MuzzleWeightKg = 0.91, MuzzleBackpressure = 0.38, StockType = StockType.Inline, StockRecoilPct = -25.0, StockWeightKg = 0.32, ForegripStyle = ForegripStyle.Vertical, ForegripRecoilPct = -3.5, HandguardReachM = 0.275, MeasuredLopM = 0.283, MeasuredButtpadDropM = 0.018, MeasuredMuzzleDistM = 0.858, AmmoMassKg = 0.58, TotalErgonomics = 45 },
             HasAuto: true, BurstRounds: 15));
 
         // 16. M249 SAW 5.56 Standing Offhand
         list.Add(new MatrixSpec("M249 SAW 5.56 (Stand)", "Canonical",
             new WeaponArchetype { Name = "M249 SAW", Action = ActionType.LongStrokePiston, Rpm = 850, BoreOffsetInlineM = 0.022, BcgMassKg = 0.72, BcgHeightOffsetM = 0.006, RefBarrelLengthIn = 18.0, DefaultStockType = StockType.Inline },
             new AmmoPhysicsInput { Name = "5.56x45 M855A1", Caliber = "Caliber556x45NATO", BulletMassGrams = 4.0, InitialSpeedMps = 945, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 9.60, BarrelLengthIn = 18.0, PresetBarrelLengthIn = 18.0, RefBarrelLengthIn = 18.0, BarrelWeightKg = 2.49, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.65, HandguardReachM = 0.30, MeasuredLopM = 0.34, MeasuredButtpadDropM = 0.050, MeasuredMuzzleDistM = 1.02, AmmoMassKg = 2.40, TotalErgonomics = 22 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 9.60, BarrelLengthIn = 18.0, PresetBarrelLengthIn = 18.0, RefBarrelLengthIn = 18.0, BarrelWeightKg = 2.49, StockType = StockType.Inline, StockRecoilPct = -22.0, StockWeightKg = 0.65, HandguardReachM = 0.30, MeasuredLopM = 0.34, MeasuredButtpadDropM = 0.028, MeasuredMuzzleDistM = 1.02, AmmoMassKg = 2.40, TotalErgonomics = 22 },
             HasAuto: true, BurstRounds: 20));
 
         // 17. PKM 7.62x54R Standing Offhand
         list.Add(new MatrixSpec("PKM 7.62x54R (Stand)", "Canonical",
             new WeaponArchetype { Name = "PKM", Action = ActionType.LongStrokePiston, Rpm = 650, BoreOffsetInlineM = 0.024, BcgMassKg = 0.95, BcgHeightOffsetM = 0.008, RefBarrelLengthIn = 23.8, DefaultStockType = StockType.DropComb },
             new AmmoPhysicsInput { Name = "7.62x54R T-46M", Caliber = "Caliber762x54R", BulletMassGrams = 9.6, InitialSpeedMps = 800, CartridgeWeightKg = 0.025, BulletDiameterMm = 7.92 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 11.52, BarrelLengthIn = 23.8, PresetBarrelLengthIn = 23.8, RefBarrelLengthIn = 23.8, BarrelWeightKg = 2.40, StockType = StockType.DropComb, StockRecoilPct = -22.0, StockWeightKg = 0.80, HandguardReachM = 0.24, MeasuredLopM = 0.34, MeasuredButtpadDropM = 0.062, MeasuredMuzzleDistM = 1.15, AmmoMassKg = 2.50, TotalErgonomics = 16 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 11.52, BarrelLengthIn = 23.8, PresetBarrelLengthIn = 23.8, RefBarrelLengthIn = 23.8, BarrelWeightKg = 2.40, StockType = StockType.DropComb, StockRecoilPct = -22.0, StockWeightKg = 0.80, HandguardReachM = 0.24, MeasuredLopM = 0.34, MeasuredButtpadDropM = 0.040, MeasuredMuzzleDistM = 1.15, AmmoMassKg = 2.50, TotalErgonomics = 16 },
             HasAuto: true, BurstRounds: 15));
 
-        // 18. Mosin Carbine 514mm (exact live 3D from user raid)
+        // 18. Mosin Carbine 514mm (upper-pocket 3D drop=50mm)
         var mosinAmmo = new AmmoPhysicsInput { Name = "7.62x54R T-46M", Caliber = "Caliber762x54R", BulletMassGrams = 9.6, InitialSpeedMps = 800, CartridgeWeightKg = 0.025, BulletDiameterMm = 7.92 };
-        var mosinMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.54, DirectSpeedFactor = 0.838, BarrelLengthIn = 20.2, PresetBarrelLengthIn = 20.2, RefBarrelLengthIn = 20.0, BarrelWeightKg = 1.50, StockWeightKg = 0.85, AmmoMassKg = 0.125, StockType = StockType.DropComb, StockRecoilPct = -19.0, HandguardReachM = 0.24, MeasuredLopM = 0.334, MeasuredButtpadDropM = 0.072, MeasuredMuzzleDistM = 1.046, TotalErgonomics = 20 };
+        var mosinMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.54, DirectSpeedFactor = 0.838, BarrelLengthIn = 20.2, PresetBarrelLengthIn = 20.2, RefBarrelLengthIn = 20.0, BarrelWeightKg = 1.50, StockWeightKg = 0.85, AmmoMassKg = 0.125, StockType = StockType.DropComb, StockRecoilPct = -19.0, HandguardReachM = 0.24, MeasuredLopM = 0.334, MeasuredButtpadDropM = 0.050, MeasuredMuzzleDistM = 1.046, TotalErgonomics = 20 };
         list.Add(new MatrixSpec("Mosin Carbine 514mm (3D)", "Canonical",
             new WeaponArchetype { Name = "Mosin Carbine", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.021, BcgMassKg = 0.0, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.DropComb },
             mosinAmmo, mosinMods, HasAuto: false, BurstRounds: 1));
@@ -552,7 +552,7 @@ internal static class PhysicsMatrixAuditor
         list.Add(new MatrixSpec("VPO-215 .366 TKM (3D)", "Canonical",
             new WeaponArchetype { Name = "VPO-215", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.021, BcgMassKg = 0.0, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.DropComb },
             new AmmoPhysicsInput { Name = ".366 Geksa", Caliber = "Caliber366TKM", BulletMassGrams = 15.5, InitialSpeedMps = 550, CartridgeWeightKg = 0.020, BulletDiameterMm = 9.5 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.10, DirectSpeedFactor = 0.951, BarrelLengthIn = 14.2, PresetBarrelLengthIn = 14.2, RefBarrelLengthIn = 20.0, BarrelWeightKg = 1.20, StockWeightKg = 0.85, OpticWeightKg = 0.82, AmmoMassKg = 0.06, StockType = StockType.DropComb, StockRecoilPct = -28.0, HandguardReachM = 0.244, MeasuredLopM = 0.346, MeasuredButtpadDropM = 0.075, MeasuredMuzzleDistM = 0.849, TotalErgonomics = 54 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.10, DirectSpeedFactor = 0.951, BarrelLengthIn = 14.2, PresetBarrelLengthIn = 14.2, RefBarrelLengthIn = 20.0, BarrelWeightKg = 1.20, StockWeightKg = 0.85, OpticWeightKg = 0.82, AmmoMassKg = 0.06, StockType = StockType.DropComb, StockRecoilPct = -28.0, HandguardReachM = 0.244, MeasuredLopM = 0.346, MeasuredButtpadDropM = 0.053, MeasuredMuzzleDistM = 0.849, TotalErgonomics = 54 },
             HasAuto: false, BurstRounds: 1));
 
         // 22. MP-43-1C 12ga Double-Barrel (from Factory raid)
@@ -566,19 +566,19 @@ internal static class PhysicsMatrixAuditor
         list.Add(new MatrixSpec("MP-153 12ga (Semi 3D)", "Canonical",
             new WeaponArchetype { Name = "MP-153", Action = ActionType.LongStrokePiston, Rpm = 40, BoreOffsetInlineM = 0.022, BcgMassKg = 0.58, BcgHeightOffsetM = 0.007, IsSmoothbore = true, RiflingTwistM = 0.0, RefBarrelLengthIn = 18.5, DefaultStockType = StockType.DropComb },
             new AmmoPhysicsInput { Name = "12/70 7mm", Caliber = "Caliber12g", BulletMassGrams = 0.09, ProjectileCount = 8, InitialSpeedMps = 415, CartridgeWeightKg = 0.045, BulletDiameterMm = 18.5 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.26, DirectSpeedFactor = 1.125, BarrelLengthIn = 26.0, PresetBarrelLengthIn = 26.0, RefBarrelLengthIn = 18.5, BarrelWeightKg = 1.25, StockWeightKg = 0.46, OpticWeightKg = 0.39, AmmoMassKg = 0.15, StockType = StockType.DropComb, StockRecoilPct = -24.0, HandguardReachM = 0.324, MeasuredLopM = 0.340, MeasuredButtpadDropM = 0.079, MeasuredMuzzleDistM = 1.155, TotalErgonomics = 45 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.26, DirectSpeedFactor = 1.125, BarrelLengthIn = 26.0, PresetBarrelLengthIn = 26.0, RefBarrelLengthIn = 18.5, BarrelWeightKg = 1.25, StockWeightKg = 0.46, OpticWeightKg = 0.39, AmmoMassKg = 0.15, StockType = StockType.DropComb, StockRecoilPct = -24.0, HandguardReachM = 0.324, MeasuredLopM = 0.340, MeasuredButtpadDropM = 0.057, MeasuredMuzzleDistM = 1.155, TotalErgonomics = 45 },
             HasAuto: false, BurstRounds: 4));
 
         // 24. Saiga-12K 12ga 7mm Buckshot
         list.Add(new MatrixSpec("Saiga-12K 12ga (Semi)", "Canonical",
             new WeaponArchetype { Name = "Saiga-12K", Action = ActionType.LongStrokePiston, Rpm = 240, BoreOffsetInlineM = 0.022, BcgMassKg = 0.58, BcgHeightOffsetM = 0.007, IsSmoothbore = true, RiflingTwistM = 0.0, RefBarrelLengthIn = 18.5, DefaultStockType = StockType.DropComb },
             new AmmoPhysicsInput { Name = "12/70 7mm", Caliber = "Caliber12g", BulletMassGrams = 32.0, ProjectileCount = 1, InitialSpeedMps = 415, CartridgeWeightKg = 0.045, BulletDiameterMm = 18.5 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.10, BarrelLengthIn = 16.9, PresetBarrelLengthIn = 16.9, RefBarrelLengthIn = 18.5, BarrelWeightKg = 0.90, StockWeightKg = 0.45, AmmoMassKg = 0.25, StockType = StockType.Inline, StockRecoilPct = -22.0, HandguardReachM = 0.27, MeasuredLopM = 0.32, MeasuredButtpadDropM = 0.048, MeasuredMuzzleDistM = 0.90, TotalErgonomics = 44 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.10, BarrelLengthIn = 16.9, PresetBarrelLengthIn = 16.9, RefBarrelLengthIn = 18.5, BarrelWeightKg = 0.90, StockWeightKg = 0.45, AmmoMassKg = 0.25, StockType = StockType.Inline, StockRecoilPct = -22.0, HandguardReachM = 0.27, MeasuredLopM = 0.32, MeasuredButtpadDropM = 0.026, MeasuredMuzzleDistM = 0.90, TotalErgonomics = 44 },
             HasAuto: false, BurstRounds: 4));
 
-        // 25. AXMC / SR-1581 .338 LM Bolt (3D drop=67mm from Factory raid)
+        // 25. AXMC / SR-1581 .338 LM Bolt (upper-pocket 3D drop=45mm)
         var lmAmmo = new AmmoPhysicsInput { Name = ".338 LM FMJ", Caliber = "Caliber86x70", BulletMassGrams = 16.2, InitialSpeedMps = 900, CartridgeWeightKg = 0.044, BulletDiameterMm = 8.6 };
-        var lmMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 6.46, DirectSpeedFactor = 1.034, BarrelLengthIn = 24.0, PresetBarrelLengthIn = 24.0, RefBarrelLengthIn = 24.0, BarrelWeightKg = 1.49, StockWeightKg = 0.85, OpticWeightKg = 0.73, AmmoMassKg = 0.47, StockType = StockType.Inline, StockRecoilPct = -24.0, HandguardReachM = 0.247, MeasuredLopM = 0.387, MeasuredButtpadDropM = 0.067, MeasuredMuzzleDistM = 1.199, TotalErgonomics = 35 };
+        var lmMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 6.46, DirectSpeedFactor = 1.034, BarrelLengthIn = 24.0, PresetBarrelLengthIn = 24.0, RefBarrelLengthIn = 24.0, BarrelWeightKg = 1.49, StockWeightKg = 0.85, OpticWeightKg = 0.73, AmmoMassKg = 0.47, StockType = StockType.Inline, StockRecoilPct = -24.0, HandguardReachM = 0.247, MeasuredLopM = 0.387, MeasuredButtpadDropM = 0.045, MeasuredMuzzleDistM = 1.199, TotalErgonomics = 35 };
         list.Add(new MatrixSpec("AXMC .338 LM (Bolt 3D)", "Canonical",
             new WeaponArchetype { Name = "AXMC .338", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.020, BcgMassKg = 0.0, RefBarrelLengthIn = 24.0, DefaultStockType = StockType.Inline },
             lmAmmo, lmMods, HasAuto: false, BurstRounds: 1));
@@ -588,11 +588,11 @@ internal static class PhysicsMatrixAuditor
             new WeaponArchetype { Name = "Mk-18 .338 Match", Action = ActionType.ShortStrokePiston, Rpm = 60, BoreOffsetInlineM = 0.020, BcgMassKg = 0.62, BcgHeightOffsetM = 0.005, RefBarrelLengthIn = 24.0, DefaultStockType = StockType.Inline },
             lmAmmo, lmMods, HasAuto: false, BurstRounds: 1));
 
-        // 27. CT M200 .408 CheyTac (16.24 kg, 3D I_p~10 from Factory raid)
+        // 27. CT M200 .408 CheyTac (16.24 kg, upper-pocket 3D drop=26mm)
         list.Add(new MatrixSpec("CT M200 .408 (16.2kg 3D)", "Canonical",
             new WeaponArchetype { Name = "CT M200 .408", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.020, BcgMassKg = 0.0, RefBarrelLengthIn = 29.0, DefaultStockType = StockType.Inline },
             new AmmoPhysicsInput { Name = ".408 FMJ", Caliber = "Caliber1036x77", BulletMassGrams = 22.5, InitialSpeedMps = 998, CartridgeWeightKg = 0.060, BulletDiameterMm = 10.36 },
-            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 16.24, DirectSpeedFactor = 1.058, BarrelLengthIn = 29.0, PresetBarrelLengthIn = 29.0, RefBarrelLengthIn = 29.0, BarrelWeightKg = 3.39, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -11.0, MuzzleWeightKg = 2.00, MuzzleBackpressure = 0.28, StockType = StockType.Inline, StockRecoilPct = -19.0, StockWeightKg = 0.85, BipodWeightKg = 0.87, OpticWeightKg = 0.76, HandguardReachM = 0.392, MeasuredLopM = 0.322, MeasuredButtpadDropM = 0.048, MeasuredMuzzleDistM = 1.362, AmmoMassKg = 0.42, TotalErgonomics = 0 },
+            new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 16.24, DirectSpeedFactor = 1.058, BarrelLengthIn = 29.0, PresetBarrelLengthIn = 29.0, RefBarrelLengthIn = 29.0, BarrelWeightKg = 3.39, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -11.0, MuzzleWeightKg = 2.00, MuzzleBackpressure = 0.28, StockType = StockType.Inline, StockRecoilPct = -19.0, StockWeightKg = 0.85, BipodWeightKg = 0.87, OpticWeightKg = 0.76, HandguardReachM = 0.392, MeasuredLopM = 0.322, MeasuredButtpadDropM = 0.026, MeasuredMuzzleDistM = 1.362, AmmoMassKg = 0.42, TotalErgonomics = 0 },
             HasAuto: false, BurstRounds: 1));
 
         return list;

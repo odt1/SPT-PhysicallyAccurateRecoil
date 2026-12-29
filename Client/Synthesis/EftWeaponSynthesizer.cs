@@ -451,7 +451,8 @@ internal static partial class EftWeaponSynthesizer
                 && PartClassificationRules.IsPistolGripThumbholeStock(
                     pgStock.Template.HasShoulderContact,
                     GetCanonicalSearchText(pgStock.Template),
-                    HasEmptyButtstockChildSlot(pgStock.Slots));
+                    HasEmptyButtstockChildSlot(pgStock.Slots),
+                    SafeMath.FiniteClamp(pgStock.Template.Recoil, -50.0, 20.0, 0.0));
             bool isStockButtpad = !isStockInStockSlot && !isThumbholeGripStock
                 && !(m is Barrel || m is MuzzleMod || m is Handguard || m is Foregrip || m is PistolGrip || m is Gasblock)
                 && IsDirectChildOfType<Stock>(m, weapon)
@@ -1048,6 +1049,9 @@ internal static partial class EftWeaponSynthesizer
                             // A. Live Foregrip rigid reach + 3D GripPose measurement!
                             //    When hovering a DIFFERENT foregrip (or onto an empty mod_foregrip slot), gripBone still
                             //    gives the exact 3D rail position so compare reach never snaps to template fallback!
+                            //    When the foregrip is mounted on the live prefab (gripSameItem), anchor to its actual
+                            //    Left GripPose palm center so mounted-foregrip, bare-handguard, and live-IK reach all
+                            //    share the exact same palm coordinate frame (zero 2-4 cm rail-screw bias on swept grips).
                             if (foregripMod != null && TryFindModBone(ccv, foregripMod, weapon, isCompareClone, out Transform? gripBone, out bool gripSameItem)
                                 && gripBone != null
                                 && TryGetRigidTransformRelativeTo(gripBone, weaponTf, out Vector3 gripRigidPos, out _))
@@ -1062,16 +1066,21 @@ internal static partial class EftWeaponSynthesizer
                                     mods.ForegripStyle = livePose.ToDisplayStyle();
                                 }
 
+                                Vector3 supportAnchorPos = (gripSameItem
+                                    && GripPoseAnalyzer.TryGetLeftPalmCenterFromBone(gripBone, weaponTf, out Vector3 fgPalmPos))
+                                    ? fgPalmPos
+                                    : gripRigidPos;
+
                                 double gripAheadM;
                                 if (hasPistolGripBone)
                                 {
                                     // Direct physical hand-to-hand distance along the barrel axis!
-                                    gripAheadM = Vector3.Dot(gripRigidPos - pistolGripRigidPos, fwdLocal);
+                                    gripAheadM = Vector3.Dot(supportAnchorPos - pistolGripRigidPos, fwdLocal);
                                 }
                                 else
                                 {
                                     // Estimate firing-hand position ~28cm ahead of buttpad/root when pistol grip is integral
-                                    gripAheadM = Vector3.Dot(gripRigidPos, fwdLocal) - (fpDot > 0.55 ? 0.28 : 0.0);
+                                    gripAheadM = Vector3.Dot(supportAnchorPos, fwdLocal) - (fpDot > 0.55 ? 0.28 : 0.0);
                                 }
 
                                 if (gripAheadM >= 0.08 && gripAheadM <= 0.65)
@@ -1165,11 +1174,33 @@ internal static partial class EftWeaponSynthesizer
                                 : SafeMath.Clamp(unstockedPistol ? 0.07 : (hasEffectiveStock ? (arch.IsBullpup ? 0.24 : 0.30) : 0.15), 0.05, measuredMuzzleDist * 0.85);
                             double barrelLenEstM = SafeMath.Clamp(mods.BarrelLengthIn * 0.0254, 0.06, 0.95);
 
+                            // Measure base weapon root's OWN direct LOD0 meshes (stopping at mod_* child sockets)
+                            // so remCore sits at the real receiver/slide/chassis centroid rather than a hardcoded guess!
+                            bool hasMeasuredReceiver = false;
+                            double receiverX = 0.0;
+                            double receiverY = unstockedPistol ? -0.024 : -0.015;
+                            double receiverZ = defaultRecZ;
+                            if (TryGetModOwnMeshCenterRigid(weaponTf, weaponTf, out Vector3 rootMeshPos))
+                            {
+                                double rx = Vector3.Dot(rootMeshPos - fireportRigidPos, rightLocal);
+                                double ry = Vector3.Dot(rootMeshPos - fireportRigidPos, upLocal);
+                                double rz = Vector3.Dot(rootMeshPos, fwdLocal) - pivotFwd;
+                                double maxRecZ = unstockedPistol ? 0.30 : (measuredMuzzleDist * 0.90);
+                                if (SafeMath.IsFinite(rx) && SafeMath.IsFinite(ry) && SafeMath.IsFinite(rz)
+                                    && Math.Abs(rx) <= 0.12 && ry >= -0.18 && ry <= 0.18 && rz >= 0.03 && rz <= maxRecZ)
+                                {
+                                    hasMeasuredReceiver = true;
+                                    receiverX = SafeMath.Clamp(rx, -0.08, 0.08);
+                                    receiverY = SafeMath.Clamp(ry, -0.12, 0.12);
+                                    receiverZ = SafeMath.Clamp(rz, 0.04, maxRecZ);
+                                }
+                            }
+
                             int measuredCount = 0;
                             double fixedModMass = 0.0;
                             double sumMx = 0.0, sumMy = 0.0, sumMz = 0.0;
                             double sumMxx = 0.0, sumMyy = 0.0, sumMzz = 0.0;
-                            double magX = 0.0, magY = -0.065, magZ = SafeMath.Clamp(defaultRecZ + (arch.IsBullpup ? -0.07 : 0.04), 0.04, measuredMuzzleDist);
+                            double magX = 0.0, magY = -0.065, magZ = SafeMath.Clamp(receiverZ + (arch.IsBullpup ? -0.07 : 0.04), 0.04, measuredMuzzleDist);
                             bool hasMagBone = false;
                             double aboveBoreKg = 0.0, belowBoreKg = 0.0, offAxisKg = 0.0;
 
@@ -1182,13 +1213,17 @@ internal static partial class EftWeaponSynthesizer
                                 if (modWt <= 0.001)
                                     continue;
 
-                                if (!TryFindModBone(ccv, m, weapon, isCompareClone, out Transform? modBone, out _)
+                                if (!TryFindModBone(ccv, m, weapon, isCompareClone, out Transform? modBone, out bool modSameItem)
                                     || modBone == null)
                                 {
                                     continue;
                                 }
 
-                                bool usedMeshCenter = TryGetModOwnMeshCenterRigid(modBone, weaponTf, out Vector3 modPos);
+                                // Only read mesh center when modBone holds the SAME item; when hover-comparing a different
+                                // attachment over an occupied slot, use the socket bone + slot-offset heuristic so the old
+                                // item's mesh center never contaminates the hovered part's 3D mass placement.
+                                Vector3 modPos = Vector3.zero;
+                                bool usedMeshCenter = modSameItem && TryGetModOwnMeshCenterRigid(modBone, weaponTf, out modPos);
                                 if (!usedMeshCenter && !TryGetRigidTransformRelativeTo(modBone, weaponTf, out modPos, out _))
                                     continue;
 
@@ -1196,7 +1231,7 @@ internal static partial class EftWeaponSynthesizer
                                 double my = SafeMath.Clamp(Vector3.Dot(modPos - fireportRigidPos, upLocal), -0.30, 0.45);
                                 double mz = SafeMath.Clamp(Vector3.Dot(modPos, fwdLocal) - pivotFwd, 0.02, measuredMuzzleDist + 0.15);
 
-                                // Fallback socket-offset heuristics ONLY when a mod has no direct LOD0 mesh bounds
+                                // Fallback socket-offset heuristics ONLY when a mod has no direct LOD0 mesh bounds (or hover-compare socket)
                                 if (!usedMeshCenter)
                                 {
                                     if (m is Barrel || ReferenceEquals(m, pseudoBarrelMod))
@@ -1261,7 +1296,7 @@ internal static partial class EftWeaponSynthesizer
                                 magY = unstockedPistol ? -0.055 : -0.075;
                             }
 
-                            if (measuredCount > 0 && fixedModMass > 0.01)
+                            if ((measuredCount > 0 && fixedModMass > 0.01) || hasMeasuredReceiver)
                             {
                                 mods.Mass3D = new MassDistribution3D(
                                     measuredModCount: measuredCount,
@@ -1275,10 +1310,13 @@ internal static partial class EftWeaponSynthesizer
                                     magX: magX,
                                     magY: magY,
                                     magZ: magZ,
-                                    receiverZ: defaultRecZ,
+                                    receiverZ: receiverZ,
                                     aboveBoreMassKg: aboveBoreKg,
                                     belowBoreMassKg: belowBoreKg,
-                                    offAxisMassKg: offAxisKg);
+                                    offAxisMassKg: offAxisKg,
+                                    hasMeasuredReceiver: hasMeasuredReceiver,
+                                    receiverX: receiverX,
+                                    receiverY: receiverY);
                             }
                         }
 
@@ -1367,257 +1405,6 @@ internal static partial class EftWeaponSynthesizer
             foregripHandguardGasDetail: gripHgGbDetail,
             rigidGeoDetail: rigidGeoDetail);
         return (arch, ammo, mods, diag);
-    }
-
-    /// <summary>
-    /// Walks localPosition/localRotation from <paramref name="child"/> up to <paramref name="ancestor"/>
-    /// strictly ignoring all intermediate localScale transforms (100% immune to EFT RibcageScaleCurrent FOV compression).
-    /// </summary>
-    internal static bool TryGetRigidTransformRelativeTo(
-        Transform? child,
-        Transform? ancestor,
-        out Vector3 rigidLocalPos,
-        out Quaternion rigidLocalRot)
-    {
-        rigidLocalPos = Vector3.zero;
-        rigidLocalRot = Quaternion.identity;
-
-        if (child == null || ancestor == null)
-            return false;
-
-        Transform? cur = child;
-        int guard = 0;
-        while (cur != null && cur != ancestor && guard < 32)
-        {
-            rigidLocalPos = cur.localRotation * rigidLocalPos + cur.localPosition;
-            rigidLocalRot = cur.localRotation * rigidLocalRot;
-            cur = cur.parent;
-            guard++;
-        }
-
-        return cur == ancestor;
-    }
-
-    /// <summary>
-    /// Measures the rearmost stock buttpad face along <paramref name="fwdLocal"/> and its vertical center drop
-    /// below the <paramref name="fireportRigidPos"/> bore axis using GPU-safe <c>MeshFilter.sharedMesh.bounds</c>
-    /// on active LOD0 stock subtree meshes. Gives true 3D Length of Pull (short PDW vs carbine vs PRS Gen3 vs
-    /// wood shotgun stock) and automatically tracks live WeaponCustomizer stock slides.
-    /// </summary>
-    private static bool TryMeasureStockButtpad3D(
-        ContainerCollectionView ccv,
-        List<Mod> stockSubtreeMods,
-        Weapon weapon,
-        bool isCompareClone,
-        Transform weaponTf,
-        Vector3 fireportRigidPos,
-        Vector3 fwdLocal,
-        Vector3 upLocal,
-        out double buttpadRearFwd,
-        out double buttpadDropBelowBore)
-    {
-        buttpadRearFwd = 0.0;
-        buttpadDropBelowBore = 0.0;
-
-        double bestMinFwd = double.PositiveInfinity;
-        double rearModMinY = 0.0;
-        double rearModMaxY = 0.0;
-        bool foundAny = false;
-
-        for (int i = 0; i < stockSubtreeMods.Count; i++)
-        {
-            if (!TryFindModBone(ccv, stockSubtreeMods[i], weapon, isCompareClone, out Transform? stockBone, out bool stockSameItem)
-                || !stockSameItem || stockBone == null)
-            {
-                continue;
-            }
-
-            MeshFilter[] filters = stockBone.GetComponentsInChildren<MeshFilter>(includeInactive: false);
-            if (filters == null || filters.Length == 0)
-                continue;
-
-            // Prefer LOD0 meshes; skip lower LODs and shadow-only/collider helpers
-            bool hasLod0 = false;
-            for (int f = 0; f < filters.Length; f++)
-            {
-                MeshFilter mf = filters[f];
-                if (mf != null && mf.sharedMesh != null
-                    && mf.name.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    hasLod0 = true;
-                    break;
-                }
-            }
-
-            double modMinFwd = double.PositiveInfinity;
-            double modMinY = double.PositiveInfinity;
-            double modMaxY = double.NegativeInfinity;
-            bool modHasMesh = false;
-
-            for (int f = 0; f < filters.Length; f++)
-            {
-                MeshFilter mf = filters[f];
-                if (mf == null || mf.sharedMesh == null)
-                    continue;
-
-                string nm = mf.name;
-                if (hasLod0)
-                {
-                    if (nm.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) < 0)
-                        continue;
-                }
-                else if (nm.IndexOf("LOD1", StringComparison.OrdinalIgnoreCase) >= 0
-                      || nm.IndexOf("LOD2", StringComparison.OrdinalIgnoreCase) >= 0
-                      || nm.IndexOf("LOD3", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    continue;
-                }
-
-                Bounds bb = mf.sharedMesh.bounds;
-                if (bb.size.sqrMagnitude < 0.0009f) // skip tiny screw/pin submeshes (<3 cm)
-                    continue;
-
-                if (!TryGetRigidTransformRelativeTo(mf.transform, weaponTf, out Vector3 mPos, out Quaternion mRot))
-                    continue;
-
-                Vector3 c = bb.center;
-                Vector3 e = bb.extents;
-                Vector3 ls = mf.transform.localScale;
-
-                for (int cx = -1; cx <= 1; cx += 2)
-                {
-                    for (int cy = -1; cy <= 1; cy += 2)
-                    {
-                        for (int cz = -1; cz <= 1; cz += 2)
-                        {
-                            Vector3 localCorner = new(
-                                (c.x + cx * e.x) * ls.x,
-                                (c.y + cy * e.y) * ls.y,
-                                (c.z + cz * e.z) * ls.z);
-                            Vector3 rigidPt = mPos + mRot * localCorner;
-                            double fwd = Vector3.Dot(rigidPt, fwdLocal);
-                            double yRel = Vector3.Dot(rigidPt - fireportRigidPos, upLocal);
-                            if (fwd < modMinFwd) modMinFwd = fwd;
-                            if (yRel < modMinY) modMinY = yRel;
-                            if (yRel > modMaxY) modMaxY = yRel;
-                            modHasMesh = true;
-                        }
-                    }
-                }
-            }
-
-            if (modHasMesh && modMinFwd < bestMinFwd)
-            {
-                bestMinFwd = modMinFwd;
-                rearModMinY = modMinY;
-                rearModMaxY = modMaxY;
-                foundAny = true;
-            }
-        }
-
-        if (!foundAny)
-            return false;
-
-        buttpadRearFwd = bestMinFwd;
-        buttpadDropBelowBore = -0.5 * (rearModMinY + rearModMaxY);
-        return true;
-    }
-
-    /// <summary>
-    /// Computes the volume-weighted 3D center of a mod's OWN active LOD0 meshes (stopping at nested
-    /// <c>mod_*</c> child sockets so sub-attachments don't pull the parent's centroid) in rigid
-    /// <paramref name="weaponTf"/> local meter coordinates.
-    /// </summary>
-    private static bool TryGetModOwnMeshCenterRigid(Transform modBone, Transform weaponTf, out Vector3 rigidCenter)
-    {
-        rigidCenter = Vector3.zero;
-        if (modBone == null || weaponTf == null)
-            return false;
-
-        Vector3 lod0Sum = Vector3.zero;
-        float lod0Weight = 0f;
-        Vector3 anySum = Vector3.zero;
-        float anyWeight = 0f;
-
-        void WalkOwn(Transform t, int depth)
-        {
-            if (t == null || !t.gameObject.activeInHierarchy || depth > 8)
-                return;
-
-            MeshFilter? mf = t.GetComponent<MeshFilter>();
-            if (mf != null && mf.sharedMesh != null)
-            {
-                string nm = t.name;
-                bool isLowLod = nm.IndexOf("LOD1", StringComparison.OrdinalIgnoreCase) >= 0
-                    || nm.IndexOf("LOD2", StringComparison.OrdinalIgnoreCase) >= 0
-                    || nm.IndexOf("LOD3", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (!isLowLod)
-                {
-                    Bounds bb = mf.sharedMesh.bounds;
-                    Vector3 sz = bb.size;
-                    if (sz.sqrMagnitude >= 0.0002f
-                        && TryGetRigidTransformRelativeTo(t, weaponTf, out Vector3 mPos, out Quaternion mRot))
-                    {
-                        Vector3 ls = t.localScale;
-                        Vector3 scaledCenter = new(bb.center.x * ls.x, bb.center.y * ls.y, bb.center.z * ls.z);
-                        Vector3 pt = mPos + mRot * scaledCenter;
-                        float vol = Mathf.Max(1e-5f, Math.Abs(sz.x * sz.y * sz.z));
-                        if (nm.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            lod0Sum += pt * vol;
-                            lod0Weight += vol;
-                        }
-                        else
-                        {
-                            anySum += pt * vol;
-                            anyWeight += vol;
-                        }
-                    }
-                }
-            }
-
-            int count = t.childCount;
-            for (int i = 0; i < count; i++)
-            {
-                Transform ch = t.GetChild(i);
-                // Do not cross into child attachment sockets (mod_*)
-                if (ch.name.StartsWith("mod_", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                WalkOwn(ch, depth + 1);
-            }
-        }
-
-        WalkOwn(modBone, 0);
-        if (lod0Weight > 0f)
-        {
-            rigidCenter = lod0Sum / lod0Weight;
-            return true;
-        }
-        if (anyWeight > 0f)
-        {
-            rigidCenter = anySum / anyWeight;
-            return true;
-        }
-        return false;
-    }
-
-    private static bool TryGetAnyAncestorWcDelta(Transform startBone, Transform stopAncestor, out Vector3 totalDelta)
-    {
-        totalDelta = Vector3.zero;
-        bool found = false;
-        Transform? cur = startBone;
-        int guard = 0;
-        while (cur != null && cur != stopAncestor && guard < 16)
-        {
-            if (WeaponCustomizerBridge.TryGetLocalDelta(cur, out Vector3 delta))
-            {
-                totalDelta += delta;
-                found = true;
-            }
-            cur = cur.parent;
-            guard++;
-        }
-        return found;
     }
 
     private static double ComputeLoadedMagAmmoWeightKg(Magazine mag, double fallbackRoundKg)
@@ -1958,27 +1745,6 @@ internal static partial class EftWeaponSynthesizer
         return false;
     }
 
-    private static bool TryFindEmptySlotBone(ContainerCollectionView ccv, string slotId, out Transform? bone)
-    {
-        bone = null;
-        try
-        {
-            if (ccv.ContainerBones == null)
-                return false;
-            foreach (var kv in ccv.ContainerBones)
-            {
-                if (kv.Key is Slot s && string.Equals(s.ID, slotId, StringComparison.OrdinalIgnoreCase)
-                    && kv.Value != null && kv.Value.Bone != null)
-                {
-                    bone = kv.Value.Bone;
-                    return true;
-                }
-            }
-        }
-        catch { }
-        return false;
-    }
-
     private static bool HasSlotMatching(Weapon weapon, string slotSubstr)
     {
         try
@@ -1991,94 +1757,5 @@ internal static partial class EftWeaponSynthesizer
         }
         catch { }
         return false;
-    }
-
-    private static bool TryFindModBone(
-        ContainerCollectionView ccv,
-        Mod mod,
-        Weapon rootWeapon,
-        bool allowSlotPathMatch,
-        out Transform? bone,
-        out bool matchedSameItem)
-    {
-        bone = null;
-        matchedSameItem = false;
-        try
-        {
-            // Direct dictionary lookup avoids ContainerCollectionView.GetViewForSlot() Debug.Log spam & LINQ allocs!
-            if (mod.CurrentAddress?.Container is Slot parentSlot && ccv.ContainerBones != null)
-            {
-                if (ccv.ContainerBones.TryGetValue(parentSlot, out ContainerCollectionView.SlotView? sv)
-                    && sv != null && sv.Bone != null)
-                {
-                    bone = sv.Bone;
-                    matchedSameItem = true;
-                    return true;
-                }
-
-                // Compare-clone path match:
-                // 1) Prefer exact TemplateId match at identical slot path (same item -> WC delta + GripPose valid).
-                // 2) For foregrip/pistol_grip/stock sockets, ALSO accept the live slot bone even when hovering
-                //    a different item or into an empty slot so 3D reach never jumps to template fallback!
-                if (allowSlotPathMatch && !string.IsNullOrEmpty(parentSlot.ID))
-                {
-                    string targetPath = BuildSlotPath(parentSlot, rootWeapon);
-                    bool allowSocketFallback = parentSlot.ID.IndexOf("foregrip", StringComparison.OrdinalIgnoreCase) >= 0
-                        || parentSlot.ID.IndexOf("pistol_grip", StringComparison.OrdinalIgnoreCase) >= 0
-                        || parentSlot.ID.IndexOf("stock", StringComparison.OrdinalIgnoreCase) >= 0;
-                    Transform? socketFallback = null;
-
-                    foreach (var kv in ccv.ContainerBones)
-                    {
-                        if (kv.Key is Slot ccvSlot
-                            && string.Equals(ccvSlot.ID, parentSlot.ID, StringComparison.Ordinal)
-                            && kv.Value != null && kv.Value.Bone != null
-                            && string.Equals(BuildSlotPath(ccvSlot, null), targetPath, StringComparison.Ordinal))
-                        {
-                            if (ccvSlot.ContainedItem != null && ccvSlot.ContainedItem.TemplateId == mod.TemplateId)
-                            {
-                                bone = kv.Value.Bone;
-                                matchedSameItem = true;
-                                return true;
-                            }
-                            if (allowSocketFallback && socketFallback == null)
-                            {
-                                socketFallback = kv.Value.Bone;
-                            }
-                        }
-                    }
-
-                    if (socketFallback != null)
-                    {
-                        bone = socketFallback;
-                        matchedSameItem = false;
-                        return true;
-                    }
-                }
-            }
-        }
-        catch { }
-        return false;
-    }
-
-    private static string BuildSlotPath(Slot slot, Weapon? stopWeapon)
-    {
-        string path = slot.ID ?? string.Empty;
-        Item? cur = slot.ParentItem;
-        int guard = 0;
-        while (guard < 12 && cur != null && !(cur is Weapon) && !ReferenceEquals(cur, stopWeapon))
-        {
-            if (cur.CurrentAddress?.Container is Slot parentSlot)
-            {
-                path = (parentSlot.ID ?? string.Empty) + "/" + path;
-                cur = parentSlot.ParentItem;
-            }
-            else
-            {
-                break;
-            }
-            guard++;
-        }
-        return path;
     }
 }

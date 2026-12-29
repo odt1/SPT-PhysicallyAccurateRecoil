@@ -175,7 +175,8 @@ public sealed class WeaponModInput
 
     // Optional live 3D stock & firing-hand measurements (meters) extracted from mounted WeaponPrefab meshes/bones:
     // MeasuredLopM: buttpad rear face -> firing grip center (before WC axial slide scaling; <= 0 uses default 28/33cm).
-    // MeasuredButtpadDropM: vertical drop from fireport bore down to buttpad center (<= 0 uses stock-type fallback).
+    // MeasuredButtpadDropM: vertical drop from fireport bore down to the upper shoulder-pocket contact point
+    //                       on the rearmost stock buttplate slice (<= 0 uses stock-type fallback).
     // MeasuredFiringHandDropM: vertical drop from fireport bore down to firing grip palm (<= 0 uses 7.5 cm default).
     public double MeasuredLopM { get; set; } = 0.0;
     public double MeasuredButtpadDropM { get; set; } = 0.0;
@@ -260,6 +261,9 @@ public readonly struct MassDistribution3D
     public readonly double MagX;
     public readonly double MagY;
     public readonly double MagZ;
+    public readonly bool HasMeasuredReceiver;
+    public readonly double ReceiverX;
+    public readonly double ReceiverY;
     public readonly double ReceiverZ;
     public readonly double AboveBoreMassKg;
     public readonly double BelowBoreMassKg;
@@ -280,9 +284,12 @@ public readonly struct MassDistribution3D
         double receiverZ,
         double aboveBoreMassKg,
         double belowBoreMassKg,
-        double offAxisMassKg)
+        double offAxisMassKg,
+        bool hasMeasuredReceiver = false,
+        double receiverX = 0.0,
+        double receiverY = -0.015)
     {
-        HasMeasured3D = measuredModCount > 0 && fixedModMassKg > 0.01;
+        HasMeasured3D = (measuredModCount > 0 && fixedModMassKg > 0.01) || hasMeasuredReceiver;
         MeasuredModCount = measuredModCount;
         FixedModMassKg = fixedModMassKg;
         SumMx = sumMx;
@@ -294,6 +301,9 @@ public readonly struct MassDistribution3D
         MagX = magX;
         MagY = magY;
         MagZ = magZ;
+        HasMeasuredReceiver = hasMeasuredReceiver;
+        ReceiverX = receiverX;
+        ReceiverY = receiverY;
         ReceiverZ = receiverZ;
         AboveBoreMassKg = aboveBoreMassKg;
         BelowBoreMassKg = belowBoreMassKg;

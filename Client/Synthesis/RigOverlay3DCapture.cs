@@ -340,7 +340,8 @@ internal static partial class EftWeaponSynthesizer
             string supportTag = "bare";
             if (fgMod != null && TryFindModBone(ccv, fgMod, weapon, false, out Transform? fgBone, out _) && fgBone != null)
             {
-                hasSupportHand = GetRigidPos(fgBone, out supportHandLocal);
+                hasSupportHand = GripPoseAnalyzer.TryGetLeftPalmCenterFromBone(fgBone, weaponTf, out supportHandLocal)
+                    || GetRigidPos(fgBone, out supportHandLocal);
                 supportTag = snapshot.ActiveForegripStyle.ToString();
             }
             else if (!arch.IsPistol)

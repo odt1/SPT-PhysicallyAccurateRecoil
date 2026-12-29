@@ -162,7 +162,8 @@
 
     "combinedPistolGripButtstocks": [
       "hera_arms_cqr", "cqr47", "synthetic_stock",
-      "urbino", "buttstock", "thumbhole"
+      "urbino", "buttstock", "thumbhole",
+      "wooden stock", "wooden_stock", "marksman stock"
     ],
 
     "rubberButtpads": [
@@ -263,7 +264,20 @@
     "66e718dc498d978477e0ba75": { "name": "FN M249 SAW 5.56", "action": "LongStrokePiston", "boreOffsetMm": 23.0, "bcgMassKg": 0.68, "bcgHeightOffsetMm": 8.0, "bcgTravelMm": 122.0, "riflingTwistM": 0.178, "defaultStock": "DropComb", "refBarrelIn": 18.5 },
     "6981d72ed009ad83920da43a": { "name": "Saiga-12K FA RL", "action": "LongStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.78, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 140.0, "isSmoothbore": true, "defaultStock": "Inline", "refBarrelIn": 18.0 },
     "68d40fb07130ef271f60991f": { "name": "PMM-12", "action": "StraightBlowback", "boreOffsetMm": 24.0, "bcgMassKg": 0.26, "bcgHeightOffsetMm": 3.0, "bcgTravelMm": 48.0, "riflingTwistM": 0.240, "defaultStock": "FoldedOrNone", "refBarrelIn": 3.8 },
-    "679f2453d1970258c1df3fce": { "name": "Hi-Point C-9", "action": "StraightBlowback", "boreOffsetMm": 24.0, "bcgMassKg": 0.26, "bcgHeightOffsetMm": 3.0, "bcgTravelMm": 48.0, "riflingTwistM": 0.240, "defaultStock": "FoldedOrNone", "refBarrelIn": 3.8 }
+    "679f2453d1970258c1df3fce": { "name": "Hi-Point C-9", "action": "StraightBlowback", "boreOffsetMm": 24.0, "bcgMassKg": 0.26, "bcgHeightOffsetMm": 3.0, "bcgTravelMm": 48.0, "riflingTwistM": 0.240, "defaultStock": "FoldedOrNone", "refBarrelIn": 3.8 },
+    "6657bc8faeddd6b0a9b40224": { "name": "SVD 7.62x54R", "action": "ShortStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 0.56, "bcgHeightOffsetMm": 6.0, "bcgTravelMm": 118.0, "riflingTwistM": 0.240, "defaultStock": "DropComb", "refBarrelIn": 24.4 },
+    "6657bd4d3a4d6e7c33fd2fdc": { "name": "SVD 7.62x54R Camo", "action": "ShortStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 0.56, "bcgHeightOffsetMm": 6.0, "bcgTravelMm": 118.0, "riflingTwistM": 0.240, "defaultStock": "DropComb", "refBarrelIn": 24.4 },
+    "68c23b960f579b9b5fe021e7": { "name": "Simonov AG-042", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.42, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 96.0, "riflingTwistM": 0.200, "defaultStock": "DropComb", "refBarrelIn": 16.3, "hasIntegralStock": true },
+    "69777201f57d45a2ec02aafc": { "name": "Konstantinov SA-1", "action": "BalancedAction", "boreOffsetMm": 20.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.240, "defaultStock": "DropComb", "refBarrelIn": 16.3, "hasIntegralStock": true },
+    "6924c2f800ff4b8d9d689a5c": { "name": "Henry Big Boy .357", "action": "BoltAction", "boreOffsetMm": 24.0, "bcgMassKg": 0.0, "riflingTwistM": 0.406, "defaultStock": "DropComb", "refBarrelIn": 20.0, "hasIntegralStock": true },
+    "69236a0b2d1260dbca41ef92": { "name": "SV-98M 7.62x54R", "action": "BoltAction", "boreOffsetMm": 22.0, "bcgMassKg": 0.0, "riflingTwistM": 0.320, "defaultStock": "Inline", "refBarrelIn": 25.6, "hasIntegralStock": true },
+    "68a3836826dffa87b5767c04": { "name": "AI AXMC .300 WM", "action": "BoltAction", "boreOffsetMm": 22.0, "bcgMassKg": 0.0, "riflingTwistM": 0.254, "defaultStock": "Inline", "refBarrelIn": 27.0 },
+    "6958447bfc5cad58acf95c0f": { "name": "HK USC .45 ACP", "action": "StraightBlowback", "boreOffsetMm": 21.0, "bcgMassKg": 0.62, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 95.0, "riflingTwistM": 0.406, "defaultStock": "Inline", "refBarrelIn": 16.0, "hasIntegralStock": true },
+    "67b05e25d83f07b7b587c0b5": { "name": "HK UMP 9x19", "action": "StraightBlowback", "boreOffsetMm": 21.0, "bcgMassKg": 0.56, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.250, "defaultStock": "WireOrFolding", "refBarrelIn": 8.0 },
+    "68a639748e1fe612970728e9": { "name": "Colt M16A1", "action": "DirectImpingement", "boreOffsetMm": 19.0, "bcgMassKg": 0.43, "bcgHeightOffsetMm": 0.0, "bcgTravelMm": 95.0, "riflingTwistM": 0.305, "defaultStock": "Inline", "refBarrelIn": 20.0 },
+    "68a6399922b1e0bd360afe56": { "name": "Colt M16A2", "action": "DirectImpingement", "boreOffsetMm": 19.0, "bcgMassKg": 0.43, "bcgHeightOffsetMm": 0.0, "bcgTravelMm": 95.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 20.0 },
+    "6920b28eabc4f9d229cb7e49": { "name": "HK XM8 5.56x45", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.40, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 12.5 },
+    "6920a431c8f2ed5000c540a0": { "name": "HK XM8 5.56x45 FDE", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.40, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 12.5 }
   },
 
   "calibers": {}

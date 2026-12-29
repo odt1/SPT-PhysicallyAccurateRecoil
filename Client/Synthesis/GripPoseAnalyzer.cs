@@ -110,6 +110,54 @@ internal static class GripPoseAnalyzer
     }
 
     /// <summary>
+    /// Measures a mounted foregrip's Left-hand palm center (matching bare handguard GripPose and live
+    /// HandsHierarchy IK coordinates) in rigid <paramref name="weaponTf"/> local space.
+    /// </summary>
+    public static bool TryGetLeftPalmCenterFromBone(
+        Transform foregripRailBone,
+        Transform weaponTf,
+        out Vector3 palmLocal)
+    {
+        palmLocal = Vector3.zero;
+        if (foregripRailBone == null || weaponTf == null)
+            return false;
+
+        try
+        {
+            GripPose[] poses = foregripRailBone.GetComponentsInChildren<GripPose>(includeInactive: true);
+            if (poses == null || poses.Length == 0)
+                return false;
+
+            GripPose? commonLeft = null;
+            GripPose? fallbackLeft = null;
+            for (int i = 0; i < poses.Length; i++)
+            {
+                GripPose p = poses[i];
+                if (p == null || p.Hand != GripPose.EHand.Left || p.transform == null)
+                    continue;
+                if (p.GripType == GripPose.EGripType.Common && commonLeft == null)
+                    commonLeft = p;
+                if (fallbackLeft == null)
+                    fallbackLeft = p;
+            }
+
+            GripPose? chosen = commonLeft ?? fallbackLeft;
+            if (chosen == null || chosen.transform == null)
+                return false;
+
+            if (!EftWeaponSynthesizer.TryGetRigidTransformRelativeTo(chosen.transform, weaponTf, out Vector3 wristPos, out Quaternion wristRot))
+                return false;
+
+            palmLocal = WristToLeftPalmCenter(wristPos, wristRot);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Finds the deepest active <see cref="GripPose"/> for <paramref name="hand"/> under <paramref name="weaponTf"/>,
     /// mirroring EFT's <c>Player.UpdateFirstPersonGrip</c> selection (prefers <see cref="GripPose.EGripType.Common"/>
     /// over <see cref="GripPose.EGripType.Alternative"/>, ignores <see cref="GripPose.EGripType.UnderbarrelWeapon"/>,

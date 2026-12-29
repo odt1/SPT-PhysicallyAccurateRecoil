@@ -633,7 +633,7 @@ internal static class Weapon3DPhysicsOverlay
         if (cam == null || !cam.enabled || !cam.gameObject.activeInHierarchy)
             return;
 
-        if (RecoilController.IsPendingRigidResynth)
+        if (!RecoilController.IsLiveRigSettledForOverlay)
             return;
 
         if (_liveData == null || _liveData.WeaponRoot == null || _liveSnapshotVersion != RecoilController.SnapshotVersion)
@@ -782,7 +782,10 @@ internal static class Weapon3DPhysicsOverlay
         }
 
         // 2. Optimal 3D Hand-Positioning & Stock-LOP Biomechanical Brackets (decoupled from Hands layer, strictly clipped to gun forend!)
-        bool drawHands = showHands && (d.HasHands || allowLiveHands);
+        // On live Main Camera, if static preview only had a rough "est-hold" guess (e.g. bare PKM rest pose),
+        // wait for live IK to latch before drawing the green support-hand marker so it never jumps or flashes.
+        bool suppressEstLiveHand = isLiveMainCam && !allowLiveHands && d.SupportHandTag == "est-hold";
+        bool drawHands = showHands && ((d.HasHands && !suppressEstLiveHand) || allowLiveHands);
         Vector3 firingPosLocal = d.HasHands ? d.FiringHandLocal : liveHands.FiringHandLocal;
         Vector3 supportPosLocal = allowLiveHands ? liveHands.SupportHandLocal : d.SupportHandLocal;
 

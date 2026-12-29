@@ -241,7 +241,7 @@ internal static class ModPackAuditor
 
         // 3. Audit every modded item
         int weaponsFound = 0, weaponsWithRule = 0;
-        int stocksFound = 0, barrelsFound = 0, barrelsParsed = 0, ammoFound = 0, ammoSanitized = 0;
+        int stocksFound = 0, stocksGuarded = 0, barrelsFound = 0, barrelsParsed = 0, ammoFound = 0, ammoSanitized = 0;
 
         var unknownCalibers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var weaponAnomalies = new List<string>();
@@ -274,17 +274,36 @@ internal static class ModPackAuditor
                     || res.WeapClass.Equals("revolver", StringComparison.OrdinalIgnoreCase);
                 bool hasStockSlot = res.SlotNames.Any(s => s.Contains("stock", StringComparison.OrdinalIgnoreCase));
                 bool hasBarrelSlot = res.SlotNames.Any(s => s.Contains("barrel", StringComparison.OrdinalIgnoreCase));
-                bool pgAcceptsStock = res.PistolGripSlotFilters.Any(f => IsDescendant(f, ParentStock));
+
+                // Check if any mod_pistol_grip filter item is an unguarded PistolGrip-parented stock
+                bool hasUnguardedPgStock = false;
+                foreach (string fid in res.PistolGripSlotFilters)
+                {
+                    if (!items.TryGetValue(fid, out ItemRecord? fRec)) continue;
+                    ResolvedItem fRes = Resolve(fRec);
+                    if (IsDescendant(fRes.EffectiveParent, ParentStock))
+                        continue; // Stock-parented Hera CQR / AXMC grip chassis handled directly by Stock walk
+                    string fText = $"{fRec.RawName} {fRec.Name}".Trim();
+                    bool looksLikeStock = fText.Contains("stock", StringComparison.OrdinalIgnoreCase)
+                        && !fText.Contains("adapter", StringComparison.OrdinalIgnoreCase)
+                        && !fText.Contains("tube", StringComparison.OrdinalIgnoreCase);
+                    if (looksLikeStock
+                        && !PartClassificationRules.IsPistolGripThumbholeStock(fRes.HasShoulderContact, fText, hasEmptyChildStockSlot: false, fRes.Recoil))
+                    {
+                        hasUnguardedPgStock = true;
+                        break;
+                    }
+                }
 
                 var flags = new List<string>();
-                if (res.WeapClass.Equals("smg", StringComparison.OrdinalIgnoreCase) && res.Weight > 2.5)
+                if (res.WeapClass.Equals("smg", StringComparison.OrdinalIgnoreCase) && res.Weight > 2.5 && !hasRule)
                     flags.Add($"HEAVY_SMG_RCV({res.Weight:F2}kg)");
                 if ((res.WeapClass.Equals("sniperRifle", StringComparison.OrdinalIgnoreCase)
                      || res.WeapClass.Equals("marksmanRifle", StringComparison.OrdinalIgnoreCase))
-                    && res.Weight > 0.0 && res.Weight < 2.0 && !hasBarrelSlot && !hasStockSlot)
+                    && res.Weight > 0.0 && res.Weight < 2.0 && !hasBarrelSlot && !hasStockSlot && !hasRule)
                     flags.Add($"LIGHT_INTEGRAL_SNIPER({res.Weight:F2}kg)");
-                if (pgAcceptsStock)
-                    flags.Add("PISTOL_GRIP_STOCK_SUBTREE");
+                if (hasUnguardedPgStock)
+                    flags.Add("UNGUARDED_PISTOL_GRIP_STOCK");
                 if (!isPistol && !hasStockSlot && !hasRule && res.SlotNames.Count > 0)
                     flags.Add("NO_STOCK_SLOT");
 
@@ -293,22 +312,33 @@ internal static class ModPackAuditor
                 continue;
             }
 
-            // B. Modded Stocks
+            // B. Modded Stocks (verify PAR's actual classifier guards neutralize third-party HasShoulderContact quirks)
             if (IsDescendant(res.EffectiveParent, ParentStock))
             {
                 stocksFound++;
-                bool isCapOrAdapter = PartClassificationRules.IsNonButtstockAccessoryOrGrip(searchText)
+                bool hasChildStockSlot = res.SlotNames.Any(s => s.Contains("stock", StringComparison.OrdinalIgnoreCase));
+                bool parIsButtpad = PartClassificationRules.IsRubberButtpad(searchText, id);
+                bool parIsNonButt = PartClassificationRules.IsNonButtstockAccessoryOrGrip(searchText, id);
+                bool parRequiresChildButt = hasChildStockSlot || PartClassificationRules.RequiresPopulatedChildButtstockSlot(searchText, res.Recoil);
+
+                bool isCapOrAdapter = parIsNonButt
                     || searchText.Contains("cap", StringComparison.OrdinalIgnoreCase)
                     || searchText.Contains("adapter", StringComparison.OrdinalIgnoreCase)
                     || searchText.Contains("buffer tube", StringComparison.OrdinalIgnoreCase);
 
                 if (!res.HasShoulderContact && res.Recoil <= -10.0 && !isCapOrAdapter)
                 {
-                    stockAnomalies.Add($"[{raw.ModName}] {id} | {displayName}: FALSE_NO_SHOULDER (HasShoulderContact=false, Recoil={res.Recoil:F1}%)");
+                    if (parIsButtpad)
+                        stocksGuarded++;
+                    else
+                        stockAnomalies.Add($"[{raw.ModName}] {id} | {displayName}: UNHANDLED_NO_SHOULDER (HasShoulderContact=false, Recoil={res.Recoil:F1}%)");
                 }
                 else if (res.HasShoulderContact && res.Recoil >= -5.0 && isCapOrAdapter)
                 {
-                    stockAnomalies.Add($"[{raw.ModName}] {id} | {displayName}: FALSE_SHOULDER_CAP (HasShoulderContact=true, Recoil={res.Recoil:F1}%)");
+                    if (parIsNonButt || parRequiresChildButt)
+                        stocksGuarded++;
+                    else
+                        stockAnomalies.Add($"[{raw.ModName}] {id} | {displayName}: UNHANDLED_SHOULDER_CAP (HasShoulderContact=true, Recoil={res.Recoil:F1}%)");
                 }
                 continue;
             }
@@ -366,7 +396,7 @@ internal static class ModPackAuditor
         Console.WriteLine($"PAR Rules:         {string.Join(" + ", rules.LoadedFiles)} (weapons={rules.Weapons.Count}, calibers={rules.Calibers.Count})");
         Console.WriteLine($"Files Scanned:     {filesScanned} | Modded Items: {moddedItemsSeen}");
         Console.WriteLine($"Modded Weapons:    {weaponsFound} (explicit rule={weaponsWithRule}, fallback={weaponsFound - weaponsWithRule}, structural flags={weaponAnomalies.Count})");
-        Console.WriteLine($"Modded Stocks:     {stocksFound} (HasShoulderContact anomalies={stockAnomalies.Count})");
+        Console.WriteLine($"Modded Stocks:     {stocksFound} (PAR guards neutralized={stocksGuarded}, unhandled anomalies={stockAnomalies.Count})");
         Console.WriteLine($"Modded Barrels:    {barrelsFound} (length parsed={barrelsParsed}/{barrelsFound}, unparsed={unparsedBarrels.Count})");
         Console.WriteLine($"Modded Ammo:       {ammoFound} (sanitizer guards fired={ammoSanitized})");
         Console.WriteLine($"Unknown Calibers:  {unknownCalibers.Count}");

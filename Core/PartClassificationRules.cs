@@ -444,14 +444,20 @@ public static class PartClassificationRules
         return recoilPct > -10.0;
     }
 
-    public static bool IsPistolGripThumbholeStock(bool hasShoulderContact, string searchText, bool hasEmptyChildStockSlot)
+    public static bool IsPistolGripThumbholeStock(bool hasShoulderContact, string searchText, bool hasEmptyChildStockSlot, double recoilPct = 0.0)
     {
-        if (!hasShoulderContact || hasEmptyChildStockSlot || string.IsNullOrEmpty(searchText))
+        if (hasEmptyChildStockSlot || string.IsNullOrEmpty(searchText))
             return false;
         string s = searchText.ToLowerInvariant();
         if (s.Contains("adapter") || s.Contains("tube"))
             return false;
-        return s.Contains("stock") || s.Contains("приклад");
+        bool namedStock = s.Contains("stock") || s.Contains("приклад");
+        if (!namedStock)
+            return false;
+        // Standard BSG thumbhole grips carry HasShoulderContact=true; third-party mod stocks cloned from
+        // plain PistolGrip bases (e.g. WTT-Armory SVD wooden/polymer stocks) omit HasShoulderContact
+        // while still carrying full buttstock recoil reduction (<= -12%).
+        return hasShoulderContact || recoilPct <= -12.0;
     }
 
     public static void ClassifyStockStyle(string searchText, out bool isInlineOrPrecision, out bool isWireOrFolding, string? templateId = null)

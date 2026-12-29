@@ -37,6 +37,12 @@ internal static partial class RecoilController
     private static bool _hasPrevPalmSample;
     private static Vector3 _prevLeftPalmLocal;
     private static Transform? _cachedLeftGripPose;
+    private static float _revalCooldown;
+    private static float _revalDriftTime;
+
+    private const float RevalidateIntervalS = 0.40f;
+    private const float RevalidateShiftThresholdM = 0.035f;
+    private const float RevalidateConfirmTimeS = 0.12f;
 
     internal static bool TryGetLivePostureHands(bool ads, bool leftStance, out LatchedPostureHands hands)
     {
@@ -53,6 +59,8 @@ internal static partial class RecoilController
         _postureStableTime = 0f;
         _hasPrevPalmSample = false;
         _cachedLeftGripPose = null;
+        _revalCooldown = 0f;
+        _revalDriftTime = 0f;
         Simulator.Operator.HasLiveSupportHand = false;
     }
 
@@ -60,9 +68,9 @@ internal static partial class RecoilController
     /// Samples EFT's first-person support-hand IK target rigidly inside <c>HandsHierarchy.Self</c>
     /// (exact scale-free mirror of <c>Player.IkProcess</c>, blending <c>weapon_L_IK_marker</c> toward the deepest
     /// Left <c>GripPose</c> and shifting from the radiocarpal wrist joint to palm center) and latches it per
-    /// <c>(Ads, LeftStance)</c> posture once the weapon animator is idle and stationary for 60 ms.
-    /// 100% immune to <c>RibcageScaleCurrent</c> FOV scaling and <c>BodyAnimator</c> execution order; zero heap
-    /// allocations; tracks posture-changing holds (e.g. bare PKM Hip-Fire carry handle vs ADS box hold).
+    /// <c>(Ads, LeftStance)</c> posture once ADS blend has settled and the weapon animator is idle and stationary
+    /// for 60 ms. Once latched, performs lightweight periodic idle re-validation (every 0.40 s) so posture or
+    /// grip changes update cleanly without thrashing during recoil or animation blends.
     /// </summary>
     private static bool UpdateLivePostureHands(
         Player player,
@@ -88,6 +96,7 @@ internal static partial class RecoilController
             op.HasLiveSupportHand = false;
             _postureStableTime = 0f;
             _hasPrevPalmSample = false;
+            _revalDriftTime = 0f;
             return prevHas;
         }
 
@@ -97,33 +106,50 @@ internal static partial class RecoilController
             _lastPostureSlot = slot;
             _postureStableTime = 0f;
             _hasPrevPalmSample = false;
+            _revalCooldown = 0f;
+            _revalDriftTime = 0f;
         }
 
-        if (_postureHands[slot].Valid)
+        float dt = Mathf.Clamp(deltaTime, 0.001f, 0.1f);
+        bool alreadyLatched = _postureHands[slot].Valid;
+        bool changedFromPrev;
+
+        if (alreadyLatched)
         {
             LatchedPostureHands h = _postureHands[slot];
             op.HasLiveSupportHand = true;
             op.LiveSupportReachM = h.ReachM;
             op.LiveSupportDropBelowBoreM = h.SupportDropBelowBoreM;
-            return prevHas != op.HasLiveSupportHand
+            changedFromPrev = prevHas != op.HasLiveSupportHand
                 || Math.Abs(prevReach - op.LiveSupportReachM) > 0.015
                 || Math.Abs(prevDrop - op.LiveSupportDropBelowBoreM) > 0.015;
+
+            // Lightweight periodic idle re-validation: skip work between checks unless already confirming a drift
+            if (_revalDriftTime <= 0f)
+            {
+                _revalCooldown += dt;
+                if (_revalCooldown < RevalidateIntervalS)
+                    return changedFromPrev;
+                _revalCooldown = 0f;
+            }
+        }
+        else
+        {
+            // Not latched yet for this posture: keep static rig active while waiting for idle settle
+            op.HasLiveSupportHand = false;
+            changedFromPrev = prevHas;
         }
 
-        // Not latched yet for this posture: keep static rig active while waiting for idle settle
-        op.HasLiveSupportHand = false;
-        bool changedFromPrev = prevHas;
-
-        if (fc == null || _burstShots > 0 || player.IsSprintEnabled || player.LeftHandInteractionTarget != null)
+        // Gate on settled ADS blend (prevents latching mid-ADS transition frames!)
+        float aimWt = pwa._aimingWeight;
+        bool adsBlendSettled = op.Ads ? (aimWt >= 0.92f) : (aimWt <= 0.08f);
+        if (!adsBlendSettled
+            || fc == null || _burstShots > 0 || player.IsSprintEnabled || player.LeftHandInteractionTarget != null
+            || Mathf.Abs(pwa.BlindfireBlender.Value) > 0.25f)
         {
             _postureStableTime = 0f;
             _hasPrevPalmSample = false;
-            return changedFromPrev;
-        }
-        if (Mathf.Abs(pwa.BlindfireBlender.Value) > 0.25f)
-        {
-            _postureStableTime = 0f;
-            _hasPrevPalmSample = false;
+            _revalDriftTime = 0f;
             return changedFromPrev;
         }
         MovementContext? mc = player.MovementContext;
@@ -131,12 +157,14 @@ internal static partial class RecoilController
         {
             _postureStableTime = 0f;
             _hasPrevPalmSample = false;
+            _revalDriftTime = 0f;
             return changedFromPrev;
         }
         if (fc.IsInReloadOperation() || fc.IsInventoryOpen())
         {
             _postureStableTime = 0f;
             _hasPrevPalmSample = false;
+            _revalDriftTime = 0f;
             return changedFromPrev;
         }
         FirearmsAnimator? anim = fc.FirearmsAnimator;
@@ -144,6 +172,7 @@ internal static partial class RecoilController
         {
             _postureStableTime = 0f;
             _hasPrevPalmSample = false;
+            _revalDriftTime = 0f;
             return changedFromPrev;
         }
 
@@ -160,6 +189,7 @@ internal static partial class RecoilController
         {
             _postureStableTime = 0f;
             _hasPrevPalmSample = false;
+            _revalDriftTime = 0f;
             return changedFromPrev;
         }
 
@@ -169,6 +199,7 @@ internal static partial class RecoilController
         {
             _postureStableTime = 0f;
             _hasPrevPalmSample = false;
+            _revalDriftTime = 0f;
             return changedFromPrev;
         }
 
@@ -199,6 +230,7 @@ internal static partial class RecoilController
             {
                 _postureStableTime = 0f;
                 _hasPrevPalmSample = false;
+                _revalDriftTime = 0f;
                 return changedFromPrev;
             }
             wristPosHier = Vector3.Lerp(lMarkerPosHier, gripPosHier, gripWeight);
@@ -218,30 +250,67 @@ internal static partial class RecoilController
         {
             _postureStableTime = 0f;
             _hasPrevPalmSample = false;
+            _revalDriftTime = 0f;
             return changedFromPrev;
         }
 
-        if (!_hasPrevPalmSample)
+        if (alreadyLatched)
         {
-            _prevLeftPalmLocal = leftLocal;
-            _hasPrevPalmSample = true;
-            _postureStableTime = 0f;
-            return changedFromPrev;
-        }
+            float shiftM = Vector3.Distance(leftLocal, _postureHands[slot].SupportHandLocal);
+            if (shiftM <= RevalidateShiftThresholdM)
+            {
+                _revalDriftTime = 0f;
+                _hasPrevPalmSample = false;
+                return changedFromPrev;
+            }
 
-        float dt = Mathf.Clamp(deltaTime, 0.001f, 0.1f);
-        float maxMove = Mathf.Max(0.004f, 0.045f * dt);
-        if (Vector3.Distance(leftLocal, _prevLeftPalmLocal) > maxMove)
+            // Confirm the shifted palm is stationary for RevalidateConfirmTimeS before updating the latch
+            if (!_hasPrevPalmSample)
+            {
+                _prevLeftPalmLocal = leftLocal;
+                _hasPrevPalmSample = true;
+                _revalDriftTime = 0.001f;
+                return changedFromPrev;
+            }
+
+            float maxDriftMove = Mathf.Max(0.005f, 0.05f * dt);
+            if (Vector3.Distance(leftLocal, _prevLeftPalmLocal) > maxDriftMove)
+            {
+                _prevLeftPalmLocal = leftLocal;
+                _revalDriftTime = 0.001f;
+                return changedFromPrev;
+            }
+
+            _prevLeftPalmLocal = leftLocal;
+            _revalDriftTime += dt;
+            if (_revalDriftTime < RevalidateConfirmTimeS)
+                return changedFromPrev;
+            _revalDriftTime = 0f;
+            _hasPrevPalmSample = false;
+        }
+        else
         {
-            _prevLeftPalmLocal = leftLocal;
-            _postureStableTime = 0f;
-            return changedFromPrev;
-        }
+            if (!_hasPrevPalmSample)
+            {
+                _prevLeftPalmLocal = leftLocal;
+                _hasPrevPalmSample = true;
+                _postureStableTime = 0f;
+                return changedFromPrev;
+            }
 
-        _prevLeftPalmLocal = leftLocal;
-        _postureStableTime += dt;
-        if (_postureStableTime < 0.06f)
-            return changedFromPrev;
+            float maxMove = Mathf.Max(0.004f, 0.045f * dt);
+            if (Vector3.Distance(leftLocal, _prevLeftPalmLocal) > maxMove)
+            {
+                _prevLeftPalmLocal = leftLocal;
+                _postureStableTime = 0f;
+                return changedFromPrev;
+            }
+
+            _prevLeftPalmLocal = leftLocal;
+            _postureStableTime += dt;
+            if (_postureStableTime < 0.06f)
+                return changedFromPrev;
+        }
 
         WeaponPhysicsSnapshot s = Simulator.Snapshot;
         Vector3 pivotBoreLocal = fpLocal - fwdLocal * (float)s.MuzzleDistM;
@@ -259,13 +328,14 @@ internal static partial class RecoilController
 
         if (RecoilSettings.VerboseLogging.Value)
         {
+            string verb = alreadyLatched ? "Re-latched" : "Latched";
             string modeTag = $"{(op.LeftStance ? "L-Swap" : "R-Sh")} {(op.Ads ? "ADS" : "Hip")}";
             string holdKind = dropBelowBoreM < -0.025
                 ? $"OVER-BORE +{-dropBelowBoreM * 100:F1}cm"
                 : (reachM < 0.08 ? "REAR-STOCK" : "UNDER-BORE");
             string srcTag = _cachedLeftGripPose != null ? "GripPose" : "IKMarker";
             Plugin.Log.LogInfo(
-                $"[Hands] Latched {Simulator.Archetype.Name} ({modeTag}, {srcTag}): reach={reachM * 100:+0.0;-0.0;0.0}cm " +
+                $"[Hands] {verb} {Simulator.Archetype.Name} ({modeTag}, {srcTag}): reach={reachM * 100:+0.0;-0.0;0.0}cm " +
                 $"drop={dropBelowBoreM * 100:+0.0;-0.0;0.0}cm ({holdKind}) | L=({lX * 100:+0.0;-0.0;0.0},{lY * 100:+0.0;-0.0;0.0}cm)");
         }
 

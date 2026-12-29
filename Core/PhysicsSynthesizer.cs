@@ -206,13 +206,14 @@ public static class PhysicsSynthesizer
                     : 1.0;
                 double scaledModMass = m3.FixedModMassKg * modScale;
                 double remCore = Math.Max(0.20, weaponMassKg - scaledModMass - ammoMassKg);
+                double xCore = m3.HasMeasuredReceiver ? SafeMath.FiniteClamp(m3.ReceiverX, -0.06, 0.06, 0.0) : 0.0;
+                double yCore = m3.HasMeasuredReceiver ? SafeMath.FiniteClamp(m3.ReceiverY, -0.10, 0.10, -0.024) : -0.024;
                 double zCore = SafeMath.FiniteClamp(m3.ReceiverZ, 0.04, 0.25, rCore);
-                double yCore = -0.024;
 
-                double totMx = m3.SumMx * modScale + ammoMassKg * m3.MagX;
+                double totMx = m3.SumMx * modScale + remCore * xCore + ammoMassKg * m3.MagX;
                 double totMy = m3.SumMy * modScale + remCore * yCore + ammoMassKg * m3.MagY;
                 double totMz = m3.SumMz * modScale + remCore * zCore + ammoMassKg * m3.MagZ;
-                double totMxx = m3.SumMxx * modScale + ammoMassKg * (m3.MagX * m3.MagX);
+                double totMxx = m3.SumMxx * modScale + remCore * (xCore * xCore) + ammoMassKg * (m3.MagX * m3.MagX);
                 double totMyy = m3.SumMyy * modScale + remCore * (yCore * yCore) + ammoMassKg * (m3.MagY * m3.MagY);
                 double totMzz = m3.SumMzz * modScale + remCore * (zCore * zCore + 0.003) + ammoMassKg * (m3.MagZ * m3.MagZ);
 
@@ -266,8 +267,9 @@ public static class PhysicsSynthesizer
                 double scaledModMass = m3.FixedModMassKg * modScale;
                 double remCore = Math.Max(0.25, weaponMassKg - scaledModMass - ammoMassKg);
 
+                double xCore = m3.HasMeasuredReceiver ? SafeMath.FiniteClamp(m3.ReceiverX, -0.08, 0.08, 0.0) : 0.0;
+                double yCore = m3.HasMeasuredReceiver ? SafeMath.FiniteClamp(m3.ReceiverY, -0.12, 0.12, -0.015) : -0.015;
                 double zCore = Math.Max(0.08, SafeMath.FiniteClamp(m3.ReceiverZ, 0.08, 0.70, rCore) + pivotShift);
-                double yCore = -0.015;
                 double zMag = Math.Max(0.06, m3.MagZ + pivotShift);
 
                 double modMz = m3.SumMz * modScale + scaledModMass * pivotShift;
@@ -275,10 +277,10 @@ public static class PhysicsSynthesizer
                     + 2.0 * pivotShift * (m3.SumMz * modScale)
                     + scaledModMass * (pivotShift * pivotShift);
 
-                double totMx = m3.SumMx * modScale + ammoMassKg * m3.MagX;
+                double totMx = m3.SumMx * modScale + remCore * xCore + ammoMassKg * m3.MagX;
                 double totMy = m3.SumMy * modScale + remCore * yCore + ammoMassKg * m3.MagY;
                 double totMz = modMz + remCore * zCore + ammoMassKg * zMag;
-                double totMxx = m3.SumMxx * modScale + ammoMassKg * (m3.MagX * m3.MagX);
+                double totMxx = m3.SumMxx * modScale + remCore * (xCore * xCore) + ammoMassKg * (m3.MagX * m3.MagX);
                 double totMyy = m3.SumMyy * modScale + remCore * (yCore * yCore) + ammoMassKg * (m3.MagY * m3.MagY);
                 double totMzz = modMzz + remCore * (zCore * zCore + coreDistTerm) + ammoMassKg * (zMag * zMag + 0.002);
 
@@ -486,17 +488,15 @@ public static class PhysicsSynthesizer
 
             double effBoreTrim = StockBoreTrimGain * (0.55 + 0.45 * parity);
             double baseBoreOffset = (effInlineOffset + dropAdd) * (1.04 - effBoreTrim * stockMag);
-            // Real 3D buttpad-height refinement when measured from stock mesh bounds:
-            // Whole-stock mesh midpoints sit ~50-55 mm below bore even on straight inline AR-15 buffer-tube stocks
-            // because the lower buttplate hangs beneath the tube. Keep Inline stocks tightly bounded around their
-            // inline geometry (<= ~22 mm), while genuine deep DropComb / Wire stocks (Mosin 72mm, MP-153 79mm,
-            // APS 97mm) receive an authentic proportional drop-comb lever arm.
+            // Real 3D buttpad upper-pocket height refinement when measured from the rearmost stock buttplate slice
+            // (upper 68% of buttplate face): Inline buffer-tube stocks read ~24-30 mm below bore, while genuine
+            // drop-comb / wire stocks (Mosin ~50 mm, MP-153 ~57 mm, APS ~75 mm) read proportionally deeper.
             if (SafeMath.IsFinite(mods.MeasuredButtpadDropM)
                 && mods.MeasuredButtpadDropM > 0.005 && mods.MeasuredButtpadDropM < 0.14)
             {
                 double dropTrim = mods.StockType == StockType.Inline
-                    ? SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.052) * 0.20, -0.004, 0.003)
-                    : SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.055) * 0.42, -0.005, 0.013);
+                    ? SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.028) * 0.22, -0.004, 0.003)
+                    : SafeMath.Clamp((mods.MeasuredButtpadDropM - 0.032) * 0.42, -0.005, 0.013);
                 baseBoreOffset += dropTrim;
             }
             boreOffsetM = SafeMath.Clamp(baseBoreOffset - stockVerticalDeltaM, 0.006, 0.095);

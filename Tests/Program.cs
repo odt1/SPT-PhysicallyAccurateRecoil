@@ -500,7 +500,10 @@ internal static class Program
         // 19. NEW: Gunrun Calibration (M249 standing vs bipod, Desert Eagle .50 AE breakaway, P90 compact bullpup, Cursed M700 handling)
         RunGunrunCalibrationTests();
 
-        // 20. Real Assembly-CSharp.dll Harmony target & parameter-name verification
+        // 20. Stage 4: Airborne Debouncer, Lean-Frame Camera Roll & Mouse Unwind, Receiver 3D CoM, & Mod-Pack Guards
+        RunStage4RuntimeAndGeometryTests();
+
+        // 21. Real Assembly-CSharp.dll Harmony target & parameter-name verification
         VerifyHarmonyTargets();
 
         if (_failed > 0)
@@ -3203,7 +3206,7 @@ internal static class Program
             StockRecoilPct = -19.0,
             HandguardReachM = 0.24,
             MeasuredLopM = 0.334,
-            MeasuredButtpadDropM = 0.072, // exact live 3D Mosin drop-comb measurement!
+            MeasuredButtpadDropM = 0.050, // upper-pocket 3D Mosin drop-comb measurement!
             MeasuredMuzzleDistM = 1.046,
             TotalErgonomics = 20.0,
         };
@@ -3254,5 +3257,117 @@ internal static class Program
             $"Sawed-off 220mm Obrez fireball blast must jolt camera strongly (>1.25d): shock={obrezShot.shock:F2}d");
 
         Console.WriteLine($"[PASS] Mosin BoltAction & Obrez: Carbine flip={carbShot.flip:F2}d climb={carbShot.climb:F2}d Z={carbShot.zMm:F0}mm shock={carbShot.shock:F2}d | Obrez(220mm NoStock) flip={obrezShot.flip:F1}d climb={obrezShot.climb:F2}d Z={obrezShot.zMm:F0}mm shock={obrezShot.shock:F2}d!");
+    }
+
+    private static void RunStage4RuntimeAndGeometryTests()
+    {
+        // A. AirborneDebouncer: rejects stair/curb micro-hops, triggers immediately on jump, resets on ground/mount
+        AirborneDebouncer deb = default;
+        for (int i = 0; i < 6; i++)
+        {
+            bool air = deb.Update(isGrounded: false, isMounted: false, verticalSpeedMps: 0.45, dtSeconds: 0.02);
+            Assert(!air, $"Brief 120ms curb/stair micro-hop tick {i + 1} must NOT trigger IsAirborne");
+        }
+        // Grounded frame resets timer immediately
+        Assert(!deb.Update(isGrounded: true, isMounted: false, verticalSpeedMps: 0.0, dtSeconds: 0.02), "Grounded resets AirborneDebouncer");
+        AssertNear(deb.OffGroundTimerS, 0.0, 1e-12, "Grounded zeroes OffGroundTimerS");
+        // True jump velocity (> 1.25 m/s) triggers immediately on frame 1
+        Assert(deb.Update(isGrounded: false, isMounted: false, verticalSpeedMps: 3.1, dtSeconds: 0.02),
+            "True jump (vy=3.1 m/s) must trigger IsAirborne on frame 1");
+        // Mounted state clears airborne even if controller reports ungrounded
+        Assert(!deb.Update(isGrounded: false, isMounted: true, verticalSpeedMps: 2.0, dtSeconds: 0.02),
+            "Mounted state must clear IsAirborne");
+        // Sustained off-ground >= 0.16s triggers even at low vertical speed
+        deb.Reset();
+        bool triggered = false;
+        for (int i = 0; i < 10; i++)
+            triggered = deb.Update(isGrounded: false, isMounted: false, verticalSpeedMps: -0.6, dtSeconds: 0.02);
+        Assert(triggered, "Sustained 200ms off-ground must trigger IsAirborne");
+
+        // B. LeanFrameRotation: orthogonality, exact sign, camera-up roll extraction, and zero pitch-shock feedback
+        double leanRight = 15.0 * SafeMath.DegToRad;
+        LeanFrameRotation.WeaponToWorld(10.0, 0.0, leanRight, out double wUp, out double wRight);
+        AssertNear(wUp, 10.0 * Math.Cos(leanRight), 1e-9, "Right lean weapon-up -> worldUp");
+        AssertNear(wRight, 10.0 * Math.Sin(leanRight), 1e-9, "Right lean weapon-up -> +worldRight");
+        LeanFrameRotation.WorldToWeapon(wUp, wRight, leanRight, out double backUp, out double backRight);
+        AssertNear(backUp, 10.0, 1e-9, "WorldToWeapon round-trip up");
+        AssertNear(backRight, 0.0, 1e-9, "WorldToWeapon round-trip right");
+
+        // Diagonal counter-pull while leaning right must unwind pure weapon pitch with zero spurious yaw unwind!
+        var (m4Spec, m4Ammo, m4Mods) = MakeM4A1();
+        var simLean = new RecoilSimulator(m4Spec, m4Ammo, m4Mods, seed: 77);
+        simLean.Assists.CameraClimbScale = 0.0; // full hand-unwind mode to verify exact leaned mouse routing
+        simLean.Assists.CompensationAware = true;
+        for (int s = 0; s < 5; s++)
+        {
+            simLean.FireShot();
+            for (int i = 0; i < 8; i++) simLean.Step(0.01, isTriggerHeld: true);
+        }
+        double pitchBeforeUnwind = simLean.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+        // Player pulls diagonally down-left in world horizon (-1.5 deg along leaned weapon-up)
+        LeanFrameRotation.WeaponToWorld(-1.5, 0.0, leanRight, out double worldPullUp, out double worldPullRight);
+        LeanFrameRotation.WorldToWeapon(worldPullUp, worldPullRight, leanRight, out double weapPullUp, out double weapPullRight);
+        simLean.FilterExternalMouseInput(weapPullUp, weapPullRight, out double weapCamUp, out double weapCamRight);
+        AssertNear(weapPullUp, -1.5, 1e-9, "Leaned diagonal pull aligns to pure weapon pitch down");
+        AssertNear(weapPullRight, 0.0, 1e-9, "Leaned diagonal pull has zero spurious weapon yaw");
+        Assert(Math.Abs(simLean.LastMouseUnwoundPitchDeg) > 0.25 && Math.Abs(simLean.LastMouseUnwoundYawDeg) < 1e-6,
+            $"Leaned counter-pull must unwind weapon pitch only (unwound P={simLean.LastMouseUnwoundPitchDeg:F3}, Y={simLean.LastMouseUnwoundYawDeg:F3}, preP={pitchBeforeUnwind:F2})");
+        LeanFrameRotation.WeaponToWorld(weapCamUp, weapCamRight, leanRight, out _, out _);
+
+        // Camera-up roll extraction
+        Assert(LeanFrameRotation.TryComputeCameraRollRad(0, 1, 0, 0, 0, 1, out double levelRoll) && levelRoll == 0.0,
+            "Level camera must have 0 roll");
+        double bobRad = 0.6 * SafeMath.DegToRad;
+        Assert(LeanFrameRotation.TryComputeCameraRollRad(Math.Sin(bobRad), Math.Cos(bobRad), 0, 0, 0, 1, out double bobRoll) && bobRoll == 0.0,
+            "Sub-1 deg walking head-bob must stay in deadzone");
+        Assert(LeanFrameRotation.TryComputeCameraRollRad(Math.Sin(leanRight), Math.Cos(leanRight), 0, 0, 0, 1, out double rightRoll),
+            "Right-lean camera-up must succeed");
+        AssertNear(rightRoll, leanRight, 1e-9, "Right-lean camera-up roll (+15 deg)");
+        Assert(LeanFrameRotation.TryComputeCameraRollRad(-Math.Sin(leanRight), Math.Cos(leanRight), 0, 0, 0, 1, out double leftRoll),
+            "Left-lean camera-up must succeed");
+        AssertNear(leftRoll, -leanRight, 1e-9, "Left-lean camera-up roll (-15 deg)");
+        // Pure pitch cheek shock (20 deg pitch up) must produce strictly 0 roll (zero feedback loop!)
+        double shockPitch = 20.0 * SafeMath.DegToRad;
+        Assert(LeanFrameRotation.TryComputeCameraRollRad(0, Math.Cos(shockPitch), -Math.Sin(shockPitch), 0, Math.Sin(shockPitch), Math.Cos(shockPitch), out double shockRoll)
+            && Math.Abs(shockRoll) < 1e-9, "Pure camera pitch shock must produce 0 roll feedback");
+        // Gimbal pole (>70 deg straight up) returns false cleanly
+        Assert(!LeanFrameRotation.TryComputeCameraRollRad(0, 0.1, -0.995, 0, 0.995, 0.1, out _),
+            "Zenith gimbal pole must return false for graceful fallback");
+
+        // C. Base receiver 3D centroid (HasMeasuredReceiver) shifts CoM and roll inertia authentically
+        var m4DefRec = MakeM4A1().Item3;
+        m4DefRec.Mass3D = new MassDistribution3D(
+            measuredModCount: 2, fixedModMassKg: 1.0,
+            sumMx: 0.0, sumMy: 0.0, sumMz: 0.50,
+            sumMxx: 0.0, sumMyy: 0.0, sumMzz: 0.30,
+            magX: 0.0, magY: -0.07, magZ: 0.34,
+            receiverZ: 0.30, aboveBoreMassKg: 0.0, belowBoreMassKg: 0.0, offAxisMassKg: 0.0,
+            hasMeasuredReceiver: false);
+        var m4HighRec = MakeM4A1().Item3;
+        m4HighRec.Mass3D = new MassDistribution3D(
+            measuredModCount: 2, fixedModMassKg: 1.0,
+            sumMx: 0.0, sumMy: 0.0, sumMz: 0.50,
+            sumMxx: 0.0, sumMyy: 0.0, sumMzz: 0.30,
+            magX: 0.0, magY: -0.07, magZ: 0.34,
+            receiverZ: 0.28, aboveBoreMassKg: 0.0, belowBoreMassKg: 0.0, offAxisMassKg: 0.0,
+            hasMeasuredReceiver: true, receiverX: 0.015, receiverY: 0.030);
+        var snapDefRec = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4DefRec);
+        var snapHighRec = PhysicsSynthesizer.Synthesize(m4Spec, m4Ammo, m4HighRec);
+        Assert(snapHighRec.ComYMeters > snapDefRec.ComYMeters + 0.015 && snapHighRec.ComXMeters > 0.005,
+            $"Measured receiver centroid must shift true 3D CoM (defY={snapDefRec.ComYMeters:F4}, highY={snapHighRec.ComYMeters:F4}, highX={snapHighRec.ComXMeters:F4})");
+
+        // D. Third-party mod-pack guard assertions (WTT-Armory SVD, Barrett M107A1, HK XM8 end cap)
+        Assert(PartClassificationRules.IsPistolGripThumbholeStock(false, "SVD Wooden Stock", false, -24.0),
+            "WTT SVD Wooden Stock (PistolGrip parent, -24% rec) must classify as thumbhole stock");
+        Assert(!PartClassificationRules.IsPistolGripThumbholeStock(false, "SVD buffer tube adapter system", false, 0.0),
+            "WTT SVD buffer tube adapter must NOT classify as thumbhole stock");
+        Assert(!PartClassificationRules.IsPistolGripThumbholeStock(false, "AR-15 standard pistol grip", false, -2.0),
+            "Ordinary pistol grip must NOT classify as thumbhole stock");
+        Assert(PartClassificationRules.IsRubberButtpad("Barrett M107A1 recoil reducing stock attachment"),
+            "Barrett M107A1 recoil reducing stock attachment must classify as RubberButtpad");
+        Assert(PartClassificationRules.IsNonButtstockAccessoryOrGrip("HK XM8 polymer end cap (FDE)"),
+            "HK XM8 polymer end cap must classify as non-buttstock accessory");
+
+        Console.WriteLine($"[PASS] Stage 4 runtime & 3D rig: AirborneDebounce, LeanFrameRotation (+/-15d, 0 pitch feedback), Receiver3D CoM, & Mod-Pack Guards!");
     }
 }
