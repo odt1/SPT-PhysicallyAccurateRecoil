@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Physically Accurate Recoil (PAR) - 3D Physics vs Vanilla Interactive Visualizer</title>
+<title>Physically Accurate Recoil v0.1.0-beta.1 - 3D Physics vs Vanilla Interactive Visualizer</title>
 <style>
   :root {
+    --ui-scale: 1;
     --bg: #0b0f17;
     --panel: #111827;
     --panel2: #0e1420;
@@ -26,11 +27,12 @@
     --van: #7f8ea6;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: calc(13px * var(--ui-scale)); }
   body {
     background: var(--bg);
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-    font-size: 13px;
+    font-size: 1rem;
     line-height: 1.4;
     overflow-x: hidden;
   }
@@ -39,38 +41,68 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 12px 18px;
+    gap: 0.85rem;
+    padding: 0.85rem 1.3rem;
     background: #080c13;
     border-bottom: 1px solid var(--border);
   }
-  header h1 { font-size: 16px; letter-spacing: 0.5px; color: #f8fafc; }
+  header h1 { font-size: 1.24rem; letter-spacing: 0.4px; color: #f8fafc; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.45rem; }
   header h1 span { color: var(--com); }
-  .sub { font-size: 12px; color: var(--muted); }
-  .top-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ver-badge {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.16);
+    border: 1px solid rgba(96, 165, 250, 0.35);
+    border-radius: 999px;
+    padding: 0.08rem 0.55rem;
+    letter-spacing: 0.3px;
+  }
+  .sub { font-size: 0.9rem; color: var(--muted); margin-top: 0.15rem; }
+  .top-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: center; }
   button, select {
     background: #1a2438;
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 6px 10px;
-    font-size: 12px;
+    padding: 0.42rem 0.72rem;
+    font-size: 0.92rem;
     cursor: pointer;
-    transition: background 0.12s, border-color 0.12s;
+    transition: background 0.12s, border-color 0.12s, box-shadow 0.12s;
   }
   button:hover, select:hover { background: #23314d; border-color: rgba(148, 184, 240, 0.45); }
   button.primary { background: #d97706; border-color: #f59e0b; color: #090d14; font-weight: 700; }
   button.primary:hover { background: #f59e0b; }
   button.fire-btn { background: #dc2626; border-color: #f87171; color: #fff; font-weight: 700; }
   button.fire-btn:hover { background: #ef4444; }
+  button.const-on {
+    background: #b91c1c;
+    border-color: #fca5a5;
+    color: #fff;
+    font-weight: 700;
+    box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.32);
+  }
   button.active { background: #294066; border-color: var(--barrel); color: #fff; font-weight: 600; }
+  .ui-scale-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: #131c2e;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.28rem 0.55rem;
+    font-size: 0.86rem;
+    color: #cbd5e1;
+  }
+  .ui-scale-box input[type="range"] { width: calc(64px * var(--ui-scale)); accent-color: var(--com); }
+  .ui-scale-box span { color: var(--com); font-weight: 700; font-variant-numeric: tabular-nums; min-width: 2.7rem; text-align: right; }
 
   .layout {
     display: grid;
-    grid-template-columns: 315px 1fr 310px;
-    gap: 10px;
-    padding: 10px;
-    min-height: calc(100vh - 58px);
+    grid-template-columns: calc(325px * var(--ui-scale)) 1fr calc(320px * var(--ui-scale));
+    gap: 0.75rem;
+    padding: 0.75rem;
+    min-height: calc(100vh - 4.6rem);
   }
   @media (max-width: 1180px) {
     .layout { grid-template-columns: 1fr; }
@@ -79,36 +111,90 @@
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 11px;
+    padding: 0.85rem;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 0.75rem;
   }
   .sec-title {
-    font-size: 11px;
+    font-size: 0.84rem;
     font-weight: 700;
     letter-spacing: 0.7px;
     text-transform: uppercase;
     color: #9bb4d8;
     border-bottom: 1px solid var(--border);
-    padding-bottom: 4px;
-    margin-bottom: 4px;
+    padding-bottom: 0.3rem;
+    margin-bottom: 0.32rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
   }
   .ctrl-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 5px;
+    gap: 0.55rem;
+    margin-bottom: 0.38rem;
   }
-  .ctrl-row label { color: #cbd5e1; font-size: 12px; }
-  .ctrl-row select { width: 162px; padding: 4px 7px; }
-  .ctrl-row input[type="range"] { width: 128px; accent-color: var(--com); }
-  .val { font-variant-numeric: tabular-nums; color: var(--com); font-weight: 600; font-size: 11px; min-width: 44px; text-align: right; }
+  .ctrl-row label {
+    color: #cbd5e1;
+    font-size: 0.92rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+  }
+  .ctrl-row select { width: calc(164px * var(--ui-scale)); padding: 0.28rem 0.5rem; }
+  .ctrl-row input[type="range"] { width: calc(122px * var(--ui-scale)); accent-color: var(--com); }
+  .val { font-variant-numeric: tabular-nums; color: var(--com); font-weight: 600; font-size: 0.86rem; min-width: 3.3rem; text-align: right; }
 
-  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-  .btn-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
-  .btn-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .info-tip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.05rem;
+    height: 1.05rem;
+    border-radius: 50%;
+    border: 1px solid rgba(148, 184, 240, 0.45);
+    background: rgba(56, 189, 248, 0.12);
+    color: #93c5fd;
+    font-size: 0.72rem;
+    font-weight: 700;
+    font-style: italic;
+    font-family: Georgia, serif;
+    cursor: help;
+    flex-shrink: 0;
+    user-select: none;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .info-tip:hover, .info-tip:focus {
+    background: rgba(245, 158, 11, 0.28);
+    border-color: var(--com);
+    color: #fde68a;
+    outline: none;
+  }
+  #floatTip {
+    position: fixed;
+    z-index: 9999;
+    max-width: calc(290px * var(--ui-scale));
+    padding: 0.55rem 0.72rem;
+    border-radius: 7px;
+    background: rgba(9, 14, 24, 0.97);
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    color: #e6edf7;
+    font-size: 0.86rem;
+    line-height: 1.42;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(3px);
+    transition: opacity 0.1s ease, transform 0.1s ease;
+  }
+  #floatTip.show { opacity: 1; transform: translateY(0); }
+
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.38rem; }
+  .btn-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.38rem; }
+  .btn-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.32rem; }
 
   .viewport-wrap {
     position: relative;
@@ -124,8 +210,8 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    padding: 8px 10px;
+    gap: 0.45rem;
+    padding: 0.58rem 0.75rem;
     background: rgba(8, 12, 20, 0.85);
     border-bottom: 1px solid var(--border);
   }
@@ -136,71 +222,85 @@
     position: absolute;
     left: 10px;
     top: 8px;
-    font-size: 11px;
-    color: rgba(190, 210, 240, 0.72);
+    font-size: 0.85rem;
+    color: rgba(190, 210, 240, 0.76);
     pointer-events: none;
-    background: rgba(8, 12, 20, 0.65);
-    padding: 3px 7px;
+    background: rgba(8, 12, 20, 0.68);
+    padding: 0.22rem 0.55rem;
     border-radius: 4px;
   }
   .legend-bar {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
-    padding: 7px 10px;
+    gap: 0.7rem;
+    padding: 0.55rem 0.75rem;
     background: rgba(8, 12, 20, 0.90);
     border-top: 1px solid var(--border);
-    font-size: 11px;
+    font-size: 0.85rem;
   }
-  .leg { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
+  .leg { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; user-select: none; }
   .leg input { accent-color: var(--com); margin: 0; }
-  .sw { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+  .sw { width: 0.7rem; height: 0.7rem; border-radius: 2px; display: inline-block; }
 
-  .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
   .card {
     background: var(--panel2);
     border: 1px solid var(--border);
     border-radius: 6px;
-    padding: 7px 8px;
+    padding: 0.52rem 0.6rem;
   }
-  .card .k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
-  .card .v { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 1px; }
-  .card .s { font-size: 10px; color: var(--muted); }
+  .card .k { font-size: 0.76rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+  .card .v { font-size: 1.06rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 1px; }
+  .card .s { font-size: 0.77rem; color: var(--muted); }
   .good { color: var(--keel); }
   .warn { color: var(--com); }
   .bad { color: var(--above); }
 
-  .bar-row { margin-bottom: 6px; }
-  .bar-head { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 2px; }
-  .bar-track { height: 8px; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden; }
+  .bar-row { margin-bottom: 0.45rem; }
+  .bar-head { display: flex; justify-content: space-between; font-size: 0.84rem; margin-bottom: 0.16rem; }
+  .bar-track { height: 0.62rem; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden; }
   .bar-fill { height: 100%; border-radius: 4px; transition: width 0.08s; }
 
-  canvas.mini { width: 100%; height: 175px; background: #070b12; border: 1px solid var(--border); border-radius: 6px; display: block; }
-  canvas.wave { width: 100%; height: 96px; background: #070b12; border: 1px solid var(--border); border-radius: 6px; display: block; }
+  .spray-scale-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.35rem;
+    font-size: 0.84rem;
+    color: #cbd5e1;
+  }
+  .spray-scale-row label { display: inline-flex; align-items: center; gap: 0.3rem; }
+  .spray-scale-row input[type="range"] { flex: 1; max-width: calc(130px * var(--ui-scale)); accent-color: var(--com); }
+
+  canvas.mini { width: 100%; height: calc(182px * var(--ui-scale)); background: #070b12; border: 1px solid var(--border); border-radius: 6px; display: block; }
+  canvas.wave { width: 100%; height: calc(96px * var(--ui-scale)); background: #070b12; border: 1px solid var(--border); border-radius: 6px; display: block; }
 
   .diff-box {
     background: #0c1322;
     border: 1px solid rgba(245, 158, 11, 0.35);
     border-radius: 6px;
-    padding: 8px 9px;
-    font-size: 11.5px;
+    padding: 0.6rem 0.7rem;
+    font-size: 0.88rem;
     color: #d6e1f2;
   }
   .diff-box b { color: var(--com); }
-  .diff-box ul { margin-left: 15px; margin-top: 4px; }
-  .diff-box li { margin-bottom: 3px; }
+  .diff-box ul { margin-left: 1.15rem; margin-top: 0.3rem; }
+  .diff-box li { margin-bottom: 0.22rem; }
 </style>
 </head>
 <body>
+<div id="floatTip" role="tooltip"></div>
 <header>
   <div>
-    <h1><span>PAR</span> 3D Physics vs Vanilla EFT Visualizer</h1>
-    <div class="sub">Interactive 3-stage momentum, 3D Center of Mass, bore-centered forces, top-heavy roll, torque arm stamina, and directional walk recoil demo</div>
+    <h1><span>Physically Accurate Recoil</span> <span class="ver-badge">v0.1.0-beta.1</span> 3D Physics vs Vanilla Visualizer</h1>
+    <div class="sub">Interactive 3-stage momentum, 3D Center of Mass, bore-centered forces, canted 45° recoil rotation, top-heavy roll, torque arm stamina, and directional walk recoil demo</div>
   </div>
   <div class="top-actions">
     <button id="btnFireSingle" class="primary">Fire 1 Shot (Space)</button>
     <button id="btnFireBurst" class="fire-btn">Hold Full-Auto (F)</button>
-    <button id="btnReset">Reset Aim & Stamina (R)</button>
+    <button id="btnConstFire" title="Toggle hands-free continuous firing (C)">Constant Fire: OFF (C)</button>
+    <button id="btnReset">Reset Aim &amp; Stamina (R)</button>
     <select id="selSpeed" title="Simulation playback speed">
       <option value="1">Speed: 1.0x Real-Time</option>
       <option value="0.5" selected>Speed: 0.5x Half Speed</option>
@@ -208,6 +308,11 @@
       <option value="0.10">Speed: 0.10x Ultra Slow-Mo</option>
       <option value="0.04">Speed: 0.04x Frame Study</option>
     </select>
+    <div class="ui-scale-box">
+      <label for="rngUiScale" style="display:inline-flex;align-items:center;gap:0.25rem;">UI <span class="info-tip" tabindex="0" data-tip="Scales text, controls, and telemetry panels smoothly for 1080p, 1440p, or 4K monitors while keeping the 3D canvas razor sharp.">i</span></label>
+      <input id="rngUiScale" type="range" min="80" max="145" step="5" value="100" />
+      <span id="valUiScale">100%</span>
+    </div>
   </div>
 </header>
 
@@ -215,8 +320,11 @@
   <!-- LEFT CONTROLS -->
   <div class="panel">
     <div>
-      <div class="sec-title">1. Weapon Presets (Real Hideout Builds)</div>
-      <select id="selPreset" style="width:100%; margin-bottom:6px;">
+      <div class="sec-title">
+        <span>1. Weapon Presets</span>
+        <span class="info-tip" tabindex="0" data-tip="Pick a real build to see how weight, caliber, cycling action, and attachment placement behave in 3D. Every slider below stays live so you can remix any preset.">i</span>
+      </div>
+      <select id="selPreset" style="width:100%; margin-bottom:0.4rem;">
         <option value="m4">M4A1 5.56 (3.8 kg DI Carbine)</option>
         <option value="m700_tower">M700 8.2 kg (2.43 kg Optic Tower!)</option>
         <option value="pkm_raw">Unmodded PKM 11.5 kg (7.62x54R LMG)</option>
@@ -225,13 +333,17 @@
         <option value="spear_4fl">SPEAR 6.8 (4 Stacked Flashlights!)</option>
         <option value="vector45">KRISS Vector .45 (Redirected Bolt)</option>
         <option value="ash12">ASh-12 12.7x55 (8.5 kg Bullpup)</option>
+        <option value="asval">AS VAL 9x39 (3.25 kg Integral Suppressor)</option>
+        <option value="aks74u_fold">AKS-74U 5.45 (Folded Stock SBR)</option>
+        <option value="deagle50">Desert Eagle L5 .50 AE (1.85 kg Magnum Pistol)</option>
+        <option value="ct_m200">CT M200 .408 (16.2 kg Anti-Materiel Rifle!)</option>
         <option value="obrez">Obrez 12g Slug (2.2 kg, 80.5 J!)</option>
       </select>
     </div>
 
     <div>
-      <div class="sec-title">2. Attachments & 3D Rig Placement</div>
-      <div class="ctrl-row"><label>Muzzle Device</label>
+      <div class="sec-title">2. Attachments &amp; 3D Rig Placement</div>
+      <div class="ctrl-row"><label>Muzzle Device <span class="info-tip" tabindex="0" data-tip="Redirects high-pressure gas leaving the barrel. Brakes vent sideways to cut kick hard; compensators push the muzzle down; baffled cans soften kick but add gas backpressure (harder bolt slam); flow-through cans keep backpressure low.">i</span></label>
         <select id="selMuzzle">
           <option value="bare">Bare / Flash Hider (-2%)</option>
           <option value="brake">Multi-Chamber Brake (-30%)</option>
@@ -240,29 +352,29 @@
           <option value="flow">Flow-Through Can (Low BP)</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>Stock / Pivot</label>
+      <div class="ctrl-row"><label>Stock / Pivot <span class="info-tip" tabindex="0" data-tip="Sets how low your shoulder sits below the bore line (lever arm h). Inline stocks put your shoulder straight behind the barrel for flat recoil; drop-comb stocks sit lower and flip more; folded/no stock drops control to your wrists.">i</span></label>
         <select id="selStock">
           <option value="inline">Inline AR/Tube (h=19mm)</option>
           <option value="drop">Drop-Comb Wood (h=28mm)</option>
           <option value="folded">Folded / No Stock (h=42mm)</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>Foregrip Style</label>
+      <div class="ctrl-row"><label>Foregrip Style <span class="info-tip" tabindex="0" data-tip="Shapes how your support hand braces the rifle. Vertical grips fight upward climb; angled grips calm horizontal wobble; the 45-degree canted B-25U tilts off the left rail to tame both shoulder drift and barrel roll.">i</span></label>
         <select id="selGrip">
           <option value="none">Bare Handguard</option>
           <option value="vertical">Vertical (Pitch Lock)</option>
           <option value="angled">Angled (Yaw Steadiness)</option>
-          <option value="canted">Canted 45 (B-25U Anti-Drift)</option>
+          <option value="canted">Canted 45° (B-25U Anti-Drift)</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>Top Optic Stack</label>
+      <div class="ctrl-row"><label>Top Optic Stack <span class="info-tip" tabindex="0" data-tip="High-mounted scopes lift the 3D Center of Mass above the bore axis. Stacking heavy optics creates top-heavy roll wobble when turning and drains arm stamina faster offhand.">i</span></label>
         <select id="selOptic">
           <option value="none">Iron / Micro Dot (0.15 kg)</option>
           <option value="lpvo">LPVO + Rings (0.95 kg)</option>
           <option value="tower">2.43 kg Stacked Tower (+12cm Y!)</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>Side-Rail Lights/Lasers</label>
+      <div class="ctrl-row"><label>Side-Rail Lights/Lasers <span class="info-tip" tabindex="0" data-tip="Adds real front-end rail mass. Loading only the right rail shifts CoM sideways and pulls the muzzle off-axis every shot; stacking lights on both sides adds front clutter and sway (never free recoil reduction).">i</span></label>
         <select id="selLights">
           <option value="none">Clean Rail (0 kg)</option>
           <option value="one">1x LAM Laser (0.22 kg)</option>
@@ -270,21 +382,21 @@
           <option value="bal4">4x Flashlights (2L+2R Clutter)</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>Under-Bore Keel</label>
+      <div class="ctrl-row"><label>Under-Bore Keel <span class="info-tip" tabindex="0" data-tip="Heavy magazines or belt boxes hanging underneath the barrel act like a boat keel, lowering the Center of Mass and naturally steadying barrel roll.">i</span></label>
         <select id="selKeel">
           <option value="std">Standard Mag</option>
           <option value="heavy">Heavy Drum / Under-Bore (+1.4 kg)</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>Stock Length (LOP)</label>
+      <div class="ctrl-row"><label>Stock Length (LOP) <span class="info-tip" tabindex="0" data-tip="Distance from buttpad to pistol grip (Length of Pull). Too short cramps your trigger elbow and bumps cheek shock; too long slows ADS lift and stretches your support arm forward.">i</span></label>
         <input id="rngLop" type="range" min="18" max="42" step="1" value="28" />
         <span id="valLop" class="val">28 cm</span>
       </div>
-      <div class="ctrl-row"><label>Support Reach</label>
+      <div class="ctrl-row"><label>Support Reach <span class="info-tip" tabindex="0" data-tip="How far forward your left hand grips the handguard. Reaching farther out adds leverage against muzzle rise, until your arm locks near 180° (over-extended) and loses stability and stamina.">i</span></label>
         <input id="rngReach" type="range" min="16" max="46" step="1" value="28" />
         <span id="valReach" class="val">28 cm</span>
       </div>
-      <div class="ctrl-row"><label>Gas Block / Buffer</label>
+      <div class="ctrl-row"><label>Gas Block / Buffer <span class="info-tip" tabindex="0" data-tip="Restricting excess gas and adding a hydraulic buffer softens the bolt carrier's rear impact (Stage 2) and forward return tap (Stage 3).">i</span></label>
         <select id="selGas">
           <option value="std">Standard Cycling</option>
           <option value="tuned">Adj. Gas Block + Hydraulic Buffer</option>
@@ -293,8 +405,8 @@
     </div>
 
     <div>
-      <div class="sec-title">3. Stance, Aim & Movement</div>
-      <div class="ctrl-row"><label>Stance</label>
+      <div class="sec-title">3. Stance, Aim &amp; Movement</div>
+      <div class="ctrl-row"><label>Stance <span class="info-tip" tabindex="0" data-tip="Standing offhand bears 100% of gun weight and cantilever torque. Crouching braces against your knee; Prone and Bipod offload gravity into the ground so heavy rifles and LMGs settle cleanly.">i</span></label>
         <select id="selStance">
           <option value="standing">Standing Offhand</option>
           <option value="crouched">Crouched (0.45x Gravity)</option>
@@ -302,20 +414,21 @@
           <option value="bipod">Mounted / Bipod (Locked)</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>Shoulder</label>
+      <div class="ctrl-row"><label>Shoulder <span class="info-tip" tabindex="0" data-tip="Swaps the buttstock into your left shoulder pocket while keeping hands on the same grips, mirroring lateral drift and shifting both arms' IK angles.">i</span></label>
         <select id="selShoulder">
           <option value="right">Right Shoulder (Basic)</option>
           <option value="left">Left Shoulder (Swapped)</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>Aim Mode</label>
+      <div class="ctrl-row"><label>Aim Mode <span class="info-tip" tabindex="0" data-tip="ADS locks the stock and cheek weld. ADS 45° Canted rolls the rifle 45° counter-clockwise so upward bore recoil kicks diagonally up-left in world space. Hip-Fire drops cheek support (lasers give zero magic recoil buffs in PAR).">i</span></label>
         <select id="selAim">
           <option value="ads">ADS (Shouldered)</option>
+          <option value="ads_canted45">ADS (Canted 45° Sight!)</option>
           <option value="hip_off">Hip-Fire (Laser OFF)</option>
           <option value="hip_laser">Hip-Fire (Laser ON!)</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>Movement</label>
+      <div class="ctrl-row"><label>Movement <span class="info-tip" tabindex="0" data-tip="Walking forward pushes against rearward recoil thrust (heavy full-auto slows your advance); backpedaling rocks you backward over your heels; strafing widens horizontal scatter.">i</span></label>
         <select id="selMove">
           <option value="still">Stationary</option>
           <option value="fwd">Walking Forward (Thrust Drag)</option>
@@ -323,15 +436,15 @@
           <option value="strafe">Strafing Sideways (Yaw Scatter)</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>Dyn. Fire Stamina</label>
+      <div class="ctrl-row"><label>Dyn. Fire Stamina <span class="info-tip" tabindex="0" data-tip="Multiplier on per-shot arm stamina drain from free recoil energy and offhand balance torque. Protected by a 10% soft floor so shooting alone never fully empties arm stamina.">i</span></label>
         <input id="rngFireStam" type="range" min="0" max="3" step="0.1" value="1.0" />
         <span id="valFireStam" class="val">1.0x</span>
       </div>
     </div>
 
     <div>
-      <div class="sec-title">4. Control Assists &amp; Pull-Down (PAR vs Vanilla)</div>
-      <div class="ctrl-row"><label>PAR Control Preset</label>
+      <div class="sec-title">4. Control Assists &amp; Pull-Down</div>
+      <div class="ctrl-row"><label>Control Preset <span class="info-tip" tabindex="0" data-tip="Pure Physics (0%/0%) is 100% manual control like CS with zero game fighting your mouse. Hybrid and Classic Assist blend in optional post-reaction auto-compensation and post-burst return.">i</span></label>
         <select id="selAssistPreset">
           <option value="cs" selected>Pure Physics (CS: 0% / 0%)</option>
           <option value="hybrid">Hybrid (50% Rec / 30% Comp)</option>
@@ -339,15 +452,15 @@
           <option value="custom">Custom</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>PAR Auto-Recovery</label>
+      <div class="ctrl-row"><label>Auto-Recovery <span class="info-tip" tabindex="0" data-tip="How strongly the character automatically lowers the barrel back toward your starting aim after you stop firing (0% = stay where recoil took you).">i</span></label>
         <input id="rngAutoRec" type="range" min="0" max="100" step="5" value="0" />
         <span id="valAutoRec" class="val">0%</span>
       </div>
-      <div class="ctrl-row"><label>PAR In-Burst Comp</label>
+      <div class="ctrl-row"><label>In-Burst Comp <span class="info-tip" tabindex="0" data-tip="Optional automatic recoil push-down that kicks in only after human reaction delay (~140 ms), leaving Shot 1 completely untouched.">i</span></label>
         <input id="rngAutoComp" type="range" min="0" max="100" step="5" value="0" />
         <span id="valAutoComp" class="val">0%</span>
       </div>
-      <div class="ctrl-row"><label>PAR Sim Pull-Down</label>
+      <div class="ctrl-row"><label>Sim Pull-Down <span class="info-tip" tabindex="0" data-tip="Simulates a player actively dragging the mouse down during bursts in PAR so you can compare controlled sprays against Vanilla's built-in auto-comp.">i</span></label>
         <select id="selPullDown">
           <option value="0" selected>None (0% - Raw Climb)</option>
           <option value="0.55">Light Pull (55%)</option>
@@ -355,15 +468,15 @@
           <option value="1.0">Full Counter-Pull (100%)</option>
         </select>
       </div>
-      <div class="ctrl-row"><label>Aim Reset Mode</label>
+      <div class="ctrl-row"><label>Aim Reset Mode <span class="info-tip" tabindex="0" data-tip="Auto Re-Center (default) smoothly resets aim after each burst for easy A/B comparisons. System Native shows raw persistent climb vs Vanilla's spring return; Freeze locks final aim on screen.">i</span></label>
         <select id="selAimReset">
-          <option value="native" selected>System Native (PAR vs Vanilla)</option>
-          <option value="recenter">Auto Re-Center Between Bursts</option>
+          <option value="recenter" selected>Auto Re-Center Between Bursts</option>
+          <option value="native">System Native (PAR vs Vanilla)</option>
           <option value="hold">Freeze Final Aim (No Reset)</option>
         </select>
       </div>
       <div class="ctrl-row">
-        <label class="leg" style="font-size:12px;"><input type="checkbox" id="chkCompAware" checked /> Comp-Aware Mouse (prevents floor dive)</label>
+        <label class="leg" style="font-size:0.9rem;"><input type="checkbox" id="chkCompAware" checked /> Comp-Aware Mouse <span class="info-tip" tabindex="0" data-tip="Tracks how much climb you already pulled down manually so Auto-Recovery never double-pulls your crosshair into the floor when a burst ends.">i</span></label>
       </div>
     </div>
 
@@ -376,18 +489,18 @@
       <div class="btn-grid-3" style="width:auto;">
         <button id="modeSplit" class="active">Split: PAR vs Vanilla</button>
         <button id="modePar">PAR 3D Only</button>
-        <button id="modeVan">Vanilla EFT Only</button>
+        <button id="modeVan">Vanilla Only</button>
       </div>
       <div class="btn-grid-4" style="width:auto;">
         <button class="camBtn active" data-cam="iso">3/4 Rig</button>
         <button class="camBtn" data-cam="side">Side (h / BCG)</button>
-        <button class="camBtn" data-cam="rear">Rear (Roll)</button>
+        <button class="camBtn" data-cam="rear">Rear (Roll / 45°)</button>
         <button class="camBtn" data-cam="top">Top (Yaw)</button>
       </div>
     </div>
     <div class="canvas-box">
       <canvas id="view3d"></canvas>
-      <div class="vp-hint">Drag to orbit 3D · Scroll to zoom · Space = 1 shot · Hold F = full-auto</div>
+      <div class="vp-hint">Drag to orbit 3D · Scroll to zoom · Space = 1 shot · Hold F = auto · C = constant fire · R = reset</div>
     </div>
     <div class="legend-bar">
       <label class="leg"><input type="checkbox" id="chkBullet" checked /><span class="sw" style="background:var(--bullet)"></span>Bullet (p_b)</label>
@@ -404,7 +517,7 @@
   <!-- RIGHT TELEMETRY -->
   <div class="panel">
     <div>
-      <div class="sec-title">Live 3D Rigid-Body Telemetry (PAR)</div>
+      <div class="sec-title">Live 3D Rigid-Body Telemetry</div>
       <div class="metric-grid">
         <div class="card"><div class="k">Total Impulse</div><div class="v" id="mImp">-</div><div class="s" id="mImpSub">-</div></div>
         <div class="card"><div class="k">3D Inertia</div><div class="v" id="mInert">-</div><div class="s" id="mInertSub">-</div></div>
@@ -434,12 +547,23 @@
     </div>
 
     <div>
-      <div class="sec-title">2D Muzzle Path: PAR (Amber) vs Vanilla (Gray)</div>
-      <canvas id="sprayCanvas" class="mini" width="286" height="175"></canvas>
+      <div class="sec-title">
+        <span>2D Muzzle Path: PAR vs Vanilla</span>
+        <span class="info-tip" tabindex="0" data-tip="World-horizon aim trace: Amber = PAR, Gray = Vanilla. In ADS Canted 45° mode, PAR kicks diagonally up-left along the rolled barrel while Vanilla ignores the tilt.">i</span>
+      </div>
+      <div class="spray-scale-row">
+        <label for="rngSprayScale">Plot Scale</label>
+        <input id="rngSprayScale" type="range" min="0.25" max="3.0" step="0.05" value="1.0" />
+        <span id="valSprayScale" class="val">1.00x</span>
+      </div>
+      <canvas id="sprayCanvas" class="mini" width="286" height="182"></canvas>
     </div>
 
     <div>
-      <div class="sec-title">3-Stage Impulse Wave (S1 Gas · S2 BCG · S3 Return)</div>
+      <div class="sec-title">
+        <span>3-Stage Impulse Wave</span>
+        <span class="info-tip" tabindex="0" data-tip="Orange = Stage 1 bullet + gas blast; Purple = Stage 2 bolt carrier rear slam; Green = Stage 3 forward bolt return tap.">i</span>
+      </div>
       <canvas id="waveCanvas" class="wave" width="286" height="96"></canvas>
     </div>
   </div>
@@ -506,6 +630,34 @@
       muzzle: 'supp', stock: 'inline', grip: 'vertical', optic: 'none', lights: 'one', keel: 'std', reachCm: 23, gas: 'std',
       note: 'Bullpup places action and mag near the shoulder pocket: 8.5 kg mass yet only ~23 N*m cantilever torque (half a PKM!).'
     },
+    asval: {
+      name: 'AS VAL 9x39 (Integral Suppressor)', action: 'LongPiston', rpm: 900, bullpup: false,
+      baseMass: 2.15, barrelLenIn: 7.9, barrelWt: 0.42, magWt: 0.55, bcgMass: 0.42, bcgH: 0.005, bcgTravel: 0.095,
+      bulletG: 16.0, powderG: 0.65, velMps: 295, rawErgo: 62,
+      muzzle: 'supp', stock: 'inline', grip: 'none', optic: 'none', lights: 'none', keel: 'std', reachCm: 22, gas: 'std',
+      note: 'Compact 3.25 kg integrally suppressed subsonic rifle at 900 RPM. Tiny propellant gas share keeps recoil gentle and handling super nimble (~70 s hold).'
+    },
+    aks74u_fold: {
+      name: 'AKS-74U 5.45 (Folded Stock SBR)', action: 'LongPiston', rpm: 650, bullpup: false,
+      baseMass: 2.20, barrelLenIn: 8.1, barrelWt: 0.36, magWt: 0.48, bcgMass: 0.45, bcgH: 0.010, bcgTravel: 0.110,
+      bulletG: 3.40, powderG: 1.45, velMps: 735, rawErgo: 64,
+      muzzle: 'bare', stock: 'folded', grip: 'none', optic: 'none', lights: 'none', keel: 'std', reachCm: 18, gas: 'std',
+      note: 'Short 8.1" SBR with folded stock (h=42 mm): unbraced wrists climb far faster than an unfolded rifle across sustained sprays. Switch Stock to Inline/Drop to compare!'
+    },
+    deagle50: {
+      name: 'Desert Eagle L5 .50 AE (Magnum Pistol)', action: 'ShortPiston', rpm: 240, bullpup: false, isPistol: true,
+      baseMass: 1.45, barrelLenIn: 5.0, barrelWt: 0.18, magWt: 0.22, bcgMass: 0.45, bcgH: 0.004, bcgTravel: 0.068,
+      bulletG: 19.4, powderG: 1.45, velMps: 440, rawErgo: 66,
+      muzzle: 'bare', stock: 'folded', grip: 'none', optic: 'none', lights: 'none', keel: 'std', reachCm: 16, gas: 'std',
+      note: '33+ Joules of magnum pistol energy into 1.85 kg with high 52 mm bore axis: huge crisp upward wrist flip (+14 deg) and heavy wrist stamina jolt.'
+    },
+    ct_m200: {
+      name: 'CT M200 .408 CheyTac (16.2 kg)', action: 'Bolt', rpm: 35, bullpup: false,
+      baseMass: 10.60, barrelLenIn: 29.0, barrelWt: 3.10, magWt: 1.25, bcgMass: 0.0, bcgH: 0.0, bcgTravel: 0.0,
+      bulletG: 27.1, powderG: 8.60, velMps: 930, rawErgo: 20,
+      muzzle: 'brake', stock: 'inline', grip: 'none', optic: 'lpvo', lights: 'none', keel: 'std', reachCm: 34, gas: 'std',
+      note: '31 N*s anti-materiel sniper rifle! Brutal offhand shoulder-shove knockback and ~10 s standing ADS hold - flip Stance to Mounted / Bipod to see it tame completely.'
+    },
     obrez: {
       name: 'Obrez 12g Poleva-6u', action: 'Bolt', rpm: 90, bullpup: false,
       baseMass: 1.35, barrelLenIn: 12.2, barrelWt: 0.80, magWt: 0.10, bcgMass: 0.0, bcgH: 0.0, bcgTravel: 0.0,
@@ -543,6 +695,12 @@
     aimReset: document.getElementById('selAimReset'),
     compAware: document.getElementById('chkCompAware'),
     speed: document.getElementById('selSpeed'),
+    uiScale: document.getElementById('rngUiScale'),
+    valUiScale: document.getElementById('valUiScale'),
+    sprayScale: document.getElementById('rngSprayScale'),
+    valSprayScale: document.getElementById('valSprayScale'),
+    btnConstFire: document.getElementById('btnConstFire'),
+    floatTip: document.getElementById('floatTip'),
     diff: document.getElementById('diffSummary'),
     canvas3d: document.getElementById('view3d'),
     spray: document.getElementById('sprayCanvas'),
@@ -558,6 +716,7 @@
     lastMouseX: 0,
     lastMouseY: 0,
     triggerHeld: false,
+    constFire: false,
     fireCooldown: 0,
     simTime: 0,
     parStam: 80,
@@ -572,7 +731,7 @@
       bcg: 0, firingTime: 0, idleTime: 99, burstShots: 0, pulledDeg: 0,
       pulses: [], shots: [], rawShots: [], trace: []
     },
-    // Vanilla EFT state (auto-comp after shot 3, non-comp-aware auto-recovery, 6x laser hipfire magic, no roll)
+    // Vanilla state (auto-comp after shot 3, non-comp-aware auto-recovery, 6x laser hipfire magic, ignores canted 45 roll)
     van: {
       z: 0, vz: 0, p: 0, vp: 0, y: 0, vy: 0,
       tp: 0, ty: 0, aimP: 0, aimY: 0, idleTime: 99, shotN: 0, pulledDeg: 0,
@@ -620,10 +779,11 @@
     const stance = els.stance.value;
     const leftStance = els.shoulder.value === 'left';
     const aim = els.aim.value;
-    const ads = aim === 'ads';
+    const canted45 = aim === 'ads_canted45';
+    const ads = aim === 'ads' || canted45;
     const move = els.move.value;
 
-    const hasStock = stk !== 'folded';
+    const hasStock = stk !== 'folded' && !pr.isPistol;
     const defaultLopM = pr.bullpup ? 0.35 : 0.32;
     const lopShift = hasStock ? (lopM - defaultLopM) : 0.0;
     const barrelM = pr.barrelLenIn * 0.0254;
@@ -674,7 +834,7 @@
     }
     const comX = sMx / M, comY = sMy / M, comZ = sMz / M;
 
-    let hBase = stk === 'inline' ? 0.019 : (stk === 'drop' ? 0.028 : 0.043);
+    let hBase = pr.isPistol ? 0.052 : (stk === 'inline' ? 0.019 : (stk === 'drop' ? 0.028 : 0.043));
     const boreComShift = clamp(-(comY - (-0.020)) * 0.10, -0.0035, 0.0030);
     const boreOffsetM = clamp(hBase + boreComShift, 0.008, 0.065);
     const yPivot = -boreOffsetM;
@@ -833,7 +993,7 @@
     const stanceHoldMult = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.75 : (stance === 'bipod' ? 0.20 : 0.15));
     const holdSec = 80 / Math.max(0.15, holdDrainStand * stanceHoldMult);
 
-    const armLoad = stance === 'standing' ? (aim === 'ads' ? 1.0 : 0.80) : (stance === 'crouched' ? 0.68 : (stance === 'bipod' ? 0.12 : 0.25));
+    const armLoad = stance === 'standing' ? (ads ? 1.0 : 0.80) : (stance === 'crouched' ? 0.68 : (stance === 'bipod' ? 0.12 : 0.25));
     const fireDrain = (0.20 * Math.pow(Math.max(0, E_r), 0.72) + 0.018 * pTot * (balNm / 20) * (1 + topHeavy * 0.40)) * armLoad * Number(els.fireStam.value);
 
     // Vanilla ADS drain (flat sqrt)
@@ -844,7 +1004,7 @@
     const walkDragPct = clamp((avgThrustN / (90 * 9.81)) * 2.2, 0, 0.55);
 
     return {
-      pr, muz, stk, grp, opt, lgt, keel, lopM, reachM, tuned, stance, leftStance, aim, move,
+      pr, muz, stk, grp, opt, lgt, keel, lopM, reachM, tuned, stance, leftStance, aim, ads, canted45, move,
       hasStock, L_muz, rCore, barrelM, parts, M, comX, comY, comZ,
       boreOffsetM, iPitch, iYaw, iRoll, balNm, standingOverload, railClutter,
       topHeavy, keelBonus, asymYawLeverM,
@@ -859,7 +1019,7 @@
 
   function fireShot() {
     const r = rig;
-    const ads = r.aim === 'ads';
+    const ads = r.ads;
     const laserOn = r.aim === 'hip_laser';
     const gravSup = r.stance === 'standing' ? 1.0 : (r.stance === 'crouched' ? 0.45 : 0.0);
 
@@ -914,8 +1074,8 @@
       });
     }
 
-    // 2. Vanilla EFT Approximation (realistic EFT recoil: initial 3-shot jump, then heavy auto-comp plateau,
-    //    6x laser hipfire magic, ignores 3D CoM/top-heavy roll/clutter, fixed spring return to 0)
+    // 2. Vanilla Approximation (initial 3-shot jump, heavy auto-comp plateau, 6x laser hipfire magic,
+    //    ignores 3D CoM/top-heavy roll/clutter/canted 45 roll, fixed spring return to 0)
     state.van.shotN++;
     const vanLaserBuff = (!ads && laserOn) ? 0.35 : (!ads ? 1.45 : 1.0);
     const vanStance = r.stance === 'bipod' ? 0.28 : (r.stance === 'prone' ? 0.55 : (r.stance === 'crouched' ? 0.78 : 1.0));
@@ -926,11 +1086,24 @@
     state.van.vy += gauss() * vanBase * 7;
     state.van.vz += clamp(0.18 + r.pTot * 0.014, 0.16, 0.55);
 
-    state.par.shots.push({ p: (state.par.aimP + state.par.tp + state.par.p) * 57.2958, y: (state.par.aimY + state.par.ty + state.par.y) * 57.2958 });
-    state.par.rawShots.push({ p: (state.par.rawTp + state.par.p) * 57.2958, y: (state.par.rawTy + state.par.y) * 57.2958 });
+    const wPar = toWorldAimDeg((state.par.aimP + state.par.tp + state.par.p) * 57.2958, (state.par.aimY + state.par.ty + state.par.y) * 57.2958, r.canted45);
+    const wRaw = toWorldAimDeg((state.par.rawTp + state.par.p) * 57.2958, (state.par.rawTy + state.par.y) * 57.2958, r.canted45);
+    state.par.shots.push(wPar);
+    state.par.rawShots.push(wRaw);
     state.van.shots.push({ p: (state.van.aimP + state.van.tp + state.van.p) * 57.2958, y: (state.van.aimY + state.van.ty + state.van.y) * 57.2958 });
     if (state.par.shots.length > 40) { state.par.shots.shift(); state.par.rawShots.shift(); }
     if (state.van.shots.length > 40) state.van.shots.shift();
+  }
+
+  // Exact LeanFrameRotation.WeaponToWorld for Canted 45° sight (top tilted left -> recoil kicks diagonally up-left)
+  function toWorldAimDeg(weaponUpDeg, weaponRightDeg, isCanted45) {
+    if (!isCanted45) return { p: weaponUpDeg, y: weaponRightDeg };
+    const c = Math.SQRT1_2; // cos(-45°) = +0.7071
+    const s = -Math.SQRT1_2; // sin(-45°) = -0.7071
+    return {
+      p: weaponUpDeg * c - weaponRightDeg * s,
+      y: weaponUpDeg * s + weaponRightDeg * c
+    };
   }
 
   function raisedCosineCdf(u) {
@@ -988,8 +1161,8 @@
       const stanceY = r.stance === 'bipod' ? 0.16 : (r.stance === 'prone' ? 0.42 : (r.stance === 'crouched' ? 0.74 : 1.0));
       const gravSup = r.stance === 'standing' ? 1.0 : (r.stance === 'crouched' ? 0.45 : 0.0);
       const stamN = state.parStam / 80;
-      const aimK = r.aim === 'ads' ? 1.0 : 0.74;
-      const aimY = r.aim === 'ads' ? 1.0 : 1.22;
+      const aimK = r.ads ? 1.0 : 0.74;
+      const aimY = r.ads ? 1.0 : 1.22;
       const moveY = r.move === 'back' ? 1.56 : (r.move === 'fwd' ? 1.13 : (r.move === 'strafe' ? 1.28 : 1.0));
       const balK = clamp(1 - (r.standingOverload * 0.26 + r.railClutter * 0.44 + r.topHeavy * 0.24) * gravSup, 0.54, 1);
       const balY = clamp(1 + (r.standingOverload * 0.28 + r.railClutter * 0.40 + r.topHeavy * 0.24) * gravSup, 1, 1.55);
@@ -1014,7 +1187,12 @@
       const offBlend = clamp((r.standingOverload * 0.70 + r.railClutter * 1.25 + r.topHeavy * 0.55) * gravSup, 0, 0.62);
       const inP = !r.hasStock ? 1.0 : (rawInP < 1 ? rawInP + (1 - rawInP) * offBlend : rawInP);
       const stockYieldScale = r.hasStock ? 1.15 : 0.68;
-      const torsoVelP = (state.par.p >= 0 ? 3.6 : 1.26) * yM * inP * stockYieldScale * state.par.p;
+      // Standing excess shoulder-shove knockback for anti-materiel / magnum rifles (offloaded on Prone/Bipod)
+      const fShoulder = Math.max(0, kZ * state.par.z + 0.5 * cZ * state.par.vz);
+      const groundBrace = (r.stance === 'bipod' || r.stance === 'prone') ? 2.4 : 1.0;
+      const fExcess = r.hasStock ? Math.max(0, fShoulder - 230 * Math.sqrt(Math.max(0.35, kM)) * groundBrace) : 0;
+      const shoveRock = fExcess > 0 ? (280 * Math.tanh(fExcess / 280) / 145) * clamp(yM, 0.08, 1.85) : 0;
+      const torsoVelP = (state.par.p >= 0 ? 3.6 : 1.26) * yM * inP * stockYieldScale * state.par.p + shoveRock;
       const torsoVelY = 2.3 * yM * inP * stockYieldScale * state.par.y;
 
       const az = (fz - kZ * (1 + Math.min(12, 3200 * state.par.z * state.par.z)) * state.par.z - cZ * state.par.vz) / mEff;
@@ -1042,7 +1220,8 @@
       // Reaction delay timer + PAR Uncoupled Game Assists (mirrors Core RecoilSimulator Part B!)
       state.par.idleTime += h;
       state.van.idleTime += h;
-      const inBurst = state.triggerHeld || (state.par.burstShots >= 2 && state.par.idleTime < 0.14);
+      const firingNow = state.triggerHeld || state.constFire;
+      const inBurst = firingNow || (state.par.burstShots >= 2 && state.par.idleTime < 0.14);
       if (inBurst) state.par.firingTime = Math.min(0.30, state.par.firingTime + h);
       else state.par.firingTime = Math.max(0, state.par.firingTime - h * 2.5);
       const reactGain = clamp((state.par.firingTime - 0.14) / 0.11, 0, 1);
@@ -1099,7 +1278,7 @@
       }
 
       // PAR Post-Burst Auto-Recovery (only when Auto-Recovery > 0% and not frozen)
-      if (!state.triggerHeld && state.par.idleTime > 0.14 && aimResetMode !== 'hold') {
+      if (!firingNow && state.par.idleTime > 0.14 && aimResetMode !== 'hold') {
         if (autoRec > 0.001) {
           const decP = 1 - Math.exp(-7.2 * autoRec * h);
           const decY = 1 - Math.exp(-6.1 * autoRec * h);
@@ -1114,7 +1293,7 @@
         }
       }
 
-      // Vanilla EFT auto-recovery spring (always snaps tp back to 0 when not frozen -> causes dive if pulled!)
+      // Vanilla auto-recovery spring (always snaps tp back to 0 when not frozen -> causes dive if pulled!)
       const vKp = 110, vCp = 16;
       state.van.vp += (-vKp * state.van.p - vCp * state.van.vp) * h;
       state.van.p += state.van.vp * h;
@@ -1122,13 +1301,14 @@
       state.van.y += state.van.vy * h;
       state.van.vz += (-260 * state.van.z - 22 * state.van.vz) * h;
       state.van.z += state.van.vz * h;
-      if (!state.triggerHeld && state.van.idleTime > 0.10 && aimResetMode !== 'hold') {
+      if (!firingNow && state.van.idleTime > 0.10 && aimResetMode !== 'hold') {
         state.van.tp *= Math.exp(-5.2 * h);
         state.van.ty *= Math.exp(-5.2 * h);
       }
 
-      // Optional Auto Re-Center Between Bursts (simulates player re-aiming at target after burst settles)
-      if (aimResetMode === 'recenter' && !state.triggerHeld && state.par.idleTime > 0.45) {
+      // Optional Auto Re-Center Between Bursts (default ON; smoothly re-aims between bursts or slow bolt shots)
+      const slowCyclePause = r.pr.rpm <= 120 && state.par.idleTime > 0.55;
+      if (aimResetMode === 'recenter' && ((!firingNow && state.par.idleTime > 0.45) || slowCyclePause)) {
         const recK = Math.exp(-4.8 * h);
         state.par.aimP *= recK; state.par.aimY *= recK;
         state.par.tp *= recK; state.par.ty *= recK;
@@ -1141,7 +1321,7 @@
       // Thrust & Stamina holding drain
       state.thrustN *= Math.exp(-h / 0.18);
       if (state.thrustN < 0.2) state.thrustN = 0;
-      if (r.aim === 'ads') {
+      if (r.ads) {
         state.parStam = Math.max(0, state.parStam - r.holdDrainStand * h);
         state.vanStam = Math.max(0, state.vanStam - r.vanHoldDrain * h);
       } else {
@@ -1152,9 +1332,9 @@
       if (state.waveHistory.length === 0 || state.simTime - state.waveHistory[state.waveHistory.length - 1].t > 0.0025) {
         state.waveHistory.push({ t: state.simTime, s1, s2, s3 });
         if (state.waveHistory.length > 180) state.waveHistory.shift();
-        // Record continuous live muzzle trace so single shots (M700, Obrez) show their full jump & settle arc!
+        // Record continuous live muzzle trace so single shots (M700, Obrez, CT M200) show their full jump & settle arc!
         if (state.par.idleTime < 1.2) {
-          state.par.trace.push({ p: (state.par.aimP + state.par.tp + state.par.p) * 57.2958, y: (state.par.aimY + state.par.ty + state.par.y) * 57.2958 });
+          state.par.trace.push(toWorldAimDeg((state.par.aimP + state.par.tp + state.par.p) * 57.2958, (state.par.aimY + state.par.ty + state.par.y) * 57.2958, r.canted45));
           if (state.par.trace.length > 260) state.par.trace.shift();
         }
         if (state.van.idleTime < 1.2) {
@@ -1200,12 +1380,18 @@
     };
   }
 
-  function drawBox3D(ctx, proj, xform, cx, cy, cz, sx, sy, sz, fill, stroke) {
+  function drawBox3D(ctx, proj, xform, cx, cy, cz, sx, sy, sz, fill, stroke, preRotZ = 0) {
     const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
-    const raw = [
-      [cx-hx, cy-hy, cz-hz], [cx+hx, cy-hy, cz-hz], [cx+hx, cy+hy, cz-hz], [cx-hx, cy+hy, cz-hz],
-      [cx-hx, cy-hy, cz+hz], [cx+hx, cy-hy, cz+hz], [cx+hx, cy+hy, cz+hz], [cx-hx, cy+hy, cz+hz]
-    ].map(v => proj(xform(v)));
+    const cR = Math.cos(preRotZ), sR = Math.sin(preRotZ);
+    const localPts = [
+      [-hx, -hy, -hz], [hx, -hy, -hz], [hx, hy, -hz], [-hx, hy, -hz],
+      [-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]
+    ];
+    const raw = localPts.map(([lx, ly, lz]) => {
+      const rx = preRotZ ? (lx * cR - ly * sR) : lx;
+      const ry = preRotZ ? (lx * sR + ly * cR) : ly;
+      return proj(xform([cx + rx, cy + ry, cz + lz]));
+    });
     const faces = [[0,1,2,3],[4,5,6,7],[0,1,5,4],[2,3,7,6],[0,3,7,4],[1,2,6,5]];
     const sorted = faces.map(f => ({ f, z: (raw[f[0]].z + raw[f[1]].z + raw[f[2]].z + raw[f[3]].z) * 0.25 }))
       .sort((a, b) => b.z - a.z);
@@ -1245,13 +1431,29 @@
     const pitch = s.aimP + s.tp + s.p;
     const yaw = s.aimY + s.ty + s.y;
     const roll = isPar ? s.r : 0;
+    // Canted 45° sight rolls the rifle 45° counter-clockwise (top tilts left) so weapon-frame upward recoil kicks diagonally up-left!
+    const cantZ = r.canted45 ? (Math.PI / 4) : 0;
+    const cCant = Math.cos(cantZ), sCant = Math.sin(cantZ);
     // Visual 1.8x Z kickback gain matching PAR's FOV-compensated VisualKickBackGain so shoulder punch reads cleanly in 3D
     const zKick = -s.z * 1.8;
     const pivY = -r.boreOffsetM;
 
     const xform = (pt) => {
-      // Pivot around shoulder/wrist (0, pivY, 0)
+      // Pivot around shoulder/wrist (0, pivY, 0); in PAR Canted 45°, weapon-frame pitch/yaw happen in the tilted rifle plane
       const rel = [pt[0], pt[1] - pivY, pt[2]];
+      if (isPar && cantZ !== 0) {
+        const rot = rotVec(rel, pitch, yaw, roll);
+        const rx = rot[0] * cCant - rot[1] * sCant;
+        const ry = rot[0] * sCant + rot[1] * cCant;
+        return [rx, ry + pivY, rot[2] + zKick];
+      }
+      if (!isPar && cantZ !== 0) {
+        // Vanilla visually cants the gun 45° too, yet applies recoil strictly in upright world pitch (ignoring the 45° cant!)
+        const rx = rel[0] * cCant - rel[1] * sCant;
+        const ry = rel[0] * sCant + rel[1] * cCant;
+        const rot = rotVec([rx, ry, rel[2]], pitch, yaw, 0);
+        return [rot[0], rot[1] + pivY, rot[2] + zKick];
+      }
       const rot = rotVec(rel, pitch, yaw, roll);
       return [rot[0], rot[1] + pivY, rot[2] + zKick];
     };
@@ -1260,11 +1462,13 @@
     ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
 
     // Header badge
-    const pDeg = pitch * 57.2958;
+    const worldAim = isPar ? toWorldAimDeg(pitch * 57.2958, yaw * 57.2958, r.canted45) : { p: pitch * 57.2958, y: yaw * 57.2958 };
+    const pDeg = worldAim.p;
     const pSign = pDeg >= 0 ? '+' : '';
     const pullNote = isPar && s.pulledDeg > 0.2 ? ` | Pull -${s.pulledDeg.toFixed(1)}°` : '';
+    const cantNote = r.canted45 ? (isPar ? ' | 45° Diag' : ' | Ignores 45°') : '';
     const diveWarn = isPar && pDeg < -1.0 ? ' (DIVE!)' : '';
-    const badgeW = Math.min(rect.w - 20, 295);
+    const badgeW = Math.min(rect.w - 20, 340);
     ctx.fillStyle = isPar ? (pDeg < -1.0 ? 'rgba(248, 113, 113, 0.20)' : 'rgba(245, 158, 11, 0.16)') : 'rgba(127, 142, 166, 0.16)';
     ctx.strokeStyle = isPar ? (pDeg < -1.0 ? '#f87171' : '#f59e0b') : '#7f8ea6';
     ctx.lineWidth = 1;
@@ -1274,8 +1478,8 @@
     ctx.font = '700 11px sans-serif';
     ctx.fillText(
       isPar
-        ? `PAR 3D | Net ${pSign}${pDeg.toFixed(1)}° Roll ${(roll * 57.3).toFixed(1)}°${diveWarn}${pullNote}`
-        : `VANILLA EFT | Net ${pSign}${pDeg.toFixed(1)}° (Native Auto-Comp)`,
+        ? `PAR 3D | Up ${pSign}${pDeg.toFixed(1)}° Roll ${(roll * 57.3).toFixed(1)}°${cantNote}${diveWarn}${pullNote}`
+        : `VANILLA | Up ${pSign}${pDeg.toFixed(1)}° (Auto-Comp)${cantNote}`,
       rect.x + 17, rect.y + 47
     );
 
@@ -1319,18 +1523,32 @@
     } else if (r.muz === 'brake' || r.muz === 'comp') {
       drawBox3D(ctx, proj, xform, 0, 0, r.L_muz + 0.02, 0.032, 0.028, 0.06, 'rgba(255, 107, 43, 0.38)', '#ff6b2b');
     }
-    // Optic / Tower
+    // Optic / Tower + Canted 45° Offset Reflex Sight
     if (r.opt === 'tower') {
       drawBox3D(ctx, proj, xform, 0, 0.065, r.rCore + 0.03, 0.046, 0.065, 0.16, 'rgba(250, 97, 77, 0.34)', '#fa614d');
       drawBox3D(ctx, proj, xform, 0, 0.145, r.rCore + 0.03, 0.056, 0.072, 0.22, 'rgba(250, 97, 77, 0.46)', '#fa614d');
     } else if (r.opt === 'lpvo') {
       drawBox3D(ctx, proj, xform, 0, 0.068, r.rCore + 0.03, 0.042, 0.044, 0.22, 'rgba(250, 97, 77, 0.28)', '#fa614d');
     }
-    // Foregrip
+    if (r.canted45) {
+      // Right-side 45° offset reflex mount (sits dead upright once rifle rolls 45° counter-clockwise!)
+      const cZ = r.rCore + 0.12;
+      drawBox3D(ctx, proj, xform, 0.036, 0.036, cZ, 0.018, 0.022, 0.042, 'rgba(56, 189, 248, 0.34)', '#38bdf8', -Math.PI / 4);
+      drawBox3D(ctx, proj, xform, 0.054, 0.054, cZ, 0.026, 0.024, 0.048, 'rgba(56, 189, 248, 0.50)', '#7dd3fc', -Math.PI / 4);
+      const pDot = proj(xform([0.055, 0.055, cZ + 0.025]));
+      ctx.beginPath(); ctx.arc(pDot.x, pDot.y, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff4d4d'; ctx.fill();
+    }
+    // Foregrip (Canted 45° B-25U tilts cleanly at 45° off the left rail!)
     if (r.grp !== 'none') {
-      const gx = r.grp === 'canted' ? -0.035 : 0;
-      const gh = r.grp === 'angled' ? 0.032 : 0.088;
-      drawBox3D(ctx, proj, xform, gx, -0.028 - gh * 0.5, r.rCore + r.reachM, 0.026, gh, 0.044, 'rgba(61, 224, 138, 0.36)', '#3de08a');
+      const fgZ = r.rCore + r.reachM;
+      if (r.grp === 'canted') {
+        drawBox3D(ctx, proj, xform, -0.028, -0.028, fgZ, 0.026, 0.016, 0.040, 'rgba(56, 189, 248, 0.38)', '#38bdf8', -Math.PI / 4);
+        drawBox3D(ctx, proj, xform, -0.058, -0.058, fgZ, 0.024, 0.088, 0.038, 'rgba(61, 224, 138, 0.44)', '#3de08a', -Math.PI / 4);
+      } else {
+        const gh = r.grp === 'angled' ? 0.032 : 0.088;
+        drawBox3D(ctx, proj, xform, 0, -0.028 - gh * 0.5, fgZ, 0.026, gh, 0.044, 'rgba(61, 224, 138, 0.36)', '#3de08a');
+      }
     }
     // Side-rail lights/lasers
     const railZ = clamp(r.rCore + r.reachM + 0.06, r.rCore + 0.16, r.L_muz - 0.02);
@@ -1400,9 +1618,17 @@
       // Hand reach span
       if (showKeel) {
         const pPg = proj(xform([0, -0.06, r.rCore - 0.05]));
-        const pFg = proj(xform([r.grp === 'canted' ? -0.032 : 0, -r.arm.handDropM, r.rCore + r.reachM]));
+        const pFg = proj(xform([r.grp === 'canted' ? -0.058 : 0, r.grp === 'canted' ? -0.058 : -r.arm.handDropM, r.rCore + r.reachM]));
         ctx.strokeStyle = r.arm.zone === 'OverExtended' ? '#fa614d' : '#3de08a'; ctx.lineWidth = 2.2;
         ctx.beginPath(); ctx.moveTo(pPg.x, pPg.y); ctx.lineTo(pFg.x, pFg.y); ctx.stroke();
+      }
+      // Canted 45° recoil-direction indicator arrow along the tilted rifle top rail
+      if (r.canted45) {
+        const pTilt0 = proj(xform([0, 0, r.L_muz]));
+        const pTilt1 = proj(xform([0, 0.16, r.L_muz]));
+        drawArrow2D(ctx, pTilt0, pTilt1, '#38bdf8', 2.4);
+        ctx.fillStyle = '#7dd3fc'; ctx.font = '700 10px sans-serif';
+        ctx.fillText('45° Recoil Axis', pTilt1.x - 42, pTilt1.y - 7);
       }
 
       // Live 3D PMC Two-Arm Stick IK (Left Support Arm + Right Firing Arm + Torso Shoulder Span)
@@ -1417,7 +1643,7 @@
           ? [0.035, 0.025 + hipUpY, a.ads ? -0.045 : -0.090]
           : [0.235, 0.025 + hipUpY, a.ads ? 0.045 : 0.005];
 
-        const leftHandW = xform([r.grp === 'canted' ? -0.032 : 0.0, -a.handDropM, r.rCore + r.reachM]);
+        const leftHandW = xform([r.grp === 'canted' ? -0.058 : 0.0, r.grp === 'canted' ? -0.058 : -a.handDropM, r.rCore + r.reachM]);
         const rightHandW = xform([0.0, -a.firingDropM, Math.max(0.06, r.rCore - 0.05)]);
 
         const lCol = a.zone === 'OverExtended' ? '#fa614d'
@@ -1552,17 +1778,77 @@
     ctx.restore();
   }
 
+  function syncMiniCanvas(canvas) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cssW = Math.max(180, canvas.clientWidth || canvas.width);
+    const cssH = Math.max(80, canvas.clientHeight || canvas.height);
+    const pw = Math.round(cssW * dpr), ph = Math.round(cssH * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    const c = canvas.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: c, w: cssW, h: cssH };
+  }
+
   function drawSprayAndWave() {
     // 2D Spray comparison (0 deg target line at 68% height so negative floor-dive overshoot is clearly visible!)
-    const sc = els.spray, sctx = sc.getContext('2d');
-    sctx.clearRect(0, 0, sc.width, sc.height);
-    const ox = sc.width * 0.5, oy = sc.height * 0.68, pxPerDeg = 5.2;
-    sctx.strokeStyle = 'rgba(148,163,184,0.22)';
-    sctx.beginPath(); sctx.moveTo(0, oy); sctx.lineTo(sc.width, oy); sctx.moveTo(ox, 0); sctx.lineTo(ox, sc.height); sctx.stroke();
-    sctx.fillStyle = 'rgba(148,163,184,0.6)';
+    const { ctx: sctx, w: sw, h: sh } = syncMiniCanvas(els.spray);
+    sctx.clearRect(0, 0, sw, sh);
+    const scaleMult = Number(els.sprayScale.value) || 1.0;
+    const ox = sw * 0.5, oy = sh * 0.68;
+    const pxPerDeg = 5.2 * scaleMult * (sh / 182);
+
+    // Adaptive degree grid lines so scale changes are immediately legible
+    const degStep = scaleMult >= 1.8 ? 2 : (scaleMult >= 0.7 ? 5 : 10);
+    sctx.strokeStyle = 'rgba(148,163,184,0.10)';
+    sctx.lineWidth = 1;
+    sctx.font = '9.5px sans-serif';
+    sctx.fillStyle = 'rgba(148,163,184,0.48)';
+    for (let d = degStep; d <= 60; d += degStep) {
+      const dy = d * pxPerDeg;
+      if (oy - dy > 8) {
+        sctx.beginPath(); sctx.moveTo(0, oy - dy); sctx.lineTo(sw, oy - dy); sctx.stroke();
+        sctx.fillText(`+${d}°`, sw - 26, oy - dy - 2);
+      }
+      if (oy + dy < sh - 4) {
+        sctx.beginPath(); sctx.moveTo(0, oy + dy); sctx.lineTo(sw, oy + dy); sctx.stroke();
+      }
+      if (ox + dy < sw - 4) {
+        sctx.beginPath(); sctx.moveTo(ox + dy, 0); sctx.lineTo(ox + dy, sh); sctx.stroke();
+        sctx.beginPath(); sctx.moveTo(ox - dy, 0); sctx.lineTo(ox - dy, sh); sctx.stroke();
+      }
+    }
+
+    // Main 0° axes
+    sctx.strokeStyle = 'rgba(148,163,184,0.28)';
+    sctx.lineWidth = 1;
+    sctx.beginPath(); sctx.moveTo(0, oy); sctx.lineTo(sw, oy); sctx.moveTo(ox, 0); sctx.lineTo(ox, sh); sctx.stroke();
+
+    // Canted 45° diagonal recoil guide when Canted 45° sight is active
+    if (rig.canted45) {
+      const diagLen = Math.min(ox, oy) * 0.92;
+      sctx.save();
+      sctx.setLineDash([4, 3]);
+      sctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      sctx.lineWidth = 1.3;
+      sctx.beginPath();
+      sctx.moveTo(ox, oy);
+      sctx.lineTo(ox - diagLen, oy - diagLen);
+      sctx.stroke();
+      sctx.fillStyle = '#7dd3fc';
+      sctx.font = '700 9.5px sans-serif';
+      sctx.fillText('45° Canted Axis', Math.max(6, ox - diagLen + 4), Math.max(12, oy - diagLen + 11));
+      sctx.restore();
+    }
+
+    const topSpanDeg = (oy / Math.max(1, pxPerDeg)).toFixed(0);
+    sctx.fillStyle = 'rgba(148,163,184,0.65)';
     sctx.font = '10px sans-serif';
     sctx.fillText('0° Target', 6, oy - 4);
-    sctx.fillText('Dive zone', 6, sc.height - 5);
+    sctx.fillText('Dive zone', 6, sh - 5);
+    sctx.fillText(`Top +${topSpanDeg}°`, 6, 12);
 
     const drawDots = (arr, col, dashed = false) => {
       sctx.strokeStyle = col + (dashed ? '44' : '88'); sctx.lineWidth = dashed ? 1.1 : 1.5;
@@ -1590,31 +1876,31 @@
     drawDots(state.van.shots, '#7f8ea6', false);
     drawDots(state.par.shots, '#f59e0b', false);
 
-    // Live crosshair dots for current settled aim (shows Vanilla floor-dive after burst!)
-    const curParP = (state.par.aimP + state.par.tp + state.par.p) * 57.2958;
-    const curParY = (state.par.aimY + state.par.ty + state.par.y) * 57.2958;
+    // Live crosshair dots for current settled aim (shows Canted 45° diagonal & Vanilla floor-dive!)
+    const curParW = toWorldAimDeg((state.par.aimP + state.par.tp + state.par.p) * 57.2958, (state.par.aimY + state.par.ty + state.par.y) * 57.2958, rig.canted45);
     const curVanP = (state.van.aimP + state.van.tp + state.van.p) * 57.2958;
     const curVanY = (state.van.aimY + state.van.ty + state.van.y) * 57.2958;
     sctx.strokeStyle = '#cbd5e1'; sctx.lineWidth = 1.6;
     sctx.beginPath(); sctx.arc(ox + curVanY * pxPerDeg, oy - curVanP * pxPerDeg, 4.5, 0, Math.PI * 2); sctx.stroke();
     sctx.strokeStyle = '#fbbf24'; sctx.lineWidth = 1.8;
-    sctx.beginPath(); sctx.arc(ox + curParY * pxPerDeg, oy - curParP * pxPerDeg, 5.2, 0, Math.PI * 2); sctx.stroke();
+    sctx.beginPath(); sctx.arc(ox + curParW.y * pxPerDeg, oy - curParW.p * pxPerDeg, 5.2, 0, Math.PI * 2); sctx.stroke();
 
     // 3-Stage Force Wave (signed sqrt scale so 4000N S1 spike AND 350N S2 BCG slam both read clearly!)
-    const wc = els.wave, wctx = wc.getContext('2d');
-    wctx.clearRect(0, 0, wc.width, wc.height);
-    const baseY = wc.height * 0.74;
+    const { ctx: wctx, w: ww, h: wh } = syncMiniCanvas(els.wave);
+    wctx.clearRect(0, 0, ww, wh);
+    const baseY = wh * 0.74;
+    const yScale = wh / 96;
     wctx.strokeStyle = 'rgba(148,163,184,0.20)';
-    wctx.beginPath(); wctx.moveTo(0, baseY); wctx.lineTo(wc.width, baseY); wctx.stroke();
+    wctx.beginPath(); wctx.moveTo(0, baseY); wctx.lineTo(ww, baseY); wctx.stroke();
     const hist = state.waveHistory;
     if (hist.length > 2) {
       const plot = (key, col) => {
         wctx.strokeStyle = col; wctx.lineWidth = 1.6; wctx.beginPath();
         hist.forEach((pt, i) => {
-          const x = (i / (hist.length - 1)) * wc.width;
+          const x = (i / (hist.length - 1)) * ww;
           const v = pt[key];
-          const scaled = Math.sign(v) * Math.sqrt(Math.abs(v)) * 0.95;
-          const y = baseY - clamp(scaled, -22, 66);
+          const scaled = Math.sign(v) * Math.sqrt(Math.abs(v)) * 0.95 * yScale;
+          const y = baseY - clamp(scaled, -22 * yScale, 66 * yScale);
           if (i === 0) wctx.moveTo(x, y); else wctx.lineTo(x, y);
         });
         wctx.stroke();
@@ -1649,7 +1935,7 @@
       ? `<span class="${armCls}">L ${a.elbowDeg.toFixed(0)}°</span> | <span class="${rCls}">R ${a.rElbowDeg.toFixed(0)}°</span>`
       : 'Unstocked';
     document.getElementById('mArmSub').textContent = a.active
-      ? `${a.leftStance ? 'L-Swap' : 'R-Sh'} ${a.ads ? 'ADS' : 'Hip'} | LOP ${(a.lopM * 100).toFixed(0)}cm Z ${(a.zHand * 100).toFixed(0)}cm${a.overM > 0.001 ? ` (+${(a.overM * 100).toFixed(1)} OVER)` : ''}`
+      ? `${a.leftStance ? 'L-Swap' : 'R-Sh'} ${r.canted45 ? '45° ADS' : (a.ads ? 'ADS' : 'Hip')} | LOP ${(a.lopM * 100).toFixed(0)}cm Z ${(a.zHand * 100).toFixed(0)}cm${a.overM > 0.001 ? ` (+${(a.overM * 100).toFixed(1)} OVER)` : ''}`
       : 'Two-hand pistol/folded hold';
     document.getElementById('mArmEff').textContent = a.active
       ? `Ctrl ${a.levEff.toFixed(2)}x | Cheek ${(a.cheekMult * 100).toFixed(0)}%`
@@ -1658,9 +1944,12 @@
       ? `Stam ${a.stamMult.toFixed(2)}x | ADS ${(a.adsMult * 100).toFixed(0)}% | Pan ${a.panSway.toFixed(2)}x`
       : 'PMC skeleton: 29.7+32.1 cm';
 
+    const cantLine = r.canted45
+      ? `<li><b>Canted 45° Sight:</b> Rifle rolls 45° counter-clockwise; PAR splits upward bore recoil diagonally up-left (+71% up, -71% left) while Vanilla keeps kicking straight up.</li>`
+      : `<li><b>Hip-Fire Laser:</b> PAR keeps hipfire honest (no 6x magic beam buff!).</li>`;
     els.diff.innerHTML = `<b>${r.pr.name}</b><br/>${r.pr.note}<ul>` +
       `<li><b>PAR vs Vanilla:</b> Vanilla ignores 3D CoM, top-heavy roll (${r.rollSway.toFixed(2)}x), BCG slam (${r.pBcg.toFixed(1)} N*s), two-arm IK (${a.active ? 'L ' + a.elbowDeg.toFixed(0) + '° ' + a.zone + ' / R ' + a.rElbowDeg.toFixed(0) + '° ' + a.rZone : 'unstocked'}), and uses flat sqrt(weight) stamina.</li>` +
-      `<li><b>Hip-Fire Laser:</b> PAR keeps hipfire honest (no 6x magic beam buff!).</li></ul>`;
+      cantLine + `</ul>`;
   }
 
   function resetSim() {
@@ -1686,6 +1975,64 @@
     els.valAutoComp.textContent = els.autoComp.value + '%';
   }
 
+  function setConstFire(enabled) {
+    state.constFire = Boolean(enabled);
+    if (state.constFire) {
+      state.fireCooldown = 0;
+    } else {
+      state.van.shotN = 0;
+    }
+    els.btnConstFire.textContent = state.constFire ? 'Constant Fire: ON (C)' : 'Constant Fire: OFF (C)';
+    els.btnConstFire.classList.toggle('const-on', state.constFire);
+  }
+
+  function applyUiScale(pct) {
+    const clamped = clamp(Number(pct) || 100, 80, 145);
+    document.documentElement.style.setProperty('--ui-scale', String(clamped / 100));
+    els.uiScale.value = String(clamped);
+    els.valUiScale.textContent = clamped + '%';
+    try { localStorage.setItem('par_viz_ui_scale', String(clamped)); } catch {}
+  }
+
+  // Floating (i) hover & keyboard-focus tooltips (viewport-clamped, zero clipping)
+  function showFloatTip(target) {
+    const msg = target && target.dataset ? target.dataset.tip : '';
+    if (!msg) return;
+    const tip = els.floatTip;
+    tip.textContent = msg;
+    tip.classList.add('show');
+    const r = target.getBoundingClientRect();
+    const tw = tip.offsetWidth || 260;
+    const th = tip.offsetHeight || 60;
+    let left = r.left + r.width * 0.5 - tw * 0.5;
+    left = clamp(left, 10, window.innerWidth - tw - 10);
+    let top = r.bottom + 8;
+    if (top + th > window.innerHeight - 10) {
+      top = Math.max(10, r.top - th - 8);
+    }
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+  }
+  function hideFloatTip() {
+    els.floatTip.classList.remove('show');
+  }
+  document.addEventListener('mouseover', (e) => {
+    const tipEl = e.target && e.target.closest ? e.target.closest('.info-tip') : null;
+    if (tipEl) showFloatTip(tipEl);
+  });
+  document.addEventListener('mouseout', (e) => {
+    const tipEl = e.target && e.target.closest ? e.target.closest('.info-tip') : null;
+    if (tipEl) hideFloatTip();
+  });
+  document.addEventListener('focusin', (e) => {
+    const tipEl = e.target && e.target.closest ? e.target.closest('.info-tip') : null;
+    if (tipEl) showFloatTip(tipEl);
+  });
+  document.addEventListener('focusout', (e) => {
+    const tipEl = e.target && e.target.closest ? e.target.closest('.info-tip') : null;
+    if (tipEl) hideFloatTip();
+  });
+
   // Events
   els.preset.addEventListener('change', () => loadPreset(els.preset.value));
   for (const el of [els.muzzle, els.stock, els.grip, els.optic, els.lights, els.keel, els.gas, els.stance, els.shoulder, els.aim, els.move, els.pullDown, els.aimReset, els.compAware]) {
@@ -1703,18 +2050,22 @@
   els.lop.addEventListener('input', () => { els.valLop.textContent = els.lop.value + ' cm'; updateUI(); });
   els.reach.addEventListener('input', () => { els.valReach.textContent = els.reach.value + ' cm'; updateUI(); });
   els.fireStam.addEventListener('input', () => { els.valFireStam.textContent = Number(els.fireStam.value).toFixed(1) + 'x'; updateUI(); });
+  els.sprayScale.addEventListener('input', () => { els.valSprayScale.textContent = Number(els.sprayScale.value).toFixed(2) + 'x'; });
+  els.uiScale.addEventListener('input', () => { applyUiScale(els.uiScale.value); });
+  els.btnConstFire.addEventListener('click', () => { setConstFire(!state.constFire); });
   document.getElementById('btnFireSingle').addEventListener('click', fireShot);
   document.getElementById('btnReset').addEventListener('click', resetSim);
   const btnBurst = document.getElementById('btnFireBurst');
   btnBurst.addEventListener('mousedown', () => { state.triggerHeld = true; state.fireCooldown = 0; });
-  window.addEventListener('mouseup', () => { state.triggerHeld = false; state.van.shotN = 0; });
+  window.addEventListener('mouseup', () => { state.triggerHeld = false; if (!state.constFire) state.van.shotN = 0; });
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && !e.repeat) { e.preventDefault(); fireShot(); }
     if (e.code === 'KeyF') { state.triggerHeld = true; }
+    if (e.code === 'KeyC' && !e.repeat) { setConstFire(!state.constFire); }
     if (e.code === 'KeyR') { resetSim(); }
   });
-  window.addEventListener('keyup', (e) => { if (e.code === 'KeyF') { state.triggerHeld = false; state.van.shotN = 0; } });
+  window.addEventListener('keyup', (e) => { if (e.code === 'KeyF') { state.triggerHeld = false; if (!state.constFire) state.van.shotN = 0; } });
 
   for (const id of ['modeSplit', 'modePar', 'modeVan']) {
     document.getElementById(id).addEventListener('click', () => {
@@ -1754,7 +2105,7 @@
     lastTs = ts;
     const simDt = realDt * Number(els.speed.value);
 
-    if (state.triggerHeld) {
+    if (state.triggerHeld || state.constFire) {
       state.fireCooldown -= simDt;
       if (state.fireCooldown <= 0) {
         fireShot();
@@ -1807,6 +2158,10 @@
     requestAnimationFrame(frame);
   }
 
+  try {
+    const savedScale = localStorage.getItem('par_viz_ui_scale');
+    if (savedScale) applyUiScale(savedScale);
+  } catch {}
   loadPreset('m700_tower');
   requestAnimationFrame(frame);
 })();
