@@ -207,20 +207,35 @@ internal static class Program
 
     public static int Main(string[] args)
     {
-        if (args.Length >= 2 && string.Equals(args[0], "--audit-db", StringComparison.OrdinalIgnoreCase))
+        if (args.Length >= 1)
         {
-            string itemsPath = args[1];
-            bool verbose = Array.Exists(args, a => string.Equals(a, "--verbose", StringComparison.OrdinalIgnoreCase));
-            string? enPath = args.Length >= 3 && !args[2].StartsWith("--", StringComparison.Ordinal) ? args[2] : null;
-            return RunDbAudit(itemsPath, enPath, verbose);
-        }
-        if (args.Length >= 1 && string.Equals(args[0], "--audit-mods", StringComparison.OrdinalIgnoreCase))
-        {
-            bool verbose = Array.Exists(args, a => string.Equals(a, "--verbose", StringComparison.OrdinalIgnoreCase));
-            string modsDir = args.Length >= 2 && !args[1].StartsWith("--", StringComparison.Ordinal)
-                ? args[1]
-                : @"C:\Games\SPT\SPT_Runtime\user\mods";
-            return RunModPackAudit(modsDir, verbose);
+            string cmd = args[0];
+            if (cmd.Equals("--help", StringComparison.OrdinalIgnoreCase) || cmd.Equals("-h", StringComparison.OrdinalIgnoreCase))
+            {
+                Console.WriteLine("PhysicallyAccurateRecoil.Tests CLI:");
+                Console.WriteLine("  (no args)                                 Run unit & regression verification suite");
+                Console.WriteLine("  --audit-physics [--csv <out>] [--diff <base>] [--all] [--canonical-only] [--data <db>]");
+                Console.WriteLine("  --audit-invariants [--strict]             Run mathematical & physical invariant checks");
+                Console.WriteLine("  --analyze-log [LogOutput.log] [--verbose] Parse PAR raid log and report outliers");
+                Console.WriteLine("  --audit-mods [modsDir] [--data <db>] [--verbose] Full clone-chain mod pack auditor");
+                Console.WriteLine("  --audit-db <items.json> [en.json] [--verbose] Audit vanilla items.json");
+                return 0;
+            }
+            if (cmd.Equals("--audit-physics", StringComparison.OrdinalIgnoreCase))
+                return PhysicsMatrixAuditor.Run(args);
+            if (cmd.Equals("--audit-invariants", StringComparison.OrdinalIgnoreCase))
+                return InvariantAuditor.Run(args);
+            if (cmd.Equals("--analyze-log", StringComparison.OrdinalIgnoreCase))
+                return RaidLogAnalyzer.Run(args);
+            if (cmd.Equals("--audit-mods", StringComparison.OrdinalIgnoreCase))
+                return ModPackAuditor.Run(args);
+            if (args.Length >= 2 && cmd.Equals("--audit-db", StringComparison.OrdinalIgnoreCase))
+            {
+                string itemsPath = args[1];
+                bool verbose = Array.Exists(args, a => string.Equals(a, "--verbose", StringComparison.OrdinalIgnoreCase));
+                string? enPath = args.Length >= 3 && !args[2].StartsWith("--", StringComparison.Ordinal) ? args[2] : null;
+                return RunDbAudit(itemsPath, enPath, verbose);
+            }
         }
 
         Console.WriteLine("=== PhysicallyAccurateRecoil.Core Verification Suite ===");
@@ -3214,203 +3229,5 @@ internal static class Program
             $"Sawed-off 220mm Obrez fireball blast must jolt camera strongly (>1.25d): shock={obrezShot.shock:F2}d");
 
         Console.WriteLine($"[PASS] Mosin BoltAction & Obrez: Carbine flip={carbShot.flip:F2}d climb={carbShot.climb:F2}d Z={carbShot.zMm:F0}mm shock={carbShot.shock:F2}d | Obrez(220mm NoStock) flip={obrezShot.flip:F1}d climb={obrezShot.climb:F2}d Z={obrezShot.zMm:F0}mm shock={obrezShot.shock:F2}d!");
-    }
-
-    /// <summary>
-    /// Scans installed SPT server mod databases (WTT-Armory, WTT-ContentBackport, custom weapon packs, etc.)
-    /// for custom weapons, ammo, barrels, muzzles, stocks, and foregrips, reporting unknown calibers,
-    /// ammo sanitizer hits, unparsed barrel lengths, and weapons lacking an explicit override rule.
-    /// Run via: dotnet run --project Tests -- --audit-mods [path/to/SPT_Runtime/user/mods] [--verbose]
-    /// </summary>
-    private static int RunModPackAudit(string modsDir, bool verbose)
-    {
-        if (!Directory.Exists(modsDir))
-        {
-            Console.Error.WriteLine($"ERROR: Mods directory not found at '{modsDir}'");
-            return 1;
-        }
-
-        string rulesDir = Path.Combine(AppContext.BaseDirectory, "Rules");
-        if (!Directory.Exists(rulesDir))
-            rulesDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Core", "Rules"));
-        PartRuleSet rules = PartRuleRegistry.LoadFromDirectory(rulesDir);
-
-        Console.WriteLine("=== PAR Third-Party Mod Pack Auditor ===");
-        Console.WriteLine($"Mods Dir: {modsDir}");
-        Console.WriteLine($"PAR Rules: {string.Join(" + ", rules.LoadedFiles)} (weapons={rules.Weapons.Count}, calibers={rules.Calibers.Count})\n");
-
-        int filesScanned = 0, itemsSeen = 0;
-        int weaponsFound = 0, weaponsWithoutRule = 0;
-        int ammoFound = 0, ammoSanitized = 0;
-        int barrelsFound = 0, barrelsParsed = 0;
-        var unknownCalibers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var sanitizedAmmoList = new List<string>();
-        var unparsedBarrels = new List<string>();
-        var candidateWeapons = new List<string>();
-
-        static string GetStr(JsonElement obj, string prop) =>
-            obj.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? string.Empty) : string.Empty;
-        static double GetNum(JsonElement obj, string prop, double fb = 0.0) =>
-            obj.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : fb;
-
-        var docOpts = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
-
-        foreach (string modFolder in Directory.GetDirectories(modsDir))
-        {
-            string modName = Path.GetFileName(modFolder);
-            IEnumerable<string> jsonFiles;
-            try { jsonFiles = Directory.EnumerateFiles(modFolder, "*.json*", SearchOption.AllDirectories); }
-            catch { continue; }
-
-            foreach (string file in jsonFiles)
-            {
-                string ext = Path.GetExtension(file);
-                if (!ext.Equals(".json", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".jsonc", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                string lowerPath = file.ToLowerInvariant();
-                if (lowerPath.Contains("locales") || lowerPath.Contains("node_modules") || lowerPath.Contains("package.json"))
-                    continue;
-
-                filesScanned++;
-                JsonDocument doc;
-                try { doc = JsonDocument.Parse(File.ReadAllBytes(file), docOpts); }
-                catch { continue; }
-
-                using (doc)
-                {
-                    if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                        continue;
-
-                    foreach (var kv in doc.RootElement.EnumerateObject())
-                    {
-                        if (kv.Value.ValueKind != JsonValueKind.Object)
-                            continue;
-                        string id = kv.Name;
-                        if (id.Length < 16 || id.Length > 32)
-                            continue;
-
-                        JsonElement item = kv.Value;
-                        JsonElement props = default;
-                        bool hasProps = false;
-                        if (item.TryGetProperty("overrideProperties", out var ov) && ov.ValueKind == JsonValueKind.Object)
-                        {
-                            props = ov;
-                            hasProps = true;
-                        }
-                        else if (item.TryGetProperty("_props", out var pr) && pr.ValueKind == JsonValueKind.Object)
-                        {
-                            props = pr;
-                            hasProps = true;
-                        }
-                        if (!hasProps)
-                            continue;
-
-                        itemsSeen++;
-                        string name = GetStr(item, "_name");
-                        if (item.TryGetProperty("locales", out var locs) && locs.ValueKind == JsonValueKind.Object
-                            && locs.TryGetProperty("en", out var enLoc) && enLoc.ValueKind == JsonValueKind.Object)
-                        {
-                            string locName = GetStr(enLoc, "name");
-                            string locShort = GetStr(enLoc, "shortName");
-                            if (!string.IsNullOrWhiteSpace(locName)) name = locName;
-                            else if (!string.IsNullOrWhiteSpace(locShort)) name = locShort;
-                        }
-                        if (string.IsNullOrWhiteSpace(name)) name = id;
-
-                        // 1. Modded weapons (identified by weapClass or bFirerate + ammoCaliber)
-                        string weapClass = GetStr(props, "weapClass");
-                        string ammoCal = GetStr(props, "ammoCaliber");
-                        double rpm = GetNum(props, "bFirerate", 0.0);
-                        if (!string.IsNullOrEmpty(weapClass) || (!string.IsNullOrEmpty(ammoCal) && rpm > 0))
-                        {
-                            weaponsFound++;
-                            if (!string.IsNullOrEmpty(ammoCal) && !BallisticCatalog.TryGetSpec(ammoCal, out _))
-                                unknownCalibers.Add($"{ammoCal} (weapon {name} in {modName})");
-                            if (!rules.Weapons.ContainsKey(id))
-                            {
-                                weaponsWithoutRule++;
-                                candidateWeapons.Add($"[{modName}] {id} | {name} | class={weapClass} cal={ammoCal} rpm={rpm:0}");
-                            }
-                            continue;
-                        }
-
-                        // 2. Modded ammo
-                        string cal = GetStr(props, "Caliber");
-                        double bm = GetNum(props, "BulletMassGram", -1.0);
-                        double vel = GetNum(props, "InitialSpeed", -1.0);
-                        if (!string.IsNullOrEmpty(cal) && bm >= 0.0 && vel > 0.0)
-                        {
-                            ammoFound++;
-                            if (!BallisticCatalog.TryGetSpec(cal, out _))
-                                unknownCalibers.Add($"{cal} (ammo {name} in {modName})");
-                            var ai = new AmmoPhysicsInput
-                            {
-                                TemplateId = id,
-                                Name = name,
-                                Caliber = cal,
-                                BulletMassGrams = bm,
-                                ProjectileCount = Math.Max(1, (int)GetNum(props, "ProjectileCount", 1.0)),
-                                InitialSpeedMps = vel,
-                                CartridgeWeightKg = GetNum(props, "Weight", 0.012),
-                                BulletDiameterMm = GetNum(props, "BulletDiameterMilimeters", 7.62),
-                            };
-                            var san = ai.EvaluateSanitized(strictSandboxParity: false);
-                            if (!string.IsNullOrEmpty(san.RuleTag))
-                            {
-                                ammoSanitized++;
-                                sanitizedAmmoList.Add($"[{modName}] {name} ({cal}): {san.RuleTag} (BM={bm:F2}g v={vel:F0})");
-                            }
-                            continue;
-                        }
-
-                        // 3. Modded barrels
-                        string cloneTpl = GetStr(item, "itemTplToClone");
-                        string parent = GetStr(item, "_parent");
-                        if (parent == "555ef6e44bdc2de9068b457e" || lowerPath.Contains("barrel"))
-                        {
-                            if (props.TryGetProperty("Velocity", out _) || props.TryGetProperty("CenterOfImpact", out _))
-                            {
-                                barrelsFound++;
-                                if (PartClassificationRules.TryParseBarrelLengthInches(name, out _))
-                                    barrelsParsed++;
-                                else
-                                    unparsedBarrels.Add($"[{modName}] {id} | {name} (clone={cloneTpl})");
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Console.WriteLine($"Files scanned:    {filesScanned}");
-        Console.WriteLine($"Items inspected:  {itemsSeen}");
-        Console.WriteLine($"Modded weapons:   {weaponsFound} (without explicit override rule: {weaponsWithoutRule})");
-        Console.WriteLine($"Modded ammo:      {ammoFound} (sanitizer guards fired: {ammoSanitized})");
-        Console.WriteLine($"Modded barrels:   {barrelsFound} (explicit length parsed: {barrelsParsed}/{barrelsFound})");
-        Console.WriteLine($"Unknown calibers: {unknownCalibers.Count}");
-
-        if (unknownCalibers.Count > 0)
-        {
-            Console.WriteLine("\n--- Unknown Calibers ---");
-            foreach (string u in unknownCalibers) Console.WriteLine($"  {u}");
-        }
-        if (sanitizedAmmoList.Count > 0)
-        {
-            Console.WriteLine("\n--- Ammo Sanitizer Hits ---");
-            foreach (string s in sanitizedAmmoList.GetRange(0, verbose ? sanitizedAmmoList.Count : Math.Min(20, sanitizedAmmoList.Count)))
-                Console.WriteLine($"  {s}");
-        }
-        if (unparsedBarrels.Count > 0)
-        {
-            Console.WriteLine("\n--- Barrels Using 3D-Rigid Length Fallback ---");
-            foreach (string b in unparsedBarrels.GetRange(0, verbose ? unparsedBarrels.Count : Math.Min(20, unparsedBarrels.Count)))
-                Console.WriteLine($"  {b}");
-        }
-        if (verbose && candidateWeapons.Count > 0)
-        {
-            Console.WriteLine("\n--- Modded Weapons Without Explicit Override Rule ---");
-            foreach (string w in candidateWeapons) Console.WriteLine($"  {w}");
-        }
-        return 0;
     }
 }

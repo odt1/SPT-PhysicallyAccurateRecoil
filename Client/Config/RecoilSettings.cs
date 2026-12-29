@@ -435,8 +435,13 @@ internal static class RecoilSettings
             "[Visual Only] Vertical pixel offset for the Physics Debug HUD (auto-clamped to your screen height).",
             new AcceptableValueRange<float>(0f, 4320f), new ConfigurationManagerAttributes { Order = 20, IsAdvanced = true }));
 
-        VerboseLogging = config.Bind(secDiag, "Verbose Synthesis Logging", false, new ConfigDescription(
-            "[Diagnostics] Logs full weapon build breakdowns on equip and a 1-line summary after each burst to BepInEx LogOutput.log. Useful for tuning or bug reports; leave OFF for normal play.",
+#if DEBUG
+        const bool defaultVerboseLogging = true;
+#else
+        const bool defaultVerboseLogging = false;
+#endif
+        VerboseLogging = config.Bind(secDiag, "Verbose Synthesis Logging", defaultVerboseLogging, new ConfigDescription(
+            "[Diagnostics] Logs full weapon build breakdowns on equip and a 1-line summary after each burst to BepInEx LogOutput.log. Defaults ON in Debug dev builds and OFF in Release builds.",
             null, new ConfigurationManagerAttributes { Order = 10, IsAdvanced = true }));
 
         // 05. In-Game Weapon UI & X-Ray
