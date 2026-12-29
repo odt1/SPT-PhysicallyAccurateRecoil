@@ -26,6 +26,8 @@ internal static class WeaponArchetypeDatabase
         public readonly StockType DefaultStock;
         public readonly double RefBarrelIn;
         public readonly bool IsIntegrallySuppressed;
+        public readonly MuzzleType IntegralMuzzleType;
+        public readonly double IntegralMuzzleRecoilPct;
         public readonly bool HasIntegralStock;
         public readonly bool IsBullpup;
         public readonly bool AllowExternalHyperburstScale;
@@ -43,7 +45,9 @@ internal static class WeaponArchetypeDatabase
             bool isIntegrallySuppressed = false,
             bool hasIntegralStock = false,
             bool isBullpup = false,
-            bool allowExternalHyperburstScale = false)
+            bool allowExternalHyperburstScale = false,
+            MuzzleType integralMuzzleType = MuzzleType.Bare,
+            double integralMuzzleRecoilPct = 0.0)
         {
             Action = action;
             BoreOffsetInlineM = boreOffsetInlineM;
@@ -55,6 +59,8 @@ internal static class WeaponArchetypeDatabase
             DefaultStock = defaultStock;
             RefBarrelIn = refBarrelIn;
             IsIntegrallySuppressed = isIntegrallySuppressed;
+            IntegralMuzzleType = integralMuzzleType;
+            IntegralMuzzleRecoilPct = integralMuzzleRecoilPct;
             HasIntegralStock = hasIntegralStock;
             IsBullpup = isBullpup;
             AllowExternalHyperburstScale = allowExternalHyperburstScale;
@@ -63,17 +69,20 @@ internal static class WeaponArchetypeDatabase
         public ArchetypeEntry WithRefBarrel(double refBarrelIn) => new(
             Action, BoreOffsetInlineM, BcgMassKg, BcgHeightOffsetM, BcgTravelM,
             IsSmoothbore, RiflingTwistM, DefaultStock, refBarrelIn,
-            IsIntegrallySuppressed, HasIntegralStock, IsBullpup, AllowExternalHyperburstScale);
+            IsIntegrallySuppressed, HasIntegralStock, IsBullpup, AllowExternalHyperburstScale,
+            IntegralMuzzleType, IntegralMuzzleRecoilPct);
 
         public ArchetypeEntry WithStock(StockType stock, bool integralStock = false) => new(
             Action, BoreOffsetInlineM, BcgMassKg, BcgHeightOffsetM, BcgTravelM,
             IsSmoothbore, RiflingTwistM, stock, RefBarrelIn,
-            IsIntegrallySuppressed, integralStock || HasIntegralStock, IsBullpup, AllowExternalHyperburstScale);
+            IsIntegrallySuppressed, integralStock || HasIntegralStock, IsBullpup, AllowExternalHyperburstScale,
+            IntegralMuzzleType, IntegralMuzzleRecoilPct);
 
         public ArchetypeEntry WithBullpup(double? refBarrelIn = null) => new(
             Action, BoreOffsetInlineM, BcgMassKg, BcgHeightOffsetM, BcgTravelM,
             IsSmoothbore, RiflingTwistM, DefaultStock, refBarrelIn ?? RefBarrelIn,
-            IsIntegrallySuppressed, HasIntegralStock, isBullpup: true, AllowExternalHyperburstScale);
+            IsIntegrallySuppressed, HasIntegralStock, isBullpup: true, AllowExternalHyperburstScale,
+            IntegralMuzzleType, IntegralMuzzleRecoilPct);
     }
 
     // Reusable templates for major real-world firearm families
@@ -93,9 +102,9 @@ internal static class WeaponArchetypeDatabase
     private static readonly ArchetypeEntry Val9x39 = new(ActionType.LongStrokePiston, 0.017, 0.34, 0.005, 0.085, false, 0.210, StockType.WireOrFolding, 7.9);
     private static readonly ArchetypeEntry LmgLongPiston = new(ActionType.LongStrokePiston, 0.022, 0.72, 0.007, 0.130, false, 0.240, StockType.DropComb, 22.0);
     private static readonly ArchetypeEntry LmgIntermediatePiston = new(ActionType.LongStrokePiston, 0.020, 0.48, 0.006, 0.108, false, 0.178, StockType.DropComb, 18.5);
-    private static readonly ArchetypeEntry Ash12ShortRecoil = new(ActionType.ShortStrokePiston, 0.020, 0.62, 0.004, 0.100, false, 0.250, StockType.Inline, 13.0, isBullpup: true);
+    private static readonly ArchetypeEntry Ash12ShortRecoil = new(ActionType.ShortRecoilBarrel, 0.020, 0.62, 0.004, 0.100, false, 0.250, StockType.Inline, 13.0, isBullpup: true);
     private static readonly ArchetypeEntry Ak50LongPiston = new(ActionType.LongStrokePiston, 0.022, 1.35, 0.008, 0.165, false, 0.381, StockType.Inline, 24.0);
-    private static readonly ArchetypeEntry AmrShortRecoil = new(ActionType.ShortStrokePiston, 0.022, 1.65, 0.005, 0.150, false, 0.381, StockType.Inline, 29.0, hasIntegralStock: true);
+    private static readonly ArchetypeEntry AmrShortRecoil = new(ActionType.ShortRecoilBarrel, 0.022, 1.65, 0.005, 0.150, false, 0.381, StockType.Inline, 29.0, hasIntegralStock: true);
     private static readonly ArchetypeEntry RollerSmg = new(ActionType.DelayedBlowback, 0.019, 0.42, 0.005, 0.080, false, 0.250, StockType.Inline, 8.9);
     private static readonly ArchetypeEntry BlowbackSmg = new(ActionType.StraightBlowback, 0.018, 0.54, 0.004, 0.088, false, 0.250, StockType.WireOrFolding, 8.9);
     private static readonly ArchetypeEntry ShortPistonSmg = new(ActionType.ShortStrokePiston, 0.018, 0.34, 0.004, 0.078, false, 0.250, StockType.Inline, 8.0);
@@ -106,6 +115,7 @@ internal static class WeaponArchetypeDatabase
     private static readonly ArchetypeEntry ShotgunPump = new(ActionType.BoltAction, 0.023, 0.0, 0.0, 0.0, true, 0.0, StockType.DropComb, 18.5);
     private static readonly ArchetypeEntry ShotgunSemi = new(ActionType.LongStrokePiston, 0.022, 0.58, 0.007, 0.125, true, 0.0, StockType.DropComb, 18.5);
     private static readonly ArchetypeEntry ShotgunAuto = new(ActionType.LongStrokePiston, 0.020, 0.78, 0.005, 0.140, true, 0.0, StockType.Inline, 18.0);
+    private static readonly ArchetypeEntry ShotgunConstantRecoil = new(ActionType.ConstantRecoil, 0.020, 0.78, 0.005, 0.155, true, 0.0, StockType.Inline, 18.0);
     private static readonly ArchetypeEntry PistolLowBore = new(ActionType.PistolTiltBarrel, 0.020, 0.33, 0.002, 0.052, false, 0.250, StockType.FoldedOrNone, 4.5);
     private static readonly ArchetypeEntry PistolTilt = new(ActionType.PistolTiltBarrel, 0.026, 0.35, 0.003, 0.052, false, 0.250, StockType.FoldedOrNone, 4.5);
     private static readonly ArchetypeEntry PistolTilt45 = new(ActionType.PistolTiltBarrel, 0.026, 0.38, 0.003, 0.054, false, 0.406, StockType.FoldedOrNone, 5.0);
@@ -232,7 +242,7 @@ internal static class WeaponArchetypeDatabase
         ["57d14d2524597714373db789"] = BlowbackSmg.WithRefBarrel(4.7), // Kedr
         ["57f3c6bd24597738e730fa2f"] = BlowbackSmg.WithRefBarrel(4.7), // Kedr-B
         ["57f4c844245977379d5c14d1"] = BlowbackSmg.WithRefBarrel(4.7), // Klin
-        ["5ea03f7400685063ec28bfa8"] = new(ActionType.StraightBlowback, 0.018, 0.54, 0.004, 0.105, false, 0.240, StockType.DropComb, 10.6), // PPSh-41 (high-comb inline wood stock + integral slanted shroud)
+        ["5ea03f7400685063ec28bfa8"] = new(ActionType.StraightBlowback, 0.018, 0.54, 0.004, 0.105, false, 0.240, StockType.DropComb, 10.6, integralMuzzleType: MuzzleType.Compensator, integralMuzzleRecoilPct: -7.0), // PPSh-41 (high-comb inline wood stock + integral slanted shroud compensator)
         ["6680304edadb7aa61d00cef0"] = BlowbackSmg.WithRefBarrel(4.5), // UZI PRO Pistol
         ["668e71a8dadf42204c032ce1"] = BlowbackSmg.WithRefBarrel(4.5), // UZI PRO SMG
         ["66992b349950f5f4cd06029f"] = BlowbackSmg.WithRefBarrel(10.2), // UZI
@@ -251,8 +261,8 @@ internal static class WeaponArchetypeDatabase
         ["6259b864ebedf17603599e88"] = ShotgunSemi, // Benelli M3
         ["576165642459773c7a400233"] = ShotgunSemi, // Saiga-12K
         ["674fe9a75e51f1c47c04ec23"] = ShotgunAuto, // Saiga-12K FA
-        ["66ffa9b66e19cc902401c5e8"] = ShotgunAuto, // AA-12 Gen 1
-        ["67124dcfa3541f2a1f0e788b"] = ShotgunAuto, // AA-12 Gen 2
+        ["66ffa9b66e19cc902401c5e8"] = ShotgunConstantRecoil, // AA-12 Gen 1 (API constant-recoil)
+        ["67124dcfa3541f2a1f0e788b"] = ShotgunConstantRecoil, // AA-12 Gen 2 (API constant-recoil)
 
         // --- Bolt-action & Single-Shot Rifles ---
         ["55801eed4bdc2d89578b4588"] = BoltRifle, // SV-98
@@ -368,6 +378,8 @@ internal static class WeaponArchetypeDatabase
                 DefaultStockType = e.DefaultStock,
                 RefBarrelLengthIn = e.RefBarrelIn,
                 IsIntegrallySuppressed = e.IsIntegrallySuppressed,
+                IntegralMuzzleType = e.IntegralMuzzleType,
+                IntegralMuzzleRecoilPct = e.IntegralMuzzleRecoilPct,
                 HasIntegralStock = e.HasIntegralStock,
                 IsBullpup = e.IsBullpup,
                 AllowExternalHyperburstScale = e.AllowExternalHyperburstScale,
@@ -446,6 +458,8 @@ internal static class WeaponArchetypeDatabase
             if (wOvr.DefaultStock.HasValue) resolved.DefaultStockType = wOvr.DefaultStock.Value;
             if (wOvr.RefBarrelIn.HasValue) resolved.RefBarrelLengthIn = wOvr.RefBarrelIn.Value;
             if (wOvr.IsIntegrallySuppressed.HasValue) resolved.IsIntegrallySuppressed = wOvr.IsIntegrallySuppressed.Value;
+            if (wOvr.IntegralMuzzleType.HasValue) resolved.IntegralMuzzleType = wOvr.IntegralMuzzleType.Value;
+            if (wOvr.IntegralMuzzleRecoilPct.HasValue) resolved.IntegralMuzzleRecoilPct = wOvr.IntegralMuzzleRecoilPct.Value;
             if (wOvr.HasIntegralStock.HasValue) resolved.HasIntegralStock = wOvr.HasIntegralStock.Value;
             if (wOvr.IsBullpup.HasValue) resolved.IsBullpup = wOvr.IsBullpup.Value;
             if (wOvr.AllowExternalHyperburstScale.HasValue) resolved.AllowExternalHyperburstScale = wOvr.AllowExternalHyperburstScale.Value;
@@ -511,7 +525,11 @@ internal static class WeaponArchetypeDatabase
                 || search.Contains("auto-5") || search.Contains("auto5");
             bool extMag = template != null && template.ReloadMode == Weapon.EReloadMode.ExternalMagazine;
 
-            if (hasFullAuto)
+            if (search.Contains("aa-12") || search.Contains("aa12"))
+                e = ShotgunConstantRecoil;
+            else if (search.Contains("auto-5") || search.Contains("auto5"))
+                e = new(ActionType.ShortRecoilBarrel, 0.022, 0.58, 0.007, 0.125, true, 0.0, StockType.DropComb, 18.5);
+            else if (hasFullAuto)
                 e = ShotgunAuto;
             else if (!looksPumpOrBreak && (extMag || rpm >= 150 || looksSemi))
                 e = ShotgunSemi;
@@ -533,7 +551,11 @@ internal static class WeaponArchetypeDatabase
         }
         else if (search.Contains("an-94") || search.Contains("an94"))
         {
-            e = new(ActionType.LongStrokePiston, 0.019, 0.44, 0.004, 0.105, false, 0.200, StockType.Inline, 16.0, allowExternalHyperburstScale: true);
+            e = new(ActionType.ConstantRecoil, 0.019, 0.44, 0.004, 0.105, false, 0.200, StockType.Inline, 16.0, allowExternalHyperburstScale: true, integralMuzzleType: MuzzleType.MuzzleBrake, integralMuzzleRecoilPct: -10.0);
+        }
+        else if (search.Contains("ultimax"))
+        {
+            e = new(ActionType.ConstantRecoil, 0.019, 0.55, 0.005, 0.135, false, 0.178, StockType.Inline, 20.0);
         }
         else if (PartClassificationRules.ContainsToken(search, "vector") || PartClassificationRules.ContainsToken(search, "kriss"))
         {
@@ -665,6 +687,8 @@ internal static class WeaponArchetypeDatabase
             DefaultStockType = e.DefaultStock,
             RefBarrelLengthIn = e.RefBarrelIn,
             IsIntegrallySuppressed = e.IsIntegrallySuppressed,
+            IntegralMuzzleType = e.IntegralMuzzleType,
+            IntegralMuzzleRecoilPct = e.IntegralMuzzleRecoilPct,
             HasIntegralStock = e.HasIntegralStock,
             IsBullpup = e.IsBullpup,
             AllowExternalHyperburstScale = e.AllowExternalHyperburstScale,

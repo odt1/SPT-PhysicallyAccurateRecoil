@@ -126,7 +126,8 @@
       "remington msr", "mdt srs", "mcmillan", "hk417", "masada", "evo acr", "advanced combat stock",
       "prs", "archangel", "s.a.s.s", "sass", "m14alcs",
       "ak_evo", "ak-evo", "ak evo", "uas_ak", "uas-ak", "uas_sks", "cqr47", "opfor", "aa47",
-      "stock_417", "stock_mk16", "stock_g36", "stock_mpx", "stock_vector", "stock_aa12", "stock_m60"
+      "stock_417", "stock_mk16", "stock_g36", "stock_mpx", "stock_vector", "stock_aa12", "stock_m60",
+      "thin_folding", "sig tfs", "tsfs"
     ],
 
     "pistolBraces": [
@@ -135,7 +136,7 @@
 
     "wireOrFoldingStocks": [
       "wire", "triangle", "akms", "aks74", "aks-74", "skeleton", "framestock", "kocherga",
-      "vityaz", "pp-19", "pp_19", "sig tfs", "tfs", "sig_telescoping", "mpx_mcx_early_type", "thin_folding",
+      "vityaz", "pp-19", "pp_19", "sig_telescoping", "mpx_mcx_early_type",
       "9a-91", "9a91", "sr-2m", "sr2m", "sr-2p", "sr2mp", "as val", "as_val", "stock_val_",
       "ks23_std_metal", "ks-23m wire", "mp7_hk_", "mp9_bt_", "mp5_hk_a3",
       "uzi_iwi_type_5", "uzi_iwi_type_6", "uzi_pro_iwi_pro_buttstock", "folding"
@@ -145,7 +146,8 @@
       "pro 700", "pro_700", "t-5000", "t5000", "axmc", "trg", "dvl", "m200",
       "scar", "mk16", "spear", "acr", "masada", "grot", "carmel", "arfx",
       "remington msr", "polymer folding", "an-94 polymer", "xm8 polymer",
-      "zhukov", "pt-1", "pt_1", "pt-3", "pt_3", "uas", "sa58_ds_arms_para_folding", "vector_kriss_gen_2"
+      "zhukov", "pt-1", "pt_1", "pt-3", "pt_3", "uas", "sa58_ds_arms_para_folding", "vector_kriss_gen_2",
+      "thin_folding", "sig tfs", "tsfs"
     ],
 
     "nonButtstockAccessories": [
@@ -234,14 +236,14 @@
   "weapons": {
     // Built-in third-party mod weapon compat (WTT-Armory & WTT-ContentBackport).
     // Mod authors can add their own custom weapons in separate overrides/*.json files!
-    "693742e7eab3af9d89349410": { "name": "Barrett M107A1", "action": "ShortStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 1.65, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 150.0, "riflingTwistM": 0.381, "defaultStock": "Inline", "refBarrelIn": 29.0, "hasIntegralStock": true },
-    "6945dc69fe52c2415de357f7": { "name": "Barrett XM109", "action": "ShortStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 1.65, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 150.0, "riflingTwistM": 0.381, "defaultStock": "Inline", "refBarrelIn": 18.0, "hasIntegralStock": true },
+    "693742e7eab3af9d89349410": { "name": "Barrett M107A1", "action": "ShortRecoilBarrel", "boreOffsetMm": 22.0, "bcgMassKg": 1.65, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 150.0, "riflingTwistM": 0.381, "defaultStock": "Inline", "refBarrelIn": 29.0, "hasIntegralStock": true },
+    "6945dc69fe52c2415de357f7": { "name": "Barrett XM109", "action": "ShortRecoilBarrel", "boreOffsetMm": 22.0, "bcgMassKg": 1.65, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 150.0, "riflingTwistM": 0.381, "defaultStock": "Inline", "refBarrelIn": 18.0, "hasIntegralStock": true },
     "6761b213607f9a6f79017d23": { "name": "Serbu Super Shorty", "action": "BoltAction", "boreOffsetMm": 23.0, "bcgMassKg": 0.0, "isSmoothbore": true, "defaultStock": "FoldedOrNone", "refBarrelIn": 6.5 },
     "66839591f4d0cba7b041b2af": { "name": "Patriot M4A1", "action": "DirectImpingement", "boreOffsetMm": 19.0, "bcgMassKg": 0.43, "bcgHeightOffsetMm": 0.0, "bcgTravelMm": 95.0, "riflingTwistM": 0.178, "defaultStock": "FoldedOrNone", "refBarrelIn": 7.5 },
-    "669fca7f9ed4916116c76d5e": { "name": "Browning Auto-5", "action": "LongStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 0.58, "bcgHeightOffsetMm": 7.0, "bcgTravelMm": 125.0, "isSmoothbore": true, "defaultStock": "DropComb", "refBarrelIn": 18.5 },
-    "6840ebf5b8687ba34f8dfbca": { "name": "Browning Auto-5 Custom", "action": "LongStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 0.58, "bcgHeightOffsetMm": 7.0, "bcgTravelMm": 125.0, "isSmoothbore": true, "defaultStock": "DropComb", "refBarrelIn": 18.5 },
-    "678fe4a4906c7bd23722c71f": { "name": "AN-94", "action": "LongStrokePiston", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.0, "allowExternalHyperburstScale": true },
-    "679a6a534f3d279c99b135b9": { "name": "AN-94-K", "action": "LongStrokePiston", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.0, "allowExternalHyperburstScale": true },
+    "669fca7f9ed4916116c76d5e": { "name": "Browning Auto-5", "action": "ShortRecoilBarrel", "boreOffsetMm": 22.0, "bcgMassKg": 0.58, "bcgHeightOffsetMm": 7.0, "bcgTravelMm": 125.0, "isSmoothbore": true, "defaultStock": "DropComb", "refBarrelIn": 18.5 },
+    "6840ebf5b8687ba34f8dfbca": { "name": "Browning Auto-5 Custom", "action": "ShortRecoilBarrel", "boreOffsetMm": 22.0, "bcgMassKg": 0.58, "bcgHeightOffsetMm": 7.0, "bcgTravelMm": 125.0, "isSmoothbore": true, "defaultStock": "DropComb", "refBarrelIn": 18.5 },
+    "678fe4a4906c7bd23722c71f": { "name": "AN-94", "action": "ConstantRecoil", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.0, "integralMuzzleType": "MuzzleBrake", "integralMuzzleRecoilPct": -10.0, "allowExternalHyperburstScale": true },
+    "679a6a534f3d279c99b135b9": { "name": "AN-94-K", "action": "ConstantRecoil", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.0, "integralMuzzleType": "MuzzleBrake", "integralMuzzleRecoilPct": -10.0, "allowExternalHyperburstScale": true },
     "0cb4a36dd2e587b46e813dbe": { "name": "AEK-971", "action": "BalancedAction", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.5 },
     "686093d590c3dce07984c38a": { "name": "AEK-973", "action": "BalancedAction", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.5 },
     "695ab544a219218449041700": { "name": "AK-107", "action": "BalancedAction", "boreOffsetMm": 19.0, "bcgMassKg": 0.44, "bcgHeightOffsetMm": 4.0, "bcgTravelMm": 105.0, "riflingTwistM": 0.200, "defaultStock": "Inline", "refBarrelIn": 16.5 },
@@ -281,7 +283,10 @@
     "68a639748e1fe612970728e9": { "name": "Colt M16A1", "action": "DirectImpingement", "boreOffsetMm": 19.0, "bcgMassKg": 0.43, "bcgHeightOffsetMm": 0.0, "bcgTravelMm": 95.0, "riflingTwistM": 0.305, "defaultStock": "Inline", "refBarrelIn": 20.0 },
     "68a6399922b1e0bd360afe56": { "name": "Colt M16A2", "action": "DirectImpingement", "boreOffsetMm": 19.0, "bcgMassKg": 0.43, "bcgHeightOffsetMm": 0.0, "bcgTravelMm": 95.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 20.0 },
     "6920b28eabc4f9d229cb7e49": { "name": "HK XM8 5.56x45", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.40, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 12.5 },
-    "6920a431c8f2ed5000c540a0": { "name": "HK XM8 5.56x45 FDE", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.40, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 12.5 }
+    "6920a431c8f2ed5000c540a0": { "name": "HK XM8 5.56x45 FDE", "action": "ShortStrokePiston", "boreOffsetMm": 20.0, "bcgMassKg": 0.40, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 92.0, "riflingTwistM": 0.178, "defaultStock": "Inline", "refBarrelIn": 12.5 },
+    "68452c3da87156b67d9ec538": { "name": "Staccato XC 9x19", "action": "PistolTiltBarrel", "boreOffsetMm": 21.0, "bcgMassKg": 0.34, "bcgHeightOffsetMm": 2.0, "bcgTravelMm": 52.0, "riflingTwistM": 0.250, "defaultStock": "FoldedOrNone", "refBarrelIn": 5.0, "integralMuzzleType": "Compensator", "integralMuzzleRecoilPct": -9.0 },
+    "684b257022b8260501141308": { "name": "TTI Pit Viper 9x19", "action": "PistolTiltBarrel", "boreOffsetMm": 21.0, "bcgMassKg": 0.34, "bcgHeightOffsetMm": 2.0, "bcgTravelMm": 52.0, "riflingTwistM": 0.250, "defaultStock": "FoldedOrNone", "refBarrelIn": 5.0, "integralMuzzleType": "Compensator", "integralMuzzleRecoilPct": -8.0 },
+    "684b64658c4c5f37f2c4e56a": { "name": "TTI Pit Viper 9x19 (Stainless)", "action": "PistolTiltBarrel", "boreOffsetMm": 21.0, "bcgMassKg": 0.34, "bcgHeightOffsetMm": 2.0, "bcgTravelMm": 52.0, "riflingTwistM": 0.250, "defaultStock": "FoldedOrNone", "refBarrelIn": 5.0, "integralMuzzleType": "Compensator", "integralMuzzleRecoilPct": -8.0 }
   },
 
   "calibers": {}

@@ -236,7 +236,7 @@ public static class BallisticCatalog
         // --- Service Pistol & SMG Calibers ---
         new("Caliber1143x23ACP", ".45 ACP", new[] { "1143x23", "1143" },
             defaultBulletMassG: 14.9, defaultVelocityMps: 270.0, defaultCartridgeWeightKg: 0.021, defaultDiameterMm: 11.43,
-            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 900.0, maxPowderMassG: 0.70,
+            isSmoothbore: false, isPistolCaliber: true, maxCaseEnergyJ: 680.0, maxPowderMassG: 0.70,
             minPlausibleDiameterMm: 10.00, testBarrelIn: 5.0),
         new("Caliber9x21", "9x21mm", new[] { "9x21" },
             defaultBulletMassG: 6.7, defaultVelocityMps: 410.0, defaultCartridgeWeightKg: 0.013, defaultDiameterMm: 9.02,
@@ -489,6 +489,13 @@ public static class AmmoDataSanitizer
                 {
                     v = spec.DefaultVelocityMps;
                     ruleTag = AppendTag(ruleTag, "vel-floor");
+                }
+                else if (spec.DefaultVelocityMps > 0.0 && v > spec.DefaultVelocityMps * 1.15)
+                {
+                    // Also restore velocity when a faster small-caliber template was copied into a slower
+                    // heavy-caliber round (e.g. BSG .45 ACP FMJ cloned from 9x19 @ 340 m/s -> 270 m/s).
+                    v = spec.DefaultVelocityMps;
+                    ruleTag = AppendTag(ruleTag, "vel-cap");
                 }
             }
 

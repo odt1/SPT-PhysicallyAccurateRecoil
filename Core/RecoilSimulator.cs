@@ -691,9 +691,11 @@ public sealed class RecoilSimulator
         double gravSupport = prof.RecoilGravitySupport;
         if (gravSupport > 0.0 && (s.StandingOverload > 1e-4 || s.RailClutterLoad > 1e-4 || s.TopHeavyLoad > 1e-4))
         {
+            // Gravity overload already reduces kM/cM and increases yM in GetStanceFactors; keep horizontal
+            // jitter amplification focused on asymmetric rail clutter + roll-coupled top-heavy wobble.
             effYawDisc *= SafeMath.Clamp(
-                1.0 + (s.StandingOverload * 0.65 + s.RailClutterLoad * 0.65 + s.TopHeavyLoad * 0.55) * gravSupport,
-                1.0, 2.35);
+                1.0 + (s.StandingOverload * 0.25 + s.RailClutterLoad * 0.65 + s.TopHeavyLoad * 0.35) * gravSupport,
+                1.0, 1.85);
         }
 
         double rollStab = s.GripRollStabilityMult;
@@ -713,17 +715,21 @@ public sealed class RecoilSimulator
         // Stage 1: Bullet + Propellant Gas (strict angular momentum & lateral shoulder-drift conservation across Stages 1+2+3!)
         double rawTau1 = pTot * s.BoreOffsetM - pBcgUsed * s.BcgPitchLeverM;
         double gunPitch1 = (rawTau1 - s.CompTorqueNms * shotVar * strength) * vertScale;
-        double jitRef1 = 0.76 * pTot;
+        // Concave lateral-jitter impulse ceiling above 12 N*s keeps .338 LM / .50 BMG / 25x59mm straight-back
+        // kick realistic without throwing 14-21 deg random sideways spins on a single hipfire shot while staying
+        // 100% linear across every SMG, 5.56, 7.62x39, .308, and 7.62x54R rifle.
+        double yawImpScale = pTot <= 12.0 ? pTot : (12.0 + 2.6 * Math.Tanh((pTot - 12.0) / 10.0));
+        double jitRef1 = 0.76 * yawImpScale;
         const double jitCoef1 = 0.010;
         const double jitCoef2 = 0.014;
         double lateralLever = shoulderSign * s.ShoulderLateralM * 0.44 * driftScale;
         double yawBias1 = pS1 * lateralLever + pTot * s.AsymYawLeverM;
-        double yawJitter = NextGaussian() * jitRef1 * jitCoef1 * effYawDisc * jitterScale;
+        double yawJitter = SafeMath.Clamp(NextGaussian(), -2.6, 2.6) * jitRef1 * jitCoef1 * effYawDisc * jitterScale;
         double gunYaw1 = (yawBias1 + yawJitter) * yawScale;
         double tauPitch1 = hasCant ? (gunPitch1 * cantCos - gunYaw1 * cantSin) : gunPitch1;
         double tauYaw1 = hasCant ? (gunPitch1 * cantSin + gunYaw1 * cantCos) : gunYaw1;
         double tauRoll1 = (s.RiflingRollImpulseNms * shotVar * strength + asymRollImpulse
-            + NextGaussian() * jitRef1 * 0.0022 * unanchoredYawMult * jitterScale) * rollStab;
+            + SafeMath.Clamp(NextGaussian(), -2.6, 2.6) * jitRef1 * 0.0022 * unanchoredYawMult * jitterScale) * rollStab;
 
         EnqueuePulse(new TimedPulse
         {
@@ -736,17 +742,21 @@ public sealed class RecoilSimulator
             Stage = 1,
         });
 
-        // Stage 2 + Stage 3: Reciprocating BCG sharing exact same BcgPitchLeverM and conserved lateral shoulder lever
+        // Stage 2 + Stage 3: Reciprocating BCG sharing exact same BcgPitchLeverM and conserved lateral shoulder lever.
+        // Random lateral chatter caps Stage-2 impulse at 0.56 * yawImpScale so DI/piston gas-block & buffer-tube
+        // tuning stays 100% sensitive while heavy StraightBlowback SMGs (pS2 ~ 1.14 * pTot) stop whipping 2.7x
+        // harder sideways than a 5.56 rifle.
         if (pS2 > 0.0)
         {
             double bcgLever = s.BcgPitchLeverM;
             double chatter = s.BcgChatterMult;
+            double pBcgJit = Math.Min(pS2, 0.56 * yawImpScale);
             double gunPitch2 = pS2 * bcgLever * vertScale;
             double yawBias2 = pS2 * lateralLever;
-            double gunYaw2 = (yawBias2 + NextGaussian() * pS2 * jitCoef2 * effYawDisc * jitterScale * chatter) * yawScale;
+            double gunYaw2 = (yawBias2 + SafeMath.Clamp(NextGaussian(), -2.6, 2.6) * pBcgJit * jitCoef2 * effYawDisc * jitterScale * chatter) * yawScale;
             double tauPitch2 = hasCant ? (gunPitch2 * cantCos - gunYaw2 * cantSin) : gunPitch2;
             double tauYaw2 = hasCant ? (gunPitch2 * cantSin + gunYaw2 * cantCos) : gunYaw2;
-            double tauRoll2 = NextGaussian() * pS2 * 0.0032 * unanchoredYawMult * rollStab * chatter * jitterScale;
+            double tauRoll2 = SafeMath.Clamp(NextGaussian(), -2.6, 2.6) * pBcgJit * 0.0032 * unanchoredYawMult * rollStab * chatter * jitterScale;
 
             EnqueuePulse(new TimedPulse
             {
@@ -763,7 +773,7 @@ public sealed class RecoilSimulator
             {
                 double gunPitch3 = pS3 * bcgLever * vertScale;
                 double yawBias3 = pS3 * lateralLever;
-                double gunYaw3 = (yawBias3 + NextGaussian() * Math.Abs(pS3) * 0.005 * effYawDisc * jitterScale * chatter) * yawScale;
+                double gunYaw3 = (yawBias3 + SafeMath.Clamp(NextGaussian(), -2.6, 2.6) * Math.Min(Math.Abs(pS3), 0.25 * yawImpScale) * 0.005 * effYawDisc * jitterScale * chatter) * yawScale;
                 double tauPitch3 = hasCant ? (gunPitch3 * cantCos - gunYaw3 * cantSin) : gunPitch3;
                 double tauYaw3 = hasCant ? (gunPitch3 * cantSin + gunYaw3 * cantCos) : gunYaw3;
                 EnqueuePulse(new TimedPulse
@@ -1057,11 +1067,11 @@ public sealed class RecoilSimulator
             kZ0 = 1650.0 * kM * torsoBrace;
             // Two hands spaced along a forend provide stiffer push-pull rotational bracing than wrists-together pistol grip,
             // while remaining far below a shouldered stock (60+ N*m/rad).
-            kP0 = 40.0 * ctrlPitch;
-            kY0 = 36.0 * ctrlYaw;
-            // Unstocked push-pull arm torque ceiling (~1.95 N*m): 9x39 stays rowdy without runaway, while
-            // high-blast sawed-off rifle fireballs (e.g. 8.7" 7.62x54R Obrez) further break wrist lock.
-            double blastPenalty = 1.0 + Math.Max(0.0, s.BlastConcussion - 0.35) * 0.45;
+            kP0 = 42.0 * ctrlPitch;
+            kY0 = 38.0 * ctrlYaw;
+            // Unstocked push-pull arm torque ceiling (~1.95 N*m): 9x39/5.56 stay rowdy without runaway, while
+            // high-blast sawed-off rifle fireballs (e.g. 8.7" 7.62x54R Obrez) break wrist lock cleanly.
+            double blastPenalty = 1.0 + Math.Max(0.0, s.BlastConcussion - 0.38) * 0.65;
             tauCapP = (1.95 / blastPenalty) * ctrlPitch * braceMargin;
             tauCapY = (3.00 / Math.Sqrt(blastPenalty)) * ctrlYaw * braceMargin;
         }
@@ -1103,7 +1113,7 @@ public sealed class RecoilSimulator
         // applied STRICTLY on downward/concentric return (returnBlendP / returnBlendY) so upward kick Peak HandP
         // stays authentically free to jump on heavy .338 LM / .308 rifles while recovery still settles cleanly (EndSplit <= 0.05 deg)!
         double heavyReturnScale = (!unstockedPistol && !stocklessCarbine && iP > 1.35)
-            ? (1.0 + (iP / 1.35 - 1.0) * 0.85)
+            ? (1.0 + (iP / 1.35 - 1.0) * 0.96)
             : 1.0;
 
         double armDamp = 1.0 + (liveArm.CombinedDampingMult - 1.0) * (Operator.Stance == Stance.BipodLoaded ? 0.5 : 1.0);
@@ -1183,27 +1193,30 @@ public sealed class RecoilSimulator
         double ctrlYieldScaleY = 0.50 + 0.50 * SafeMath.Clamp(ctrlYaw, 0.35, 2.40);
 
         double braceEtaScale = 0.65 + 0.35 * braceMargin;
+        double yawBraceMargin = Math.Max(0.68, braceMargin);
+        double yawBraceEtaScale = 0.65 + 0.35 * yawBraceMargin;
         double etaBaseP = (unstockedPistol
             ? (BaseTorsoPitchViscosityNms * 1.65)
-            : (stocklessCarbine ? (BaseTorsoPitchViscosityNms * 1.54 * braceEtaScale) : (BaseTorsoPitchViscosityNms * braceEtaScale))) * ctrlEtaScaleP;
+            : (stocklessCarbine ? (BaseTorsoPitchViscosityNms * 1.52 * braceEtaScale) : (BaseTorsoPitchViscosityNms * braceEtaScale))) * ctrlEtaScaleP;
         double etaBaseY = (unstockedPistol
             ? (BaseTorsoYawViscosityNms * 1.15)
-            : (stocklessCarbine ? (BaseTorsoYawViscosityNms * 0.85 * braceEtaScale) : (BaseTorsoYawViscosityNms * braceEtaScale))) * ctrlEtaScaleY;
+            : (stocklessCarbine ? (BaseTorsoYawViscosityNms * 0.95 * yawBraceEtaScale) : (BaseTorsoYawViscosityNms * yawBraceEtaScale))) * ctrlEtaScaleY;
 
         double etaP = etaBaseP / stanceYieldMult;
         double etaY = etaBaseY / (stanceYieldMult * Math.Max(0.2, yawDisc));
 
-        double tauYieldP = (unstockedPistol ? 1.35 : (stocklessCarbine ? 0.52 * braceMargin : 0.56 * braceMargin))
+        double tauYieldP = (unstockedPistol ? 1.35 : (stocklessCarbine ? 0.64 * braceMargin : 0.56 * braceMargin))
             * torsoBrace * (0.75 + 0.25 * kM) * ctrlYieldScaleP;
-        double tauYieldY = (unstockedPistol ? 1.80 : (stocklessCarbine ? 0.85 * braceMargin : 0.38 * braceMargin))
+        double tauYieldY = (unstockedPistol ? 1.80 : (stocklessCarbine ? 0.95 * yawBraceMargin : 0.38 * yawBraceMargin))
             * torsoBrace * (0.75 + 0.25 * kM) * ctrlYieldScaleY;
-        double creepFracP = unstockedPistol ? 0.16 : (0.32 + 0.18 * (1.0 - braceMargin));
-        double creepFracY = unstockedPistol ? 0.18 : (stocklessCarbine ? 0.28 : 0.32);
+        double creepFracP = unstockedPistol
+            ? 0.16
+            : (stocklessCarbine ? (0.28 + 0.14 * (1.0 - braceMargin)) : (0.32 + 0.18 * (1.0 - braceMargin)));
+        double creepFracY = unstockedPistol ? 0.18 : (stocklessCarbine ? 0.24 : 0.32);
 
-        // Eccentric vs concentric postural viscosity: posture yields crisply during eccentric upward kick
-        // (outwardBlendP = 1) and resists passive relaxation during concentric downward recovery (0.12x),
-        // keeping >65-75% of camera climb aligned with the upward muzzle kick while preserving exact
-        // Lyapunov passivity (-tauElasticP * torsoVelP <= 0 everywhere because eccentricYieldFracP > 0).
+        // Eccentric vs concentric postural viscosity: pitch yields crisply during eccentric upward kick
+        // (0.12 + 0.88 * outwardBlendP) and yaw resists passive return drift on heavy rifles (0.50 + 0.50 * outwardBlendY),
+        // preserving strict Lyapunov passivity (-tauElastic * torsoVel <= 0 everywhere) and gas-block yaw sensitivity.
         double eccentricYieldFracP = 0.12 + 0.88 * outwardBlendP;
         double absTauP = Math.Abs(tauElasticP);
         double effTauP = creepFracP * Math.Min(absTauP, tauYieldP) + Math.Max(0.0, absTauP - tauYieldP);
@@ -1211,11 +1224,13 @@ public sealed class RecoilSimulator
             ? (effTauP / etaP)
             : -(effTauP / (etaP * 2.8))) * eccentricYieldFracP;
 
+        double outwardBlendY = 1.0 - returnBlendY;
+        double eccentricYieldFracY = 0.50 + 0.50 * outwardBlendY;
         double absTauY = Math.Abs(tauElasticY);
         double effTauY = creepFracY * Math.Min(absTauY, tauYieldY) + Math.Max(0.0, absTauY - tauYieldY);
-        double torsoVelY = tauElasticY >= 0.0
+        double torsoVelY = (tauElasticY >= 0.0
             ? (effTauY / etaY)
-            : -(effTauY / etaY);
+            : -(effTauY / etaY)) * eccentricYieldFracY;
 
         // Rigid-body rearward shoulder-thrust torso rocking + soft-tissue standing shoulder-shove knockback:
         // - Shove force uses soft-tissue stiffness + signed damping (kZSoft*_z + 0.50*cZSoft*_vz, clamped >= 0),
@@ -1226,14 +1241,16 @@ public sealed class RecoilSimulator
         //   HandPitchViewRad, with zero injection into elastic _pitch or _torsoPitch.
         // - Both torsoRockVelP and sightHopDrive scale cleanly with VerticalClimbScale.
         double vertScale = SafeMath.FiniteClamp(Multipliers.VerticalClimbScale, 0.05, 3.0, 1.0);
-        double zRockThresh = (unstockedPistol ? 0.022 : (stocklessCarbine ? 0.016 : 0.0145)) * torsoBrace;
+        // Unshouldered weapons (pistols & stockless carbines) have ~22 mm of bent-elbow compliance before linear
+        // recoil rocks the torso back, keeping 9mm/.45/5.56 smooth while 7.62x54R/12ga Obrez (>45 mm) slam hard.
+        double zRockThresh = (unstockedPistol || stocklessCarbine ? 0.022 : 0.0145) * torsoBrace;
         double zRockRaw = Math.Max(0.0, (_z - zRockThresh) / 0.018);
         double zRockFrac = Math.Min(unstockedPistol || stocklessCarbine ? 2.15 : 1.15, zRockRaw);
 
-        double stocklessBlastRock = stocklessCarbine ? (1.0 + Math.Max(0.0, s.BlastConcussion - 0.35) * 0.90) : 1.0;
+        double stocklessBlastRock = stocklessCarbine ? (1.0 + Math.Max(0.0, s.BlastConcussion - 0.38) * 2.40) : 1.0;
         double stanceRockScale = SafeMath.Clamp(stanceYieldMult, 0.08, 1.85);
         double torsoRockVelP = (_vz > 0.0 && zRockFrac > 0.0)
-            ? (_vz * zRockFrac * (unstockedPistol ? 0.16 : (stocklessCarbine ? 0.88 * stocklessBlastRock : 0.56)) * stanceRockScale)
+            ? (_vz * zRockFrac * (unstockedPistol ? 0.16 : (stocklessCarbine ? 0.92 * stocklessBlastRock : 0.56)) * stanceRockScale)
             : 0.0;
 
         double sightHopDrive = 0.0;
@@ -1241,9 +1258,10 @@ public sealed class RecoilSimulator
         {
             double fShoulder = Math.Max(0.0, kZSoft * _z + 0.50 * cZSoft * _vz);
             double groundBraceMult = prof.IsSupported ? (1.0 / Math.Max(0.40, Math.Sqrt(Math.Max(0.05, yM)))) : 1.0;
-            // Shoulder-pocket lean-in brace (~230 N ~ 23.5 kgf); unsupported arms on a stockless carbine brace ~120 N
-            // before axial thrust rocks the torso back (leaves 9x19/5.45/9x39 untouched while punishing 7.62x54R/12ga Obrez!).
-            double fBraceBase = stocklessCarbine ? 120.0 : 230.0;
+            // Shoulder-pocket lean-in brace (~230 N ~ 23.5 kgf); unsupported push-pull arms on a stockless carbine
+            // brace ~155 N on active rearward shock (_vz > 0) and ~205 N static hold so 9mm/.45/5.56 full-auto never
+            // stacks phantom Z-creep while 10+ N*s sawed-off rifles & 12ga Obrez shove the whole upper body back!
+            double fBraceBase = stocklessCarbine ? (_vz > 0.0 ? 155.0 : 205.0) : 230.0;
             double fBrace = fBraceBase * torsoBrace * Math.Sqrt(Math.Max(0.35, kM)) * groundBraceMult * (0.60 + 0.40 * braceMargin);
             double fExcess = Math.Max(0.0, fShoulder - fBrace);
             if (fExcess > 0.0)

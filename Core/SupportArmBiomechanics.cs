@@ -347,7 +347,11 @@ public static class SupportArmBiomechanics
                 ? SafeMath.Clamp(effectiveLopM, 0.16, 0.46)
                 : defaultLop;
             double zHand = Math.Max(0.18, effLop + Math.Max(0.0, reachM));
-            rawFactor = Math.Pow(zHand / 0.56, 0.65);
+            // Normalize leverage span against each architecture's natural balance triangle:
+            // bullpups center heavy receiver/magazine mass tight in the shoulder pocket (CoM ~30 cm vs ~45 cm),
+            // so a 48 cm shoulder-to-hand span braces the bullpup CoM comparably to 56 cm on a conventional rifle.
+            double refZHand = isBullpup ? 0.48 : 0.56;
+            rawFactor = Math.Pow(zHand / refZHand, 0.65);
         }
         else
         {

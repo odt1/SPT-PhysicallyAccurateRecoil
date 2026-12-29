@@ -271,15 +271,35 @@ internal static partial class EftWeaponSynthesizer
     /// in rigid <paramref name="weaponTf"/> local meter coordinates, propagating intermediate prefab scales.
     /// </summary>
     internal static bool TryGetModOwnMeshCenterRigid(Transform modBone, Transform weaponTf, out Vector3 rigidCenter)
+        => TryGetModOwnMeshCenterRigid(modBone, weaponTf, Vector3.zero, out rigidCenter, out _);
+
+    /// <summary>
+    /// Overload that also measures the combined axial AABB span along <paramref name="fwdLocal"/> (meters),
+    /// allowing <see cref="EftWeaponSynthesizer"/> to apply first-principles rear-weighted centroid taper
+    /// on extended single-mesh rifle stocks, tapered barrels, and integral-tube receivers without touching
+    /// compact modular parts (&lt;= 30-34 cm).
+    /// </summary>
+    internal static bool TryGetModOwnMeshCenterRigid(
+        Transform modBone,
+        Transform weaponTf,
+        Vector3 fwdLocal,
+        out Vector3 rigidCenter,
+        out double axialSpanM)
     {
         rigidCenter = Vector3.zero;
+        axialSpanM = 0.0;
         if (modBone == null || weaponTf == null)
             return false;
 
+        bool measureSpan = fwdLocal.sqrMagnitude > 0.5f;
         Vector3 lod0Sum = Vector3.zero;
         float lod0Weight = 0f;
+        double lod0MinFwd = double.PositiveInfinity;
+        double lod0MaxFwd = double.NegativeInfinity;
         Vector3 anySum = Vector3.zero;
         float anyWeight = 0f;
+        double anyMinFwd = double.PositiveInfinity;
+        double anyMaxFwd = double.NegativeInfinity;
 
         void WalkOwn(Transform t, int depth)
         {
@@ -304,15 +324,46 @@ internal static partial class EftWeaponSynthesizer
                     {
                         Vector3 pt = m.MultiplyPoint3x4(bb.center);
                         float vol = Mathf.Max(1e-5f, Math.Abs(sx * sy * szM));
+                        double meshMinFwd = double.PositiveInfinity;
+                        double meshMaxFwd = double.NegativeInfinity;
+                        if (measureSpan)
+                        {
+                            Vector3 c = bb.center;
+                            Vector3 e = bb.extents;
+                            for (int cx = -1; cx <= 1; cx += 2)
+                            {
+                                for (int cy = -1; cy <= 1; cy += 2)
+                                {
+                                    for (int cz = -1; cz <= 1; cz += 2)
+                                    {
+                                        Vector3 corner = m.MultiplyPoint3x4(new Vector3(c.x + cx * e.x, c.y + cy * e.y, c.z + cz * e.z));
+                                        double f = Vector3.Dot(corner, fwdLocal);
+                                        if (f < meshMinFwd) meshMinFwd = f;
+                                        if (f > meshMaxFwd) meshMaxFwd = f;
+                                    }
+                                }
+                            }
+                        }
+
                         if (nm.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             lod0Sum += pt * vol;
                             lod0Weight += vol;
+                            if (measureSpan)
+                            {
+                                if (meshMinFwd < lod0MinFwd) lod0MinFwd = meshMinFwd;
+                                if (meshMaxFwd > lod0MaxFwd) lod0MaxFwd = meshMaxFwd;
+                            }
                         }
                         else
                         {
                             anySum += pt * vol;
                             anyWeight += vol;
+                            if (measureSpan)
+                            {
+                                if (meshMinFwd < anyMinFwd) anyMinFwd = meshMinFwd;
+                                if (meshMaxFwd > anyMaxFwd) anyMaxFwd = meshMaxFwd;
+                            }
                         }
                     }
                 }
@@ -333,11 +384,15 @@ internal static partial class EftWeaponSynthesizer
         if (lod0Weight > 0f)
         {
             rigidCenter = lod0Sum / lod0Weight;
+            if (measureSpan && !double.IsInfinity(lod0MinFwd) && !double.IsInfinity(lod0MaxFwd))
+                axialSpanM = Math.Max(0.0, lod0MaxFwd - lod0MinFwd);
             return true;
         }
         if (anyWeight > 0f)
         {
             rigidCenter = anySum / anyWeight;
+            if (measureSpan && !double.IsInfinity(anyMinFwd) && !double.IsInfinity(anyMaxFwd))
+                axialSpanM = Math.Max(0.0, anyMaxFwd - anyMinFwd);
             return true;
         }
         return false;

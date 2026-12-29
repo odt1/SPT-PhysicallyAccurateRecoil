@@ -32,6 +32,8 @@ public sealed class WeaponArchetypeOverride
     public StockType? DefaultStock { get; set; }
     public double? RefBarrelIn { get; set; }
     public bool? IsIntegrallySuppressed { get; set; }
+    public MuzzleType? IntegralMuzzleType { get; set; }
+    public double? IntegralMuzzleRecoilPct { get; set; }
     public bool? HasIntegralStock { get; set; }
     public bool? IsBullpup { get; set; }
     public bool? AllowExternalHyperburstScale { get; set; }
@@ -329,7 +331,8 @@ public static class PartRuleRegistry
         {
             "name", "action", "boreOffsetMm", "bcgMassKg", "bcgHeightOffsetMm", "bcgTravelMm",
             "isSmoothbore", "riflingTwistM", "defaultStock", "refBarrelIn",
-            "isIntegrallySuppressed", "hasIntegralStock", "isBullpup",
+            "isIntegrallySuppressed", "integralMuzzleType", "integralMuzzleRecoilPct",
+            "hasIntegralStock", "isBullpup",
             "allowExternalHyperburstScale", "bypassToVanilla",
         };
 
@@ -582,6 +585,18 @@ public static class PartRuleRegistry
 
             bool? intSupp = obj.GetBool("isIntegrallySuppressed");
             if (intSupp.HasValue) entry.IsIntegrallySuppressed = intSupp.Value;
+
+            string? intMuz = obj.GetString("integralMuzzleType");
+            if (!string.IsNullOrEmpty(intMuz))
+            {
+                if (Enum.TryParse(intMuz, ignoreCase: true, out MuzzleType parsedIntMuz))
+                    entry.IntegralMuzzleType = parsedIntMuz;
+                else
+                    Errors.Add($"{sourceName}: weapons['{id}'] unrecognized integralMuzzleType '{intMuz}'.");
+            }
+
+            double? intMuzRec = obj.GetDouble("integralMuzzleRecoilPct");
+            if (intMuzRec.HasValue) entry.IntegralMuzzleRecoilPct = SafeMath.Clamp(intMuzRec.Value, -35.0, 0.0);
 
             bool? intStock = obj.GetBool("hasIntegralStock");
             if (intStock.HasValue) entry.HasIntegralStock = intStock.Value;

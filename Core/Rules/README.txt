@@ -47,7 +47,7 @@ Example drop-in file (save as e.g. 50-my-weapon-mod.jsonc):
   "weapons": {
     "660000000000000000000002": {
       "name": "My Custom Bullpup",
-      "action": "ShortStrokePiston",      // DirectImpingement | ShortStrokePiston | LongStrokePiston | BalancedAction | StraightBlowback | DelayedBlowback | RedirectedBolt | BoltAction | PistolTiltBarrel
+      "action": "ShortStrokePiston",      // DirectImpingement | ShortStrokePiston | LongStrokePiston | BalancedAction | ShortRecoilBarrel | ConstantRecoil | StraightBlowback | DelayedBlowback | RedirectedBolt | BoltAction | PistolTiltBarrel
       "boreOffsetMm": 19.0,
       "bcgMassKg": 0.41,
       "bcgHeightOffsetMm": 4.0,
@@ -57,6 +57,8 @@ Example drop-in file (save as e.g. 50-my-weapon-mod.jsonc):
       "refBarrelIn": 16.0,
       "isSmoothbore": false,
       "isIntegrallySuppressed": false,
+      "integralMuzzleType": "Bare",       // Optional non-slotted built-in brake/comp (e.g. AN-94 figure-8 brake, PPSh-41 shroud)
+      "integralMuzzleRecoilPct": 0.0,
       "hasIntegralStock": false,
       "isBullpup": true,
       "allowExternalHyperburstScale": false,

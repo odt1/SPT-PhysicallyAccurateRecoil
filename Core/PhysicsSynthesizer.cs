@@ -184,6 +184,7 @@ public static class PhysicsSynthesizer
         double comXMeters = 0.0;
         double comYMeters = 0.0;
         double comZMeters = 0.0;
+        double scaledAboveBoreMy = 0.0;
         bool usedMeasured3DMass = false;
         double baseInlineOffsetEst = SafeMath.FiniteClamp(spec.BoreOffsetInlineM, 0.005, 0.065, 0.019);
         double yPivotEst = -(unstockedPistol
@@ -263,6 +264,7 @@ public static class PhysicsSynthesizer
                     ? (fixedBudget / m3.FixedModMassKg)
                     : 1.0;
                 double scaledModMass = m3.FixedModMassKg * modScale;
+                scaledAboveBoreMy = m3.AboveBoreMy * modScale;
                 double remCore = Math.Max(0.25, weaponMassKg - scaledModMass - ammoMassKg);
 
                 double xCore = m3.HasMeasuredReceiver ? SafeMath.FiniteClamp(m3.ReceiverX, -0.08, 0.08, 0.0) : 0.0;
@@ -383,8 +385,14 @@ public static class PhysicsSynthesizer
                 blastConcussion *= 0.88;
                 break;
             case MuzzleType.MuzzleBrake:
-                double brakeFloor = Math.Min(0.28, MuzzleBrakeMaxGasCut);
-                brakeGasEff = brakeFloor + (MuzzleBrakeMaxGasCut - brakeFloor) * (1.0 - Math.Exp(-muzzleMag / 0.078));
+                // Massive swept-back anti-materiel brakes (.408 CT, .50 BMG, 25x59mm: pGasRaw >= 10 N*s, >= 200 g)
+                // redirect high-pressure propellant gas >110 deg rearward, achieving higher net gas momentum
+                // cancellation than compact 90-deg carbine side-baffle brakes.
+                double amrBrakeBlend = SupportArmBiomechanics.SmoothStep01((pGasRaw - 8.0) / 8.0)
+                    * SupportArmBiomechanics.SmoothStep01((muzzleWt - 0.16) / 0.16);
+                double effBrakeMaxCut = MuzzleBrakeMaxGasCut + 0.22 * amrBrakeBlend;
+                double brakeFloor = Math.Min(0.28 + 0.10 * amrBrakeBlend, effBrakeMaxCut);
+                brakeGasEff = brakeFloor + (effBrakeMaxCut - brakeFloor) * (1.0 - Math.Exp(-muzzleMag / 0.078));
                 compPortFrac = Math.Min(CompensatorMaxPortFrac * 0.50, muzzleMag * 0.07);
                 blastConcussion *= 1.45;
                 break;
@@ -457,7 +465,9 @@ public static class PhysicsSynthesizer
         else if (mods.StockType == StockType.FoldedOrNone)
         {
             stockCoupling = 0.05;
-            boreOffsetM = baseInlineOffset + 0.022;
+            // Two hands spaced across grip + forend create a push-pull couple with slightly less vertical wrist drop
+            // than a single-point unstocked pistol (+20 mm), while still losing the rear shoulder anchor.
+            boreOffsetM = baseInlineOffset + 0.018;
             shoulderLateralM = 0.009;
             double stocklessBlastShock = SafeMath.Clamp((pTotalUnscaled - 5.8) / 5.0, 0.0, 1.0)
                 * SafeMath.Clamp(blastUncorkMult * (0.85 + 0.55 * blastConcussion), 0.95, 1.65);
@@ -484,8 +494,8 @@ public static class PhysicsSynthesizer
             else
             {
                 dropAdd = 0.005;
-                stockCoupling *= 0.86;
-                cheekShockFactor = 1.08 / Math.Max(0.5, stockQuality);
+                stockCoupling *= 0.92;
+                cheekShockFactor = 0.88 / Math.Max(0.5, stockQuality);
             }
 
             double effBoreTrim = StockBoreTrimGain * (0.55 + 0.45 * parity);
@@ -554,7 +564,13 @@ public static class PhysicsSynthesizer
 
             if ((yAboveSupport > 0.008 || excessAboveKg > 1e-4) && balanceScale > 1e-4)
             {
-                double topHeavyTorqueNm = weaponMassKg * 9.81 * Math.Max(0.0, yAboveSupport - 0.008);
+                double comTopTorqueNm = weaponMassKg * 9.81 * Math.Max(0.0, yAboveSupport - 0.008);
+                // Measure dedicated above-bore gear torque separately so a heavy lower chassis (e.g. Pro700)
+                // cannot mask a multi-kilogram optic tower perched 8-12 cm above the bore centerline.
+                double aboveStackTorqueNm = (usedMeasured3DMass && scaledAboveBoreMy > 0.0 && excessAboveKg > 1e-4)
+                    ? Math.Max(0.0, scaledAboveBoreMy * 9.81 - 0.55)
+                    : 0.0;
+                double topHeavyTorqueNm = Math.Max(comTopTorqueNm, aboveStackTorqueNm);
                 double rollRef = 0.012 + weaponMassKg * 0.0038;
                 double rollBulkExcess = Math.Max(0.0, iRoll - rollRef);
                 double topBlend = Math.Max(
@@ -731,6 +747,20 @@ public static class PhysicsSynthesizer
             bcgChatterMult *= 0.42;
             cheekShockFactor *= 0.55;
         }
+        else if (spec.Action == ActionType.ShortRecoilBarrel)
+        {
+            // Reciprocating barrel + carrier (Barrett M107A1/XM109, Browning Auto-5, ASh-12) stretches peak
+            // breech impulse across a long spring-cushioned stroke, cutting harsh metal-on-metal shock spikes.
+            bcgChatterMult *= 0.72;
+            cheekShockFactor *= 0.78;
+        }
+        else if (spec.Action == ActionType.ConstantRecoil)
+        {
+            // Constant-recoil / floating-carriage actions (AA-12 API blowback, AN-94 shifted-pulse pulley)
+            // never slam a bolt violently into a rigid rear trunnion, eliminating cyclic impact chatter.
+            bcgChatterMult *= 0.48;
+            cheekShockFactor *= 0.65;
+        }
 
         bool isCyclingAction = spec.Action != ActionType.BoltAction && spec.BcgMassKg > 0.05;
         double cycleSmoothBonus = (isCyclingAction && totalBcgCut > 1e-4) ? totalBcgCut * 0.11 : 0.0;
@@ -824,6 +854,22 @@ public static class PhysicsSynthesizer
                 tBottom = Math.Min(0.028, cyclePeriod * 0.36); durBottom = 0.014; tReturn = Math.Min(0.068, cyclePeriod * 0.85);
                 bcgPitchLever = boreOffsetM + bcgHeight;
                 break;
+            case ActionType.ShortRecoilBarrel:
+                // Heavy reciprocating barrel+bolt absorbs ~50% of impulse and decelerates across a long dual-spring
+                // stroke (28 ms), conserving 100% of total momentum while cutting peak shoulder-slam force.
+                bcgImp = SafeMath.Clamp(0.50 * pTotal * totalBcgDamp * bcgScale, 0.0, 0.62 * pTotal);
+                bcgRet = 0.22 * bcgImp;
+                tBottom = Math.Min(0.032, cyclePeriod * 0.36); durBottom = 0.028; tReturn = Math.Min(0.090, cyclePeriod * 0.85);
+                bcgPitchLever = boreOffsetM + bcgHeight;
+                break;
+            case ActionType.ConstantRecoil:
+                // API constant-recoil / floating-carriage action (AA-12, AN-94): dual springs or pulley carriage
+                // arrest ~60% of impulse over a wide 40 ms stroke with minimal rear rebound (zero trunnion slam).
+                bcgImp = SafeMath.Clamp(0.60 * pTotal * totalBcgDamp * bcgScale, 0.0, 0.68 * pTotal);
+                bcgRet = 0.12 * bcgImp;
+                tBottom = Math.Min(0.034, cyclePeriod * 0.34); durBottom = 0.040; tReturn = Math.Min(0.095, cyclePeriod * 0.86);
+                bcgPitchLever = boreOffsetM + bcgHeight;
+                break;
             case ActionType.DirectImpingement:
                 bcgImp = Math.Min(safeCap, bcgMass * 3.4 * pDriveRifle * bpMult * globalScale * bcgScale);
                 bcgRet = 0.28 * bcgImp;
@@ -859,7 +905,9 @@ public static class PhysicsSynthesizer
                 bcgImp = Math.Min(0.62 * pTotal, bcgMass * 4.2 * pDriveSmg * totalBcgDamp * globalScale * bcgScale);
                 bcgRet = 0.25 * bcgImp;
                 tBottom = Math.Min(0.017, cyclePeriod * 0.32); durBottom = 0.010; tReturn = Math.Min(0.046, cyclePeriod * 0.84);
-                bcgPitchLever = boreOffsetM + bcgHeight;
+                // The Super-V downward V-track directs carrier momentum relative to the receiver/grip axis
+                // even when stockless/folded (never let unstocked shoulder-offset +22mm invert its sign positive!).
+                bcgPitchLever = Math.Min(boreOffsetM, baseInlineOffset + 0.004) + bcgHeight;
                 break;
             default: // PistolTiltBarrel
                 bcgImp = Math.Min(0.68 * pTotal, bcgMass * 4.3 * pDriveSmg * (1.0 - recBcgCut) * globalScale * bcgScale);

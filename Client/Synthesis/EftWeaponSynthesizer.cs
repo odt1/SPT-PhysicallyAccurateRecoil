@@ -450,6 +450,14 @@ internal static partial class EftWeaponSynthesizer
             muzzleItemName = WeaponArchetypeDatabase.GetLocalizedName(portedBt);
             muzzleDetail = $"Ported Barrel ({muzzleItemName}, rec={portedBt.Recoil:0.#}%)";
         }
+        else if (arch.IntegralMuzzleType != MuzzleType.Bare)
+        {
+            mods.MuzzleType = arch.IntegralMuzzleType;
+            mods.MuzzleRecoilPct = SafeMath.FiniteClamp(arch.IntegralMuzzleRecoilPct, -35.0, 0.0, -8.0);
+            muzzleLabel = arch.IntegralMuzzleType == MuzzleType.MuzzleBrake ? "IntegralBrake" : "IntegralComp";
+            muzzleItemName = arch.IntegralMuzzleType == MuzzleType.MuzzleBrake ? "Integral Muzzle Brake" : "Integral Compensator";
+            muzzleDetail = $"{muzzleItemName} (rec={mods.MuzzleRecoilPct:0.#}%)";
+        }
         else
         {
             mods.MuzzleType = MuzzleType.Bare;
@@ -1079,7 +1087,7 @@ internal static partial class EftWeaponSynthesizer
                         measuredMuzzleDist += barrelDeltaM;
                     }
 
-                    double minValidMuzzle = unstockedPistol ? 0.12 : 0.30;
+                    double minValidMuzzle = unstockedPistol ? 0.12 : (hasEffectiveStock ? 0.30 : 0.20);
                     double maxValidMuzzle = unstockedPistol ? 0.55 : 1.50;
 
                     if (measuredMuzzleDist >= minValidMuzzle && measuredMuzzleDist <= maxValidMuzzle)
@@ -1089,13 +1097,14 @@ internal static partial class EftWeaponSynthesizer
                         string gripGeoInfo = "no-fg";
                         string stockGeoInfo = "std";
 
-                        // Refine BarrelLengthIn from rigid 3D geometry only when the barrel did not provide an explicit
-                        // physical length spec ("508mm", "14.5 inch", "750мм"), e.g. integral SBRs or unnamed mod barrels.
-                        // Never overwrite barrel length when integrally suppressed or suppressed (Fireport sits at the
-                        // silencer tip on integral silencers like AS VAL/VSS, which would inflate 7.9" -> 16.2"!).
+                        // Refine BarrelLengthIn from rigid 3D geometry only when an unnamed detachable barrel or
+                        // unknown fallback weapon lacks an explicit length spec ("508mm", "14.5 inch", "750мм").
+                        // Never overwrite curated integral-barrel archetypes (e.g. AN-94 16.0" whose fireport sits
+                        // at the tip of its integral figure-8 brake, or AS VAL/VSS integral suppressors).
                         bool muzzleExtendsFireport = arch.IsIntegrallySuppressed
                             || mods.MuzzleType is MuzzleType.Suppressor or MuzzleType.FlowSuppressor;
-                        if (!hasParsedBarrelLen && !isCompareClone && !muzzleExtendsFireport)
+                        bool canRefineIntegralGeomBarrel = barrelMod != null || arch.IsFallbackArchetype;
+                        if (!hasParsedBarrelLen && !isCompareClone && !muzzleExtendsFireport && canRefineIntegralGeomBarrel)
                         {
                             if (hasPistolGripBone)
                             {
@@ -1276,16 +1285,28 @@ internal static partial class EftWeaponSynthesizer
                             Mod? activeBarrelMod = (Mod?)barrelMod ?? pseudoBarrelMod;
 
                             // Measure base weapon root's OWN direct LOD0 meshes (stopping at mod_* child sockets)
-                            // so remCore sits at the real receiver/slide/chassis centroid rather than a hardcoded guess!
+                            // so remCore sits at the real receiver/slide/chassis centroid rather than a hardcoded guess.
+                            // On elongated root meshes that include thin forward gas/magazine tubes (e.g. M1A op-rod,
+                            // Marlin 1894 tube mag), apply smooth rear-weighted taper and bound detached-barrel receivers
+                            // near the firing-hand receiver block so AABB midpoint never drags steel core mass forward.
                             bool hasMeasuredReceiver = false;
                             double receiverX = 0.0;
                             double receiverY = unstockedPistol ? -0.024 : -0.015;
                             double receiverZ = defaultRecZ;
-                            if (TryGetModOwnMeshCenterRigid(weaponTf, weaponTf, out Vector3 rootMeshPos))
+                            if (TryGetModOwnMeshCenterRigid(weaponTf, weaponTf, fwdLocal, out Vector3 rootMeshPos, out double rootSpanM))
                             {
                                 double rx = Vector3.Dot(rootMeshPos - fireportRigidPos, rightLocal);
                                 double ry = Vector3.Dot(rootMeshPos - fireportRigidPos, upLocal);
-                                double rz = Vector3.Dot(rootMeshPos, fwdLocal) - pivotFwd;
+                                double rootRearBias = rootSpanM > 0.30
+                                    ? (rootSpanM * 0.15 * SupportArmBiomechanics.SmoothStep01((rootSpanM - 0.30) / 0.26))
+                                    : 0.0;
+                                double rz = Vector3.Dot(rootMeshPos, fwdLocal) - pivotFwd - rootRearBias;
+                                if (barrelMod != null && !arch.IsBullpup && !unstockedPistol && hasPistolGripBone)
+                                {
+                                    double maxDetachedRecZ = Math.Max(0.10, (Vector3.Dot(pistolGripRigidPos, fwdLocal) - pivotFwd) + 0.16);
+                                    if (rz > maxDetachedRecZ)
+                                        rz = maxDetachedRecZ;
+                                }
                                 double maxRecZ = unstockedPistol ? 0.30 : (baseMeasuredMuzzleDist * 0.90);
                                 if (SafeMath.IsFinite(rx) && SafeMath.IsFinite(ry) && SafeMath.IsFinite(rz)
                                     && Math.Abs(rx) <= 0.12 && ry >= -0.18 && ry <= 0.18 && rz >= 0.03 && rz <= maxRecZ)
@@ -1303,7 +1324,7 @@ internal static partial class EftWeaponSynthesizer
                             double sumMxx = 0.0, sumMyy = 0.0, sumMzz = 0.0;
                             double magX = 0.0, magY = -0.065, magZ = SafeMath.Clamp(receiverZ + (arch.IsBullpup ? -0.07 : 0.04), 0.04, measuredMuzzleDist);
                             bool hasMagBone = false;
-                            double aboveBoreKg = 0.0, belowBoreKg = 0.0, offAxisKg = 0.0, sideRailMx = 0.0;
+                            double aboveBoreKg = 0.0, aboveBoreMy = 0.0, belowBoreKg = 0.0, offAxisKg = 0.0, sideRailMx = 0.0;
 
                             for (int i = 0; i < allMods.Count; i++)
                             {
@@ -1324,13 +1345,28 @@ internal static partial class EftWeaponSynthesizer
                                 // attachment over an occupied slot, use the socket bone + slot-offset heuristic so the old
                                 // item's mesh center never contaminates the hovered part's 3D mass placement.
                                 Vector3 modPos = Vector3.zero;
-                                bool usedMeshCenter = modSameItem && TryGetModOwnMeshCenterRigid(modBone, weaponTf, out modPos);
+                                double modSpanM = 0.0;
+                                bool usedMeshCenter = modSameItem && TryGetModOwnMeshCenterRigid(modBone, weaponTf, fwdLocal, out modPos, out modSpanM);
                                 if (!usedMeshCenter && !TryGetRigidTransformRelativeTo(modBone, weaponTf, out modPos, out _))
                                     continue;
 
                                 double mx = SafeMath.Clamp(Vector3.Dot(modPos - fireportRigidPos, rightLocal), -0.30, 0.30);
                                 double my = SafeMath.Clamp(Vector3.Dot(modPos - fireportRigidPos, upLocal), -0.30, 0.45);
                                 double rawMz = Vector3.Dot(modPos, fwdLocal) - pivotFwd;
+                                // First-principles structural taper on long single-mesh stocks (heavy rear butt, hollowed
+                                // forward barrel channel) and long rifle barrels (heavy chamber/breech tapering to muzzle).
+                                // Compact modular parts (<= 32-34 cm) have SmoothStep == 0 and keep exact mesh AABB centers.
+                                if (usedMeshCenter)
+                                {
+                                    if (m is Stock && !isFolded && modSpanM > 0.34)
+                                    {
+                                        rawMz -= modSpanM * 0.16 * SupportArmBiomechanics.SmoothStep01((modSpanM - 0.34) / 0.24);
+                                    }
+                                    else if ((m is Barrel || ReferenceEquals(m, pseudoBarrelMod)) && modSpanM > 0.32)
+                                    {
+                                        rawMz -= modSpanM * 0.08 * SupportArmBiomechanics.SmoothStep01((modSpanM - 0.32) / 0.28);
+                                    }
+                                }
                                 if (isCompareClone && Math.Abs(barrelDeltaM) > 1e-4
                                     && activeBarrelMod != null
                                     && !ReferenceEquals(m, activeBarrelMod)
@@ -1393,8 +1429,15 @@ internal static partial class EftWeaponSynthesizer
                                 sumMyy += modWt * (my * my);
                                 sumMzz += modWt * (mz * mz);
 
-                                if (my > 0.025) aboveBoreKg += modWt;
-                                else if (my < -0.025) belowBoreKg += modWt;
+                                if (my > 0.025)
+                                {
+                                    aboveBoreKg += modWt;
+                                    aboveBoreMy += modWt * my;
+                                }
+                                else if (my < -0.025)
+                                {
+                                    belowBoreKg += modWt;
+                                }
 
                                 bool isSideRailGear = m is TacticalCombo || m is Flashlight || (m is Mount && IsMountedOnFrontRail(m, weapon));
                                 if (isSideRailGear && Math.Abs(mx) > 0.028)
@@ -1431,7 +1474,8 @@ internal static partial class EftWeaponSynthesizer
                                     receiverX: receiverX,
                                     receiverY: receiverY,
                                     hasSideRailMx: true,
-                                    sideRailMx: sideRailMx);
+                                    sideRailMx: sideRailMx,
+                                    aboveBoreMy: aboveBoreMy);
                             }
                         }
 

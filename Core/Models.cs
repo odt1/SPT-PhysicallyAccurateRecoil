@@ -9,6 +9,8 @@ public enum ActionType
     ShortStrokePiston,
     LongStrokePiston,
     BalancedAction,
+    ShortRecoilBarrel,
+    ConstantRecoil,
     StraightBlowback,
     DelayedBlowback,
     RedirectedBolt,
@@ -270,6 +272,7 @@ public readonly struct MassDistribution3D
     public readonly double ReceiverY;
     public readonly double ReceiverZ;
     public readonly double AboveBoreMassKg;
+    public readonly double AboveBoreMy;
     public readonly double BelowBoreMassKg;
     public readonly double OffAxisMassKg;
     public readonly bool HasSideRailMx;
@@ -295,7 +298,8 @@ public readonly struct MassDistribution3D
         double receiverX = 0.0,
         double receiverY = -0.015,
         bool hasSideRailMx = false,
-        double sideRailMx = 0.0)
+        double sideRailMx = 0.0,
+        double aboveBoreMy = 0.0)
     {
         HasMeasured3D = (measuredModCount > 0 && fixedModMassKg > 0.01) || hasMeasuredReceiver;
         MeasuredModCount = measuredModCount;
@@ -314,6 +318,7 @@ public readonly struct MassDistribution3D
         ReceiverY = receiverY;
         ReceiverZ = receiverZ;
         AboveBoreMassKg = aboveBoreMassKg;
+        AboveBoreMy = aboveBoreMy;
         BelowBoreMassKg = belowBoreMassKg;
         OffAxisMassKg = offAxisMassKg;
         HasSideRailMx = hasSideRailMx;
@@ -338,6 +343,8 @@ public sealed class WeaponArchetype
     public StockType DefaultStockType { get; set; } = StockType.Inline;
     public double RefBarrelLengthIn { get; set; } = 16.0;
     public bool IsIntegrallySuppressed { get; set; } = false;
+    public MuzzleType IntegralMuzzleType { get; set; } = MuzzleType.Bare;
+    public double IntegralMuzzleRecoilPct { get; set; } = 0.0;
     public bool HasIntegralStock { get; set; } = false;
     public bool IsBullpup { get; set; } = false;
     public bool AllowExternalHyperburstScale { get; set; } = false;

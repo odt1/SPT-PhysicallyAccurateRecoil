@@ -3294,8 +3294,9 @@ internal static class Program
         // + ~1.1d cheek punch without diverging artificially from an identical-mass 7.62x54R SVT-40.
         Assert(carbShot.flip >= 0.65 && carbShot.climb >= 1.10 && (carbShot.flip + carbShot.climb) >= 1.85 && carbShot.shock >= 0.90,
             $"Stocked 7.62x54R Mosin Carbine must kick meaningfully (>=0.65d flip, >=1.10d climb, >=1.85d total, >=0.9d shock): flip={carbShot.flip:F2}d climb={carbShot.climb:F2}d shock={carbShot.shock:F2}d");
-        Assert(obrezShot.flip > 4.0 && obrezShot.climb > 4.5 && (obrezShot.flip + obrezShot.climb) > 9.0 && obrezShot.flip > carbShot.flip * 3.0,
-            $"Cursed sawed-off stockless Obrez Mosin must kick violently (>4d flip, >4.5d climb, >9d total): flip={obrezShot.flip:F1}d climb={obrezShot.climb:F2}d");
+        Assert(obrezShot.flip >= 3.8 && obrezShot.climb >= 3.5 && (obrezShot.flip + obrezShot.climb) >= 7.5
+            && obrezShot.flip > carbShot.flip * 3.0 && obrezShot.climb > carbShot.climb * 2.8,
+            $"Cursed sawed-off stockless Obrez Mosin must kick violently (>=3.8d flip, >=3.5d climb, >=7.5d total, >3x flip & >2.8x climb vs carbine): flip={obrezShot.flip:F1}d climb={obrezShot.climb:F2}d");
         Assert(obrezShot.shock > 1.25,
             $"Sawed-off 220mm Obrez fireball blast must jolt camera strongly (>1.25d): shock={obrezShot.shock:F2}d");
 

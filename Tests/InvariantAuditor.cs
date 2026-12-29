@@ -831,6 +831,231 @@ internal static class InvariantAuditor
                 $"M200: 1.0x={m200_10:F2}d -> 0.5x={m200_05:F2}d (ratio={rM200:F2}) | AXMC: 1.0x={axmc_10:F2}d -> 0.5x={axmc_05:F2}d (ratio={rAxmc:F2}, target 0.40..0.62)");
         }
 
+        // 32. Cloned .45 ACP FMJ Over-Velocity & Energy Cap (prevents 9mm-cloned 340 m/s -> 930 J / 5.76 N*s bug)
+        {
+            var acpClone = new AmmoPhysicsInput
+            {
+                Name = ".45 ACP Match FMJ", Caliber = "Caliber1143x23ACP",
+                BulletMassGrams = 7.46, ProjectileCount = 1, InitialSpeedMps = 340.0,
+                CartridgeWeightKg = 0.015, BulletDiameterMm = 9.0,
+            };
+            var vecSpec = new WeaponArchetype
+            {
+                Name = "Vector .45", Action = ActionType.RedirectedBolt, Rpm = 1100,
+                BoreOffsetInlineM = 0.007, BcgMassKg = 0.38, BcgHeightOffsetM = -0.015, BcgTravelM = 0.065,
+                RefBarrelLengthIn = 5.5, DefaultStockType = StockType.Inline,
+            };
+            var vecMods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.66, BarrelLengthIn = 6.7, PresetBarrelLengthIn = 6.7, RefBarrelLengthIn = 5.5,
+                MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -3.0, MuzzleBackpressure = 0.40,
+                StockType = StockType.Inline, StockRecoilPct = -22.0, HandguardReachM = 0.24, TotalErgonomics = 65,
+            };
+            SanitizedAmmoResult san = acpClone.EvaluateSanitized();
+            WeaponPhysicsSnapshot snap = PhysicsSynthesizer.Synthesize(vecSpec, acpClone, vecMods);
+            double keJ = 0.5 * san.EjectaKg * snap.ActualVelocityMps * snap.ActualVelocityMps;
+            bool ok = san.EjectaKg * 1000.0 >= 14.5 && snap.ActualVelocityMps <= 290.0 && keJ <= 680.0 && snap.TotalImpulseNs <= 4.90;
+            Record("Cloned .45 ACP FMJ Velocity & Energy Cap (Vector .45)", ok,
+                $"m={san.EjectaKg * 1000:F1}g v={snap.ActualVelocityMps:F0}m/s KE={keJ:F0}J (<=680) pTot={snap.TotalImpulseNs:F2}Ns (<=4.90) tag='{san.RuleTag}'");
+        }
+
+        // 33. Stockless Full-Auto Ratio Envelope & Folded Vector Super-V Counter-Torque Sign
+        {
+            double MeasureBurst(WeaponArchetype sp, AmmoPhysicsInput am, WeaponModInput md, int shots)
+            {
+                var sim = new RecoilSimulator(sp, am, md, seed: 33);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = true;
+                double period = 60.0 / Math.Max(60.0, sp.Rpm);
+                int sub = Math.Max(1, (int)Math.Round(period / 0.005));
+                for (int i = 0; i < shots; i++)
+                {
+                    sim.FireShot();
+                    for (int t = 0; t < sub; t++) sim.Step(0.005, isTriggerHeld: i < shots - 1);
+                }
+                for (int t = 0; t < 200; t++) sim.Step(0.005, isTriggerHeld: false);
+                return sim.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+            }
+
+            var g36Spec = new WeaponArchetype { Name = "G36", Action = ActionType.ShortStrokePiston, Rpm = 750, BoreOffsetInlineM = 0.021, BcgMassKg = 0.42, BcgHeightOffsetM = 0.006, RefBarrelLengthIn = 18.9, DefaultStockType = StockType.Inline };
+            var a556 = new AmmoPhysicsInput { Name = "M995", Caliber = "Caliber556x45NATO", BulletMassGrams = 3.37, InitialSpeedMps = 1013.0, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 };
+            var g36Stk = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.50, BarrelLengthIn = 18.9, PresetBarrelLengthIn = 18.9, RefBarrelLengthIn = 18.9, MuzzleType = MuzzleType.FlashHider, MuzzleRecoilPct = -6.0, StockType = StockType.Inline, StockRecoilPct = -19.0, HandguardReachM = 0.25, TotalErgonomics = 57 };
+            var g36Fold = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.50, BarrelLengthIn = 18.9, PresetBarrelLengthIn = 18.9, RefBarrelLengthIn = 18.9, MuzzleType = MuzzleType.FlashHider, MuzzleRecoilPct = -6.0, StockType = StockType.FoldedOrNone, StockRecoilPct = 0.0, HandguardReachM = 0.25, TotalErgonomics = 57 };
+
+            var vecSpec = new WeaponArchetype { Name = "Vector .45", Action = ActionType.RedirectedBolt, Rpm = 1100, BoreOffsetInlineM = 0.007, BcgMassKg = 0.38, BcgHeightOffsetM = -0.015, BcgTravelM = 0.065, RefBarrelLengthIn = 5.5, DefaultStockType = StockType.Inline };
+            var a45 = new AmmoPhysicsInput { Name = ".45 FMJ", Caliber = "Caliber1143x23ACP", BulletMassGrams = 14.9, InitialSpeedMps = 270.0, CartridgeWeightKg = 0.021, BulletDiameterMm = 11.43 };
+            var vecStk = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.66, BarrelLengthIn = 6.7, PresetBarrelLengthIn = 6.7, RefBarrelLengthIn = 5.5, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -3.0, MuzzleBackpressure = 0.40, StockType = StockType.Inline, StockRecoilPct = -22.0, HandguardReachM = 0.24, TotalErgonomics = 65 };
+            var vecFold = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.66, BarrelLengthIn = 6.7, PresetBarrelLengthIn = 6.7, RefBarrelLengthIn = 5.5, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -3.0, MuzzleBackpressure = 0.40, StockType = StockType.FoldedOrNone, StockRecoilPct = 0.0, HandguardReachM = 0.24, TotalErgonomics = 65 };
+
+            double g36S = MeasureBurst(g36Spec, a556, g36Stk, 15);
+            double g36F = MeasureBurst(g36Spec, a556, g36Fold, 15);
+            double vecS = MeasureBurst(vecSpec, a45, vecStk, 15);
+            double vecF = MeasureBurst(vecSpec, a45, vecFold, 15);
+            double vecFoldBcgLevMm = PhysicsSynthesizer.Synthesize(vecSpec, a45, vecFold).BcgPitchLeverM * 1000.0;
+            double rG36 = g36F / Math.Max(0.1, g36S);
+            double rVec = vecF / Math.Max(0.1, vecS);
+            // Stocked Vector Super-V is exceptionally flat (~1.3d / 15rd); folded Vector should stay controllable
+            // (<= 9.5d / 15rd, down from 19.3d!) with negative Super-V BCG lever, while G36 stays in 1.7..3.2x.
+            bool ok = rG36 >= 1.70 && rG36 <= 3.30 && vecF > vecS * 1.60 && vecF <= 9.50 && vecFoldBcgLevMm < 0.0;
+            Record("Stockless Full-Auto Ratio Envelope & Folded Vector Lever", ok,
+                $"G36 15rd: Fold={g36F:F1}d / Stk={g36S:F1}d ({rG36:F2}x) | Vector .45 15rd: Fold={vecF:F1}d (<=9.5d) / Stk={vecS:F1}d ({rVec:F2}x) | VecFold BCG lev={vecFoldBcgLevMm:F1}mm (<0)");
+        }
+
+        // 34. Unicorn Operating Actions (ShortRecoilBarrel M107A1 & ConstantRecoil AA-12/AN-94): Momentum Conservation & Cushioned Shock
+        {
+            var a50 = new AmmoPhysicsInput { Name = ".50 BMG Mk211", Caliber = "Caliber127x99", BulletMassGrams = 44.0, InitialSpeedMps = 905.0, CartridgeWeightKg = 0.115, BulletDiameterMm = 12.95 };
+            var m50Mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 14.0, BarrelLengthIn = 29.0, PresetBarrelLengthIn = 29.0, RefBarrelLengthIn = 29.0, MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -8.0, MuzzleWeightKg = 0.43, StockType = StockType.Inline, StockRecoilPct = -22.0, HandguardReachM = 0.34, TotalErgonomics = 15 };
+            var spShortRec = new WeaponArchetype { Name = "M107A1", Action = ActionType.ShortRecoilBarrel, Rpm = 60, BoreOffsetInlineM = 0.022, BcgMassKg = 1.65, BcgHeightOffsetM = 0.005, BcgTravelM = 0.150, RefBarrelLengthIn = 29.0 };
+            var spFixedAk50 = new WeaponArchetype { Name = "AK-50", Action = ActionType.LongStrokePiston, Rpm = 60, BoreOffsetInlineM = 0.022, BcgMassKg = 1.35, BcgHeightOffsetM = 0.008, BcgTravelM = 0.165, RefBarrelLengthIn = 29.0 };
+
+            var a12 = new AmmoPhysicsInput { Name = "12g Slug", Caliber = "Caliber12g", BulletMassGrams = 33.5, InitialSpeedMps = 430.0, CartridgeWeightKg = 0.052, BulletDiameterMm = 18.5 };
+            var sgMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 5.20, BarrelLengthIn = 18.0, PresetBarrelLengthIn = 18.0, RefBarrelLengthIn = 18.0, MuzzleType = MuzzleType.Bare, StockType = StockType.Inline, StockRecoilPct = -20.0, HandguardReachM = 0.30, TotalErgonomics = 45 };
+            var spAa12 = new WeaponArchetype { Name = "AA-12", Action = ActionType.ConstantRecoil, Rpm = 330, BoreOffsetInlineM = 0.020, BcgMassKg = 0.78, BcgHeightOffsetM = 0.005, BcgTravelM = 0.155, IsSmoothbore = true, RefBarrelLengthIn = 18.0 };
+            var spSaiga = new WeaponArchetype { Name = "Saiga-12K", Action = ActionType.LongStrokePiston, Rpm = 330, BoreOffsetInlineM = 0.020, BcgMassKg = 0.78, BcgHeightOffsetM = 0.005, BcgTravelM = 0.140, IsSmoothbore = true, RefBarrelLengthIn = 18.0 };
+
+            (double shock, double handZ, double climb) SingleMetric(WeaponArchetype sp, AmmoPhysicsInput am, WeaponModInput md)
+            {
+                var sim = new RecoilSimulator(sp, am, md, seed: 34);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = true;
+                sim.FireShot();
+                double maxSh = 0.0, maxZ = 0.0;
+                for (int t = 0; t < 240; t++)
+                {
+                    var o = sim.Step(0.005, isTriggerHeld: false);
+                    if (o.CheekShockDeg > maxSh) maxSh = o.CheekShockDeg;
+                    if (o.HandPosZMeters * 1000.0 > maxZ) maxZ = o.HandPosZMeters * 1000.0;
+                }
+                return (maxSh, maxZ, sim.TotalMuzzlePitchRad * SafeMath.RadToDeg);
+            }
+
+            var rM107 = SingleMetric(spShortRec, a50, m50Mods);
+            var rAk50 = SingleMetric(spFixedAk50, a50, m50Mods);
+            var rAa12 = SingleMetric(spAa12, a12, sgMods);
+            var rSaiga = SingleMetric(spSaiga, a12, sgMods);
+            var snM107 = PhysicsSynthesizer.Synthesize(spShortRec, a50, m50Mods);
+            var snAa12 = PhysicsSynthesizer.Synthesize(spAa12, a12, sgMods);
+            bool ok = rM107.shock < rAk50.shock * 0.85 && rM107.climb < rAk50.climb
+                && rAa12.shock < rSaiga.shock * 0.72 && rAa12.climb < rSaiga.climb
+                && snM107.BcgBottomDurS >= 0.025 && snAa12.BcgBottomDurS >= 0.035;
+            Record("Unicorn Actions Cushioning (ShortRecoilBarrel M107 & ConstantRecoil AA-12)", ok,
+                $"M107 vs Fixed50: Sh={rM107.shock:F2}d<{rAk50.shock:F2}d C1={rM107.climb:F2}d<{rAk50.climb:F2}d | AA-12 vs Saiga: Sh={rAa12.shock:F2}d<{rSaiga.shock:F2}d C1={rAa12.climb:F2}d<{rSaiga.climb:F2}d");
+        }
+
+        // 35. Extreme .50 BMG Hipfire Yaw Bound & Rapid Double-Tap Settle (no -21 deg freak single-shot spin!)
+        {
+            var ak50Spec = new WeaponArchetype { Name = "AK-50", Action = ActionType.LongStrokePiston, Rpm = 60, BoreOffsetInlineM = 0.022, BcgMassKg = 1.35, BcgHeightOffsetM = 0.008, BcgTravelM = 0.165, RefBarrelLengthIn = 24.0 };
+            var a50 = new AmmoPhysicsInput { Name = "Mk211", Caliber = "Caliber127x99", BulletMassGrams = 44.0, InitialSpeedMps = 905.0, CartridgeWeightKg = 0.115, BulletDiameterMm = 12.95 };
+            var ak50Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 14.81, BarrelLengthIn = 24.1, PresetBarrelLengthIn = 24.1, RefBarrelLengthIn = 24.0,
+                MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -8.0, MuzzleWeightKg = 0.22,
+                StockType = StockType.Inline, StockRecoilPct = -22.0, HandguardReachM = 0.33, OpticWeightKg = 1.34, TotalErgonomics = 22,
+            };
+
+            double maxAbsYaw = 0.0;
+            double maxSplit = 0.0;
+            for (int sd = 1; sd <= 10; sd++)
+            {
+                var sim = new RecoilSimulator(ak50Spec, a50, ak50Mods, seed: sd * 137);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = false;
+                sim.FireShot();
+                for (int t = 0; t < 300; t++) sim.Step(0.005, isTriggerHeld: false);
+                double absY = Math.Abs(sim.TotalMuzzleYawRad * SafeMath.RadToDeg);
+                if (absY > maxAbsYaw) maxAbsYaw = absY;
+                double split = Math.Abs((sim.TotalMuzzlePitchRad - sim.CamPitchViewRad) * SafeMath.RadToDeg);
+                if (split > maxSplit) maxSplit = split;
+            }
+            bool ok = maxAbsYaw <= 6.5 && maxSplit <= 0.06;
+            Record("Extreme .50 BMG Hipfire Yaw Bound & Settle (10 seeds AK-50)", ok,
+                $"AK-50 Hip 1rd max |CamYaw|={maxAbsYaw:F2}d (<=6.5d), max EndSplit={maxSplit:F4}d (<=0.06d)");
+        }
+
+        // 36. Above-Bore Optic Tower Torque Under Heavy Lower Chassis (Pro700 M700 TopH >= 98%)
+        {
+            var m700Spec = new WeaponArchetype { Name = "M700", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.021, BcgMassKg = 0.0, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.Inline };
+            var a308 = new AmmoPhysicsInput { Name = "M80", Caliber = "Caliber762x51", BulletMassGrams = 9.5, InitialSpeedMps = 820.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 };
+            var cursedM700 = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 7.34, BarrelLengthIn = 20.0, PresetBarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0,
+                MuzzleType = MuzzleType.Compensator, MuzzleRecoilPct = -8.0, StockType = StockType.Inline, StockRecoilPct = -23.0,
+                OpticWeightKg = 2.16, FrontAccessoryWeightKg = 0.60, FrontAccessoryCount = 3, HandguardReachM = 0.25, TotalErgonomics = 56,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 10, fixedModMassKg: 5.80,
+                    sumMx: 0.02, sumMy: -0.09, sumMz: 5.80 * 0.49,
+                    sumMxx: 0.008, sumMyy: 0.032, sumMzz: 5.80 * (0.49 * 0.49 + 0.05),
+                    magX: 0.0, magY: -0.08, magZ: 0.42, receiverZ: 0.43,
+                    aboveBoreMassKg: 2.16, belowBoreMassKg: 2.50, offAxisMassKg: 0.60,
+                    hasMeasuredReceiver: true, receiverX: 0.0, receiverY: -0.02,
+                    hasSideRailMx: true, sideRailMx: 0.005, aboveBoreMy: 0.195)
+            };
+            var sn = PhysicsSynthesizer.Synthesize(m700Spec, a308, cursedM700);
+            var h = WeaponHandlingModel.EvaluateHandling(in sn, 56.0, false, Stance.Standing, 1.0, 1.0);
+            bool ok = sn.TopHeavyLoad >= 0.96 && h.SwayRollMult >= 3.40 && h.AdsSpeedMult <= 0.40;
+            Record("Above-Bore Optic Tower Torque Under Heavy Chassis (Cursed M700)", ok,
+                $"Cursed M700 (CoM_y={sn.ComYMeters * 100:+0.0;-0.0}cm, AboveMy=0.195): TopH={sn.TopHeavyLoad * 100:F0}% (>=96%), Roll={h.SwayRollMult:F2}x (>=3.40), ADS={h.AdsSpeedMult:F2}x (<=0.40)");
+        }
+
+        // 37. SIG TSFS Rigid Folder Classification & StraightBlowback UZI Chatter Parity
+        {
+            PartClassificationRules.ClassifyStockStyle("stock_all_sig_thin_folding_stock SIG Sauer Thin Side-Folding Stock", out bool tsfsInline, out bool tsfsWire);
+            var uziSpec = new WeaponArchetype { Name = "UZI", Action = ActionType.StraightBlowback, Rpm = 600, BoreOffsetInlineM = 0.018, BcgMassKg = 0.54, BcgHeightOffsetM = 0.004, RefBarrelLengthIn = 10.2, DefaultStockType = StockType.WireOrFolding };
+            var a9 = new AmmoPhysicsInput { Name = "9x19 PBP", Caliber = "Caliber9x19PARA", BulletMassGrams = 4.1, InitialSpeedMps = 560.0, CartridgeWeightKg = 0.011, BulletDiameterMm = 9.02 };
+            var uziMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.12, BarrelLengthIn = 10.2, PresetBarrelLengthIn = 10.2, RefBarrelLengthIn = 10.2, MuzzleType = MuzzleType.Bare, StockType = StockType.WireOrFolding, StockRecoilPct = -21.0, HandguardReachM = 0.17, TotalErgonomics = 76 };
+
+            var uziSim = new RecoilSimulator(uziSpec, a9, uziMods, seed: 37);
+            uziSim.Operator.Stance = Stance.Standing;
+            uziSim.Operator.Ads = true;
+            double maxYaw = 0.0, maxSh = 0.0;
+            for (int i = 0; i < 20; i++)
+            {
+                uziSim.FireShot();
+                for (int t = 0; t < 20; t++)
+                {
+                    var o = uziSim.Step(0.005, isTriggerHeld: i < 19);
+                    if (Math.Abs(o.HandYawDeg) > maxYaw) maxYaw = Math.Abs(o.HandYawDeg);
+                    if (o.CheekShockDeg > maxSh) maxSh = o.CheekShockDeg;
+                }
+            }
+            double uziCoup = PhysicsSynthesizer.Synthesize(uziSpec, a9, uziMods).StockCoupling;
+            bool ok = tsfsInline && !tsfsWire && uziCoup >= 0.80 && maxYaw <= 0.90 && maxSh <= 0.52;
+            Record("SIG TSFS Rigid Folder & Blowback UZI Chatter/Shock Parity", ok,
+                $"SIG TSFS inline={tsfsInline}/wire={tsfsWire} | UZI coup={uziCoup * 100:F0}% (>=80%), 20rd PeakY={maxYaw:F2}d (<=0.90d), Shock={maxSh:F2}d (<=0.52d)");
+        }
+
+        // 38. Bullpup vs Conventional Matched 5.56 Parity (4.56kg AUG A3 vs 3.95kg M4A1)
+        {
+            double BurstPerRd(WeaponArchetype sp, AmmoPhysicsInput am, WeaponModInput md, int n)
+            {
+                var sim = new RecoilSimulator(sp, am, md, seed: 38);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = true;
+                int sub = Math.Max(1, (int)Math.Round((60.0 / sp.Rpm) / 0.005));
+                for (int i = 0; i < n; i++)
+                {
+                    sim.FireShot();
+                    for (int t = 0; t < sub; t++) sim.Step(0.005, isTriggerHeld: i < n - 1);
+                }
+                for (int t = 0; t < 200; t++) sim.Step(0.005, isTriggerHeld: false);
+                return (sim.TotalMuzzlePitchRad * SafeMath.RadToDeg) / n;
+            }
+
+            var a556 = new AmmoPhysicsInput { Name = "SSA AP", Caliber = "Caliber556x45NATO", BulletMassGrams = 3.37, InitialSpeedMps = 1013.0, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 };
+            var augSpec = new WeaponArchetype { Name = "AUG A3", Action = ActionType.ShortStrokePiston, Rpm = 715, IsBullpup = true, BoreOffsetInlineM = 0.020, BcgMassKg = 0.40, BcgHeightOffsetM = 0.005, RefBarrelLengthIn = 16.0 };
+            var augMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.56, BarrelLengthIn = 16.4, PresetBarrelLengthIn = 16.4, RefBarrelLengthIn = 16.0, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -5.0, MuzzleBackpressure = 0.40, StockType = StockType.Inline, StockRecoilPct = -22.0, ForegripStyle = ForegripStyle.Vertical, ForegripRecoilPct = -1.0, HandguardReachM = 0.17, TotalErgonomics = 78 };
+
+            var m4Spec = new WeaponArchetype { Name = "M4A1", Action = ActionType.DirectImpingement, Rpm = 800, IsBullpup = false, BoreOffsetInlineM = 0.019, BcgMassKg = 0.43, BcgHeightOffsetM = 0.000, RefBarrelLengthIn = 16.0 };
+            var m4Mods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.95, BarrelLengthIn = 16.0, PresetBarrelLengthIn = 16.0, RefBarrelLengthIn = 16.0, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -1.5, MuzzleBackpressure = 0.28, StockType = StockType.Inline, StockRecoilPct = -21.5, ForegripStyle = ForegripStyle.Angled, ForegripRecoilPct = -2.0, HandguardReachM = 0.234, TotalErgonomics = 68 };
+
+            double augPer = BurstPerRd(augSpec, a556, augMods, 25);
+            double m4Per = BurstPerRd(m4Spec, a556, m4Mods, 25);
+            double ratio = augPer / Math.Max(0.01, m4Per);
+            bool ok = ratio >= 0.78 && ratio <= 1.28;
+            Record("Bullpup vs Conventional Matched 5.56 Parity (AUG A3 vs M4A1)", ok,
+                $"AUG A3(4.56kg)={augPer:F3}d/rd vs M4A1(3.95kg)={m4Per:F3}d/rd (ratio={ratio:F2}x, target 0.78..1.28x)");
+        }
+
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");
         return (strict && failed > 0) ? 1 : 0;
     }

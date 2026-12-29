@@ -1351,6 +1351,8 @@ internal static class WeaponInspectorUi
         ActionType.ShortStrokePiston => "Fast operating rod adds a brisk secondary bolt impulse; smoother than long-stroke AKs but slightly livelier than DI.",
         ActionType.LongStrokePiston => "Heavy piston-and-carrier assembly slamming rearward adds noticeable Stage 2/3 choppiness during full-auto.",
         ActionType.BalancedAction => "Counter-mass cancels bolt-carrier momentum for an unusually flat, smooth spray impulse.",
+        ActionType.ShortRecoilBarrel => "Reciprocating barrel and carrier travel together against heavy recoil springs, spreading peak recoil force over a longer cushioned stroke.",
+        ActionType.ConstantRecoil => "Long-stroke constant-recoil springs or floating carriage arrest recoil smoothly without a sharp rear metal bottom-out slam.",
         ActionType.StraightBlowback => "Heavy unlocked bolt carries most of the recoil impulse, creating a sharp, bouncy cyclic feel.",
         ActionType.DelayedBlowback => "Mechanical delay slows bolt opening, softening recoil bounce compared to straight blowback.",
         ActionType.RedirectedBolt => "Downward-angled bolt track counteracts upward muzzle climb during rapid fire.",
