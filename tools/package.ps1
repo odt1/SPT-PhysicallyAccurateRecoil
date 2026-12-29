@@ -11,6 +11,7 @@
       - BepInEx/plugins/ODT-PhysicallyAccurateRecoil/overrides/README.txt
       - BepInEx/plugins/ODT-PhysicallyAccurateRecoil/README.md
       - BepInEx/plugins/ODT-PhysicallyAccurateRecoil/LICENSE
+      - BepInEx/plugins/ODT-PhysicallyAccurateRecoil/NOTICE
 
     Pass -SptPath when SPT is not in C:\Games\SPT (or set SPT_PATH, or create Spt.User.props).
 #>
@@ -48,7 +49,7 @@ if (-not $SkipTests) {
     }
 }
 
-# 3. Copy README + LICENSE into staged plugin directory and zip into dist/
+# 3. Copy README + LICENSE + NOTICE into staged plugin directory and zip into dist/
 $props = & dotnet msbuild $ClientProject -nologo -p:Configuration=Release @extra -getProperty:Version -getProperty:SptPackageSubDir | ConvertFrom-Json
 $version = $props.Properties.Version
 $pluginStage = Join-Path $stageDir $props.Properties.SptPackageSubDir
@@ -56,7 +57,7 @@ $pluginStage = Join-Path $stageDir $props.Properties.SptPackageSubDir
 # Strip any stray XML docs or PDBs from Release staging
 Get-ChildItem $pluginStage -Include '*.pdb', '*.xml' -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
 
-foreach ($doc in @('README.md', 'LICENSE')) {
+foreach ($doc in @('README.md', 'LICENSE', 'NOTICE')) {
     $src = Join-Path $RepoRoot $doc
     if (Test-Path $src) { Copy-Item $src -Destination $pluginStage -Force }
 }
@@ -67,7 +68,8 @@ $requiredFiles = @(
     (Join-Path $pluginStage 'overrides\00-base.jsonc'),
     (Join-Path $pluginStage 'overrides\README.txt'),
     (Join-Path $pluginStage 'README.md'),
-    (Join-Path $pluginStage 'LICENSE')
+    (Join-Path $pluginStage 'LICENSE'),
+    (Join-Path $pluginStage 'NOTICE')
 )
 foreach ($req in $requiredFiles) {
     if (-not (Test-Path $req)) {
