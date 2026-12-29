@@ -473,13 +473,9 @@
         <input id="rngAutoComp" type="range" min="0" max="100" step="5" value="0" />
         <span id="valAutoComp" class="val">0%</span>
       </div>
-      <div class="ctrl-row"><label>Sim Pull-Down <span class="info-tip" tabindex="0" data-tip="Simulates a player actively dragging the mouse down during bursts in PAR so you can compare controlled sprays against Vanilla's built-in auto-comp.">i</span></label>
-        <select id="selPullDown">
-          <option value="0" selected>None (0% - Raw Climb)</option>
-          <option value="0.55">Light Pull (55%)</option>
-          <option value="0.85">Skilled Pull (85%)</option>
-          <option value="1.0">Full Counter-Pull (100%)</option>
-        </select>
+      <div class="ctrl-row"><label>Sim Pull-Down <span class="info-tip" tabindex="0" data-tip="Applies a fixed downward mouse speed (deg/s) during bursts after human reaction delay (~140 ms). Unlike an aimbot, every gun faces the exact same hand speed so flat builds dip while heavy builds still climb!">i</span></label>
+        <input id="rngPullDown" type="range" min="0" max="20" step="0.5" value="0" />
+        <span id="valPullDown" class="val">0.0°/s</span>
       </div>
       <div class="ctrl-row"><label>Aim Reset Mode <span class="info-tip" tabindex="0" data-tip="Auto Re-Center (default) smoothly resets aim after each burst for easy A/B comparisons. System Native shows raw persistent climb vs Vanilla's spring return; Freeze locks final aim on screen.">i</span></label>
         <select id="selAimReset">
@@ -704,7 +700,8 @@
     valAutoRec: document.getElementById('valAutoRec'),
     autoComp: document.getElementById('rngAutoComp'),
     valAutoComp: document.getElementById('valAutoComp'),
-    pullDown: document.getElementById('selPullDown'),
+    pullDown: document.getElementById('rngPullDown'),
+    valPullDown: document.getElementById('valPullDown'),
     aimReset: document.getElementById('selAimReset'),
     compAware: document.getElementById('chkCompAware'),
     speed: document.getElementById('selSpeed'),
@@ -1358,37 +1355,21 @@
       const autoRec = Number(els.autoRec.value) / 100;
       const autoComp = Number(els.autoComp.value) / 100;
       const compAware = els.compAware.checked;
-      const pullStrength = Number(els.pullDown.value);
+      const pullDegPerS = Number(els.pullDown.value) || 0;
       const aimResetMode = els.aimReset.value;
 
-      // Simulated Player Mouse Pull-Down on PAR (Vanilla stays pure native auto-comp + auto-recovery)
-      if (pullStrength > 0.01 && inBurst && reactGain > 0.01) {
-        const parErrP = state.par.aimP + state.par.tp + state.par.p;
-        const parErrY = state.par.aimY + state.par.ty + state.par.y;
-        const dMouseP = parErrP > 0.002 ? -Math.min(parErrP, parErrP * 6.5 * pullStrength * reactGain * h) : 0;
-        const dMouseY = Math.abs(parErrY) > 0.002 ? -parErrY * 3.8 * pullStrength * reactGain * h : 0;
-
-        if (dMouseP < 0) {
-          state.par.pulledDeg += -dMouseP * 57.2958;
-          if (compAware && state.par.tp > 0) {
-            const c = Math.min(state.par.tp, -dMouseP);
-            state.par.tp -= c;
-            state.par.uncompP = Math.max(0, state.par.uncompP - c);
-            const remP = dMouseP + c;
-            state.par.aimP = clamp(state.par.aimP + remP, -0.5, 0.7);
-          } else {
-            state.par.aimP = clamp(state.par.aimP + dMouseP, -0.5, 0.7);
-          }
-        }
-        if (Math.abs(dMouseY) > 1e-6) {
-          if (compAware && Math.abs(state.par.ty) > 1e-6 && dMouseY * state.par.ty < 0) {
-            const c = Math.min(Math.abs(state.par.ty), Math.abs(dMouseY)) * Math.sign(state.par.ty);
-            state.par.ty -= c;
-            state.par.uncompY = Math.abs(state.par.uncompY) <= Math.abs(c) ? 0 : state.par.uncompY - c;
-            state.par.aimY += dMouseY + c;
-          } else {
-            state.par.aimY += dMouseY;
-          }
+      // Constant-velocity downward mouse pull on PAR (fixed deg/s after human reaction delay; zero aimbot scaling!)
+      if (pullDegPerS > 0.05 && inBurst && reactGain > 0.01) {
+        const dMouseP = -(pullDegPerS * (Math.PI / 180)) * reactGain * h;
+        state.par.pulledDeg += -dMouseP * 57.2958;
+        if (compAware && state.par.tp > 0) {
+          const c = Math.min(state.par.tp, -dMouseP);
+          state.par.tp -= c;
+          state.par.uncompP = Math.max(0, state.par.uncompP - c);
+          const remP = dMouseP + c;
+          state.par.aimP = clamp(state.par.aimP + remP, -0.5, 0.7);
+        } else {
+          state.par.aimP = clamp(state.par.aimP + dMouseP, -0.5, 0.7);
         }
       }
 
@@ -2165,7 +2146,7 @@
 
   // Events
   els.preset.addEventListener('change', () => loadPreset(els.preset.value));
-  for (const el of [els.muzzle, els.stock, els.grip, els.optic, els.lights, els.keel, els.gas, els.stance, els.shoulder, els.aim, els.move, els.pullDown, els.aimReset, els.compAware]) {
+  for (const el of [els.muzzle, els.stock, els.grip, els.optic, els.lights, els.keel, els.gas, els.stance, els.shoulder, els.aim, els.move, els.aimReset, els.compAware]) {
     el.addEventListener('change', updateUI);
   }
   els.assistPreset.addEventListener('change', () => { applyAssistPreset(els.assistPreset.value); updateUI(); });
@@ -2180,6 +2161,7 @@
   els.lop.addEventListener('input', () => { els.valLop.textContent = els.lop.value + ' cm'; updateUI(); });
   els.reach.addEventListener('input', () => { els.valReach.textContent = els.reach.value + ' cm'; updateUI(); });
   els.fireStam.addEventListener('input', () => { els.valFireStam.textContent = Number(els.fireStam.value).toFixed(1) + 'x'; updateUI(); });
+  els.pullDown.addEventListener('input', () => { els.valPullDown.textContent = Number(els.pullDown.value).toFixed(1) + '°/s'; });
   els.sprayScale.addEventListener('input', () => { els.valSprayScale.textContent = Number(els.sprayScale.value).toFixed(2) + 'x'; });
   els.uiScale.addEventListener('change', () => { applyUiScale(els.uiScale.value); });
   els.btnConstFire.addEventListener('click', () => { setConstFire(!state.constFire); });
