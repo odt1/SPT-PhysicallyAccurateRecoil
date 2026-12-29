@@ -260,6 +260,12 @@ public static class SupportArmBiomechanics
 
     public const double DefaultReachInfluenceHalfSpan = 0.15;
 
+    // Shared support-arm elbow thresholds (single source of truth for forward zone classification
+    // and inverse X-Ray OPT/MAX reach-zone rendering).
+    public const double SupportOptimalMinElbowDeg = 112.0;
+    public const double SupportOptimalMaxElbowDeg = 136.0;
+    public const double SupportOverExtendedElbowDeg = 166.0;
+
     /// <summary>
     /// Smooth C^1 Hermite ramp on [0, 1] used to eliminate piecewise step cliffs across geometry transitions.
     /// </summary>
@@ -321,8 +327,9 @@ public static class SupportArmBiomechanics
 
     /// <summary>
     /// Single unified, C^1 continuous support-hand reach leverage factor shared by PhysicsSynthesizer,
-    /// RecoilSimulator, and Weapon3DPhysicsOverlay. Eliminates bullpup 20 cm step cliffs, live 6 cm rear-floor
-    /// cliffs, and NoStock Template-vs-3D reach jumps.
+    /// RecoilSimulator, and Weapon3DPhysicsOverlay. Computes stocked rotational leverage from true
+    /// shoulder-to-support-hand span (<c>zHand = effectiveLopM + reachM</c>) normalized smoothly to a
+    /// standard 0.56 m rifle span, eliminating bullpup ceiling pinning while preserving barrel-overhang invariance.
     /// </summary>
     public static double ComputeSupportReachFactor(
         bool isBullpup,
@@ -332,18 +339,21 @@ public static class SupportArmBiomechanics
         double reachM,
         bool allowDeepRearPenalty = false)
     {
-        double refReachM;
-        if (isBullpup && hasStock)
+        double rawFactor;
+        if (hasStock)
         {
-            // Bullpup ergonomic reference reach is a fixed human-span constant independent of exposed barrel or
-            // suppressor overhang (keeps P90's compact 10 cm thumbhole composed while eliminating RFB's long-barrel penalty).
-            refReachM = 0.110;
+            double defaultLop = isBullpup ? DefaultBullpupLopM : DefaultConventionalLopM;
+            double effLop = (SafeMath.IsFinite(effectiveLopM) && effectiveLopM >= 0.14)
+                ? SafeMath.Clamp(effectiveLopM, 0.16, 0.46)
+                : defaultLop;
+            double zHand = Math.Max(0.18, effLop + Math.Max(0.0, reachM));
+            rawFactor = Math.Pow(zHand / 0.56, 0.65);
         }
         else
         {
-            // Non-bullpup ergonomic reference reach is a human arm span constant independent of barrel/suppressor overhang
-            // (28 cm stocked, 24 cm stockless push-pull).
-            refReachM = hasStock ? 0.28 : 0.24;
+            // Stockless push-pull leverage scales with hand-to-hand span relative to 24 cm baseline,
+            // independent of exposed barrel or suppressor overhang.
+            rawFactor = reachM / 0.24;
         }
 
         double floor = 1.0 - DefaultReachInfluenceHalfSpan;
@@ -355,7 +365,7 @@ public static class SupportArmBiomechanics
             floor += (deepFloor - floor) * rearBlend;
         }
 
-        return SafeMath.Clamp(reachM / refReachM, floor, 1.0 + DefaultReachInfluenceHalfSpan);
+        return SafeMath.Clamp(rawFactor, floor, 1.0 + DefaultReachInfluenceHalfSpan);
     }
 
     /// <summary>
@@ -408,10 +418,10 @@ public static class SupportArmBiomechanics
             return zHand - effLopM;
         }
 
-        // Exact inverse of EvaluateLeftArmInternal: Optimal 115..138 deg, Max Practical 178 deg.
-        optimalMinReachM = SafeMath.Clamp(ReachForElbowDeg(115.0), 0.04, 0.56);
-        optimalMaxReachM = SafeMath.Clamp(ReachForElbowDeg(138.0), optimalMinReachM + 0.02, 0.60);
-        maxPracticalReachM = SafeMath.Clamp(ReachForElbowDeg(178.0), optimalMaxReachM + 0.02, 0.68);
+        // Exact inverse of EvaluateLeftArmInternal: Optimal 112..136 deg, OverExtended / Max Practical 166 deg.
+        optimalMinReachM = SafeMath.Clamp(ReachForElbowDeg(SupportOptimalMinElbowDeg), 0.04, 0.56);
+        optimalMaxReachM = SafeMath.Clamp(ReachForElbowDeg(SupportOptimalMaxElbowDeg), optimalMinReachM + 0.02, 0.60);
+        maxPracticalReachM = SafeMath.Clamp(ReachForElbowDeg(SupportOverExtendedElbowDeg), optimalMaxReachM + 0.02, 0.68);
         return true;
     }
 
@@ -469,7 +479,7 @@ public static class SupportArmBiomechanics
 
         double defaultLop = isBullpup ? DefaultBullpupLopM : DefaultConventionalLopM;
         double effLop = SafeMath.Clamp(defaultLop + SafeMath.FiniteClamp(stockAxialDeltaM, -0.16, 0.20, 0.0), 0.16, 0.46);
-        double reach = SafeMath.FiniteClamp(handguardReachM, 0.12, 0.60, 0.28);
+        double reach = SafeMath.FiniteClamp(handguardReachM, 0.08, 0.60, 0.28);
         return EvaluateLeftArmInternal(effLop, reach, handDropBelowBoreM, leftStance: false, ads: true, scale);
     }
 
@@ -516,7 +526,7 @@ public static class SupportArmBiomechanics
         double effLop = SafeMath.FiniteClamp(rig.EffectiveLopM, 0.16, 0.46, rig.IsBullpup ? DefaultBullpupLopM : DefaultConventionalLopM);
         double reach = hasLiveSupportOverride
             ? SafeMath.FiniteClamp(liveSupportReachM, -0.22, 0.60, rig.EffectiveReachM)
-            : SafeMath.FiniteClamp(rig.EffectiveReachM, 0.12, 0.60, 0.28);
+            : SafeMath.FiniteClamp(rig.EffectiveReachM, 0.08, 0.60, 0.28);
         double supportDropM = hasLiveSupportOverride
             ? SafeMath.FiniteClamp(liveSupportDropBelowBoreM, -0.20, 0.22, rig.SupportHandDropM)
             : rig.SupportHandDropM;
@@ -603,11 +613,11 @@ public static class SupportArmBiomechanics
         double overExtM = Math.Max(0.0, d - PmcMaxGripSpanM);
 
         SupportArmZone zone;
-        if (ext >= 1.005 || elbowDeg >= 166.0)
+        if (ext >= 1.005 || elbowDeg >= SupportOverExtendedElbowDeg)
             zone = SupportArmZone.OverExtended;
-        else if (elbowDeg >= 136.0)
+        else if (elbowDeg >= SupportOptimalMaxElbowDeg)
             zone = SupportArmZone.Extended;
-        else if (elbowDeg >= 112.0)
+        else if (elbowDeg >= SupportOptimalMinElbowDeg)
             zone = SupportArmZone.Optimal;
         else if (elbowDeg >= 98.0)
             zone = SupportArmZone.Compact;
@@ -634,10 +644,11 @@ public static class SupportArmBiomechanics
             : (1.0 + extDelta * 1.45 + Math.Max(0.0, ext - 0.97) * 2.20);
         rawStamMult = SafeMath.Clamp(rawStamMult, 0.86, 1.48);
 
-        // 4. ADS Lift Speed Multiplier
+        // 4. ADS Lift Speed Multiplier (C^0 continuous & strictly monotonic across ext = 0.92 knee)
+        const double adsAtKnee = 1.0 + (0.86 - 0.92) * 0.22; // 0.9868
         double rawAdsMult = ext <= 0.92
-            ? SafeMath.Clamp(1.0 + (0.86 - ext) * 0.22, 0.98, 1.05)
-            : SafeMath.Clamp(1.0 - (ext - 0.92) * 0.85 - Math.Max(0.0, overExtM) * 0.80, 0.84, 1.0);
+            ? SafeMath.Clamp(1.0 + (0.86 - ext) * 0.22, adsAtKnee, 1.05)
+            : SafeMath.Clamp(adsAtKnee - (ext - 0.92) * 0.85 - Math.Max(0.0, overExtM) * 0.80, 0.84, adsAtKnee);
 
         // 5. Horizontal Pan-Braking Sway Multiplier
         double rawPanSway;

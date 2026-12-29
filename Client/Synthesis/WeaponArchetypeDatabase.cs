@@ -113,6 +113,7 @@ internal static class WeaponArchetypeDatabase
     private static readonly ArchetypeEntry PistolBlowback = new(ActionType.StraightBlowback, 0.024, 0.26, 0.003, 0.048, false, 0.240, StockType.FoldedOrNone, 3.8);
     private static readonly ArchetypeEntry PistolGas = new(ActionType.ShortStrokePiston, 0.032, 0.48, 0.004, 0.068, false, 0.480, StockType.FoldedOrNone, 6.0);
     private static readonly ArchetypeEntry LowBoreRevolver = new(ActionType.BoltAction, 0.014, 0.0, 0.0, 0.0, false, 0.400, StockType.FoldedOrNone, 5.0);
+    private static readonly ArchetypeEntry StandardRevolver = new(ActionType.BoltAction, 0.028, 0.0, 0.0, 0.0, false, 0.400, StockType.FoldedOrNone, 4.5);
 
     // Special / non-firearm bypass IDs (stationary HMGs, grenade launchers, flares, rockets, toy gun)
     private static readonly HashSet<string> BypassTemplateIds = new(StringComparer.OrdinalIgnoreCase)
@@ -306,13 +307,14 @@ internal static class WeaponArchetypeDatabase
         if (isUnderbarrel || template == null)
             return true;
 
-        if (template.IsStationaryWeapon || template.IsFlareGun || template.IsOneoff || template.IsGrenadeLauncher)
+        if (template.IsStationaryWeapon || template.IsFlareGun || template.IsOneoff || template.IsGrenadeLauncher
+            || template is RocketLauncherTemplate || template is GrenadeLauncherTemplate)
             return true;
 
         string id = template._id;
         if (!string.IsNullOrEmpty(id))
         {
-            if (PartRuleRegistry.Current.TryGetWeaponOverride(id, out WeaponArchetypeOverride wOvr) && wOvr.BypassToVanilla)
+            if (PartRuleRegistry.Current.TryGetWeaponOverride(id, out WeaponArchetypeOverride wOvr) && wOvr.BypassToVanilla == true)
                 return true;
             if (BypassTemplateIds.Contains(id))
                 return true;
@@ -348,34 +350,10 @@ internal static class WeaponArchetypeDatabase
         double rpm = isPistol ? Math.Max(rawRpm, 300.0) : rawRpm;
         string name = GetLocalizedName(template);
 
-        // JSON overrides (00-base.json + overrides/*.json) take priority so mod authors can override any gun!
-        if (!string.IsNullOrEmpty(id) && PartRuleRegistry.Current.TryGetWeaponOverride(id, out WeaponArchetypeOverride wOvr))
-        {
-            return new WeaponArchetype
-            {
-                Name = name,
-                Action = wOvr.Action,
-                Rpm = rpm,
-                IsPistol = isPistol,
-                BoreOffsetInlineM = wOvr.BoreOffsetInlineM,
-                BcgMassKg = wOvr.BcgMassKg,
-                BcgHeightOffsetM = wOvr.BcgHeightOffsetM,
-                BcgTravelM = wOvr.BcgTravelM,
-                IsSmoothbore = wOvr.IsSmoothbore,
-                RiflingTwistM = wOvr.RiflingTwistM,
-                DefaultStockType = wOvr.DefaultStock,
-                RefBarrelLengthIn = wOvr.RefBarrelIn,
-                IsIntegrallySuppressed = wOvr.IsIntegrallySuppressed,
-                HasIntegralStock = wOvr.HasIntegralStock,
-                IsBullpup = wOvr.IsBullpup,
-                AllowExternalHyperburstScale = wOvr.AllowExternalHyperburstScale,
-                IsFallbackArchetype = false,
-            };
-        }
-
+        WeaponArchetype resolved;
         if (!string.IsNullOrEmpty(id) && VanillaByTemplateId.TryGetValue(id, out ArchetypeEntry e))
         {
-            return new WeaponArchetype
+            resolved = new WeaponArchetype
             {
                 Name = name,
                 Action = e.Action,
@@ -396,14 +374,29 @@ internal static class WeaponArchetypeDatabase
                 IsFallbackArchetype = false,
             };
         }
-
-        if (isPistol)
+        else if (isPistol)
         {
-            string search = (name + " " + (template._name ?? "")).ToLowerInvariant();
-            bool looksBlowback = PartClassificationRules.ContainsToken(search, "pmm")
-                || search.Contains("hi-point") || search.Contains("hipoint") || search.Contains("makarov");
-            ArchetypeEntry pe = looksBlowback ? PistolBlowback : PistolTilt;
-            return new WeaponArchetype
+            string fullLoc = GetFullLocalizedName(template);
+            string search = (name + " " + fullLoc + " " + (template._name ?? "")).ToLowerInvariant();
+            bool isRevolver = template is RevolverTemplate
+                || wc.Equals("revolver", StringComparison.OrdinalIgnoreCase)
+                || search.Contains("revolver")
+                || (template.ReloadMode == Weapon.EReloadMode.InternalMagazine && HasFireMode(template, Weapon.EFireMode.doubleaction));
+
+            ArchetypeEntry pe;
+            if (isRevolver)
+            {
+                bool isLowBoreRevolver = search.Contains("rhino") || search.Contains("mateba") || search.Contains("rsh");
+                pe = isLowBoreRevolver ? LowBoreRevolver : StandardRevolver;
+            }
+            else
+            {
+                bool looksBlowback = PartClassificationRules.ContainsToken(search, "pmm")
+                    || search.Contains("hi-point") || search.Contains("hipoint") || search.Contains("makarov");
+                pe = looksBlowback ? PistolBlowback : PistolTilt;
+            }
+
+            resolved = new WeaponArchetype
             {
                 Name = name,
                 Action = pe.Action,
@@ -417,11 +410,49 @@ internal static class WeaponArchetypeDatabase
                 RiflingTwistM = pe.RiflingTwistM,
                 DefaultStockType = StockType.FoldedOrNone,
                 RefBarrelLengthIn = pe.RefBarrelIn,
-                IsFallbackArchetype = false,
+                IsFallbackArchetype = true,
             };
         }
+        else
+        {
+            resolved = BuildFallback(template);
+        }
 
-        return BuildFallback(template);
+        // JSON overrides (00-base.jsonc + overrides/*.jsonc) merge field-by-field onto the resolved
+        // vanilla or class-fallback archetype so partial overrides never clobber unspecified fields.
+        if (!string.IsNullOrEmpty(id) && PartRuleRegistry.Current.TryGetWeaponOverride(id, out WeaponArchetypeOverride wOvr))
+        {
+            if (wOvr.Action.HasValue)
+            {
+                resolved.Action = wOvr.Action.Value;
+                if (wOvr.Action.Value == ActionType.BoltAction && !wOvr.BcgMassKg.HasValue)
+                {
+                    resolved.BcgMassKg = 0.0;
+                    resolved.BcgHeightOffsetM = 0.0;
+                    resolved.BcgTravelM = 0.0;
+                }
+            }
+            if (wOvr.BoreOffsetInlineM.HasValue) resolved.BoreOffsetInlineM = wOvr.BoreOffsetInlineM.Value;
+            if (wOvr.BcgMassKg.HasValue) resolved.BcgMassKg = wOvr.BcgMassKg.Value;
+            if (wOvr.BcgHeightOffsetM.HasValue) resolved.BcgHeightOffsetM = wOvr.BcgHeightOffsetM.Value;
+            if (wOvr.BcgTravelM.HasValue) resolved.BcgTravelM = wOvr.BcgTravelM.Value;
+            if (wOvr.IsSmoothbore.HasValue)
+            {
+                resolved.IsSmoothbore = wOvr.IsSmoothbore.Value;
+                if (wOvr.IsSmoothbore.Value && !wOvr.RiflingTwistM.HasValue)
+                    resolved.RiflingTwistM = 0.0;
+            }
+            if (wOvr.RiflingTwistM.HasValue) resolved.RiflingTwistM = wOvr.RiflingTwistM.Value;
+            if (wOvr.DefaultStock.HasValue) resolved.DefaultStockType = wOvr.DefaultStock.Value;
+            if (wOvr.RefBarrelIn.HasValue) resolved.RefBarrelLengthIn = wOvr.RefBarrelIn.Value;
+            if (wOvr.IsIntegrallySuppressed.HasValue) resolved.IsIntegrallySuppressed = wOvr.IsIntegrallySuppressed.Value;
+            if (wOvr.HasIntegralStock.HasValue) resolved.HasIntegralStock = wOvr.HasIntegralStock.Value;
+            if (wOvr.IsBullpup.HasValue) resolved.IsBullpup = wOvr.IsBullpup.Value;
+            if (wOvr.AllowExternalHyperburstScale.HasValue) resolved.AllowExternalHyperburstScale = wOvr.AllowExternalHyperburstScale.Value;
+            resolved.IsFallbackArchetype = false;
+        }
+
+        return resolved;
     }
 
     private static WeaponArchetype BuildFallback(WeaponTemplate? template)
@@ -463,7 +494,8 @@ internal static class WeaponArchetypeDatabase
         else if (isShotgun)
         {
             bool hasFullAuto = HasFireMode(template, Weapon.EFireMode.fullauto);
-            bool looksPumpOrBreak = PartClassificationRules.ContainsToken(search, "pump")
+            bool looksPumpOrBreak = template is RevolverTemplate
+                || PartClassificationRules.ContainsToken(search, "pump")
                 || PartClassificationRules.ContainsToken(search, "870")
                 || PartClassificationRules.ContainsToken(search, "590")
                 || PartClassificationRules.ContainsToken(search, "133")

@@ -82,10 +82,11 @@ internal static class PhysicsMatrixAuditor
         foreach (MatrixSpec spec in canonicalSpecs)
             canonicalRows.Add(EvaluateSpec(spec));
 
-        PrintTable("27-Weapon Canonical & Stress Calibration Matrix (Standing ADS, PurePhysicsCS)", canonicalRows);
+        PrintTable($"{canonicalRows.Count}-Weapon Canonical & Stress Calibration Matrix (Standing ADS, PurePhysicsCS)", canonicalRows);
 
-        // Matched Bolt-vs-Semi parity diagnostics
+        // Matched Bolt-vs-Semi parity & Mass3D rig sanity diagnostics
         PrintMatchedPairChecks(canonicalRows);
+        PrintMass3DSanityChecks(canonicalSpecs, canonicalRows);
 
         var arsenalRows = new List<MatrixRow>();
         if (!skipArsenal)
@@ -226,6 +227,12 @@ internal static class PhysicsMatrixAuditor
             flags.Add($"Z1({pkZ1:F0}mm)");
         if (snap.ActiveStockType == StockType.Inline && !spec.Archetype.IsPistol && snap.BoreOffsetM * 1000.0 > 24.5)
             flags.Add($"INLINE_H({snap.BoreOffsetM * 1000.0:F1}mm)");
+        if (spec.Mods.Mass3D.HasMeasured3D && !snap.UsedMeasured3DMass)
+            flags.Add("MASS3D_UNUSED");
+        if (spec.Mods.Mass3D.HasMeasured3D
+            && (!SafeMath.IsFinite(snap.ComXMeters) || !SafeMath.IsFinite(snap.ComYMeters)
+                || !SafeMath.IsFinite(snap.ComZMeters) || !SafeMath.IsFinite(snap.RollInertia)))
+            flags.Add("MASS3D_NAN");
         if (holdSec < 12.0)
             flags.Add($"HOLD({holdSec:F0}s)");
 
@@ -305,6 +312,31 @@ internal static class PhysicsMatrixAuditor
         CheckPair("Mosin Carbine 514mm (3D)", "SVT-40 7.62x54R (Match)");
         CheckPair("MP-43-1C 12ga (Break)", "MP-153 12ga (Semi 3D)");
         CheckPair("AXMC .338 LM (Bolt 3D)", "Mk-18 .338 LM (Match)");
+    }
+
+    private static void PrintMass3DSanityChecks(List<MatrixSpec> specs, List<MatrixRow> rows)
+    {
+        var mass3DSpecs = new List<(MatrixSpec Spec, MatrixRow Row, WeaponPhysicsSnapshot Snap)>();
+        for (int i = 0; i < specs.Count && i < rows.Count; i++)
+        {
+            if (specs[i].Mods.Mass3D.HasMeasured3D)
+            {
+                var snap = PhysicsSynthesizer.Synthesize(specs[i].Archetype, specs[i].Ammo, specs[i].Mods, new AdvancedMultipliers());
+                mass3DSpecs.Add((specs[i], rows[i], snap));
+            }
+        }
+        if (mass3DSpecs.Count == 0)
+            return;
+
+        Console.WriteLine($"\n--- Mass3D Canonical Rig Sanity Checks ({mass3DSpecs.Count} specs) ---");
+        foreach (var (spec, row, snap) in mass3DSpecs)
+        {
+            string status = snap.UsedMeasured3DMass ? "OK" : "FALLBACK!";
+            Console.WriteLine(
+                $"  {spec.Key,-28} [{status}] CoM=({snap.ComXMeters * 100:+0.0;-0.0;0.0},{snap.ComYMeters * 100:+0.0;-0.0;0.0},{snap.ComZMeters * 100:0.0})cm | " +
+                $"I_r={snap.RollInertia:F3} TopH={snap.TopHeavyLoad * 100:F0}% Keel={snap.KeelStabilityBonus * 100:F0}% | " +
+                $"Muz={snap.ActiveMuzzleType}(-{snap.BrakeReductionPct:F0}%) Hold={row.HoldSec:F0}s ADS={row.AdsMult:F2}x");
+        }
     }
 
     private static void PrintArsenalDistributions(List<MatrixRow> rows)
@@ -595,6 +627,91 @@ internal static class PhysicsMatrixAuditor
             new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 16.24, DirectSpeedFactor = 1.058, BarrelLengthIn = 29.0, PresetBarrelLengthIn = 29.0, RefBarrelLengthIn = 29.0, BarrelWeightKg = 3.39, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -11.0, MuzzleWeightKg = 2.00, MuzzleBackpressure = 0.28, StockType = StockType.Inline, StockRecoilPct = -19.0, StockWeightKg = 0.85, BipodWeightKg = 0.87, OpticWeightKg = 0.76, HandguardReachM = 0.392, MeasuredLopM = 0.322, MeasuredButtpadDropM = 0.026, MeasuredMuzzleDistM = 1.362, AmmoMassKg = 0.42, TotalErgonomics = 0 },
             HasAuto: false, BurstRounds: 1));
 
+        // 28. M700 Top-Heavy Optic Tower (Mass3D canonical rig sanity spec)
+        list.Add(new MatrixSpec("M700 Tower 8.2kg (Mass3D)", "Canonical",
+            new WeaponArchetype { Name = "M700 Tower", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.020, BcgMassKg = 0.0, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.Inline },
+            new AmmoPhysicsInput { Name = "7.62x51 M80", Caliber = "Caliber762x51", BulletMassGrams = 9.5, InitialSpeedMps = 820, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.82 },
+            new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 8.17, BarrelLengthIn = 20.0, PresetBarrelLengthIn = 20.0, RefBarrelLengthIn = 20.0,
+                BarrelWeightKg = 1.20, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -9.0, MuzzleWeightKg = 0.68,
+                StockType = StockType.Inline, StockRecoilPct = -23.0, StockWeightKg = 1.25, OpticWeightKg = 2.43,
+                FrontAccessoryWeightKg = 0.60, FrontAccessoryCount = 3, HandguardReachM = 0.26, MeasuredLopM = 0.34,
+                MeasuredButtpadDropM = 0.024, MeasuredMuzzleDistM = 1.02, AmmoMassKg = 0.12, TotalErgonomics = 42,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 6, fixedModMassKg: 6.16,
+                    sumMx: 0.0, sumMy: 2.43 * 0.125 + 1.25 * (-0.02),
+                    sumMz: 1.20 * 0.62 + 0.68 * 0.96 + 1.25 * 0.10 + 2.43 * 0.34 + 0.60 * 0.66,
+                    sumMxx: 0.60 * (0.048 * 0.048),
+                    sumMyy: 2.43 * (0.125 * 0.125) + 1.25 * (0.02 * 0.02),
+                    sumMzz: 1.20 * (0.62 * 0.62) + 0.68 * (0.96 * 0.96) + 1.25 * (0.10 * 0.10) + 2.43 * (0.34 * 0.34) + 0.60 * (0.66 * 0.66),
+                    magX: 0.0, magY: -0.08, magZ: 0.34, receiverZ: 0.32,
+                    aboveBoreMassKg: 2.43, belowBoreMassKg: 0.0, offAxisMassKg: 0.60,
+                    hasMeasuredReceiver: true, receiverX: 0.0, receiverY: -0.015),
+            },
+            HasAuto: false, BurstRounds: 1));
+
+        // 29. AS VAL 9x39 Integrally Suppressed (Mass3D canonical rig)
+        var valAmmo = new AmmoPhysicsInput { Name = "9x39 SP-6", Caliber = "Caliber9x39", BulletMassGrams = 16.0, InitialSpeedMps = 305, CartridgeWeightKg = 0.023, BulletDiameterMm = 9.25 };
+        list.Add(new MatrixSpec("AS VAL 9x39 (IntSupp 3D)", "Canonical",
+            new WeaponArchetype { Name = "AS VAL", Action = ActionType.LongStrokePiston, Rpm = 900, BoreOffsetInlineM = 0.017, BcgMassKg = 0.34, BcgHeightOffsetM = 0.005, RefBarrelLengthIn = 7.9, DefaultStockType = StockType.WireOrFolding, IsIntegrallySuppressed = true },
+            valAmmo,
+            new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.25, BarrelLengthIn = 7.9, PresetBarrelLengthIn = 7.9, RefBarrelLengthIn = 7.9,
+                BarrelWeightKg = 0.50, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -14.0, MuzzleWeightKg = 0.55, MuzzleBackpressure = 0.28,
+                StockType = StockType.WireOrFolding, StockRecoilPct = -22.0, StockWeightKg = 0.42, HandguardReachM = 0.22,
+                MeasuredLopM = 0.31, MeasuredButtpadDropM = 0.024, MeasuredMuzzleDistM = 0.87, AmmoMassKg = 0.46, TotalErgonomics = 52,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 4, fixedModMassKg: 1.47,
+                    sumMx: 0.0, sumMy: -0.022, sumMz: 0.42 * 0.12 + 0.50 * 0.52 + 0.55 * 0.72,
+                    sumMxx: 0.001, sumMyy: 0.003, sumMzz: 0.42 * (0.12 * 0.12) + 0.50 * (0.52 * 0.52) + 0.55 * (0.72 * 0.72),
+                    magX: 0.0, magY: -0.085, magZ: 0.38, receiverZ: 0.34,
+                    aboveBoreMassKg: 0.0, belowBoreMassKg: 0.46, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: true, receiverX: 0.0, receiverY: -0.018),
+            },
+            HasAuto: true, BurstRounds: 15));
+
+        // 30. VSS Vintorez 9x39 Integrally Suppressed (Mass3D canonical rig)
+        list.Add(new MatrixSpec("VSS 9x39 (IntSupp 3D)", "Canonical",
+            new WeaponArchetype { Name = "VSS Vintorez", Action = ActionType.LongStrokePiston, Rpm = 900, BoreOffsetInlineM = 0.017, BcgMassKg = 0.34, BcgHeightOffsetM = 0.005, RefBarrelLengthIn = 7.9, DefaultStockType = StockType.DropComb, IsIntegrallySuppressed = true },
+            valAmmo,
+            new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.35, BarrelLengthIn = 7.9, PresetBarrelLengthIn = 7.9, RefBarrelLengthIn = 7.9,
+                BarrelWeightKg = 0.50, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -14.0, MuzzleWeightKg = 0.55, MuzzleBackpressure = 0.28,
+                StockType = StockType.DropComb, StockRecoilPct = -25.0, StockWeightKg = 0.52, HandguardReachM = 0.22,
+                MeasuredLopM = 0.32, MeasuredButtpadDropM = 0.036, MeasuredMuzzleDistM = 0.88, AmmoMassKg = 0.46, TotalErgonomics = 48,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 4, fixedModMassKg: 1.57,
+                    sumMx: 0.0, sumMy: -0.026, sumMz: 0.52 * 0.13 + 0.50 * 0.52 + 0.55 * 0.72,
+                    sumMxx: 0.001, sumMyy: 0.004, sumMzz: 0.52 * (0.13 * 0.13) + 0.50 * (0.52 * 0.52) + 0.55 * (0.72 * 0.72),
+                    magX: 0.0, magY: -0.085, magZ: 0.38, receiverZ: 0.34,
+                    aboveBoreMassKg: 0.0, belowBoreMassKg: 0.46, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: true, receiverX: 0.0, receiverY: -0.018),
+            },
+            HasAuto: true, BurstRounds: 15));
+
+        // 31. MP5SD 9x19 Integrally Suppressed (Mass3D canonical rig)
+        list.Add(new MatrixSpec("MP5SD 9x19 (IntSupp 3D)", "Canonical",
+            new WeaponArchetype { Name = "HK MP5SD", Action = ActionType.DelayedBlowback, Rpm = 800, BoreOffsetInlineM = 0.020, BcgMassKg = 0.42, BcgHeightOffsetM = 0.005, RefBarrelLengthIn = 5.7, DefaultStockType = StockType.Inline, IsIntegrallySuppressed = true },
+            new AmmoPhysicsInput { Name = "9x19 Pst", Caliber = "Caliber9x19PARA", BulletMassGrams = 5.4, InitialSpeedMps = 457, CartridgeWeightKg = 0.011, BulletDiameterMm = 9.02 },
+            new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.40, BarrelLengthIn = 5.7, PresetBarrelLengthIn = 5.7, RefBarrelLengthIn = 5.7,
+                BarrelWeightKg = 0.35, MuzzleType = MuzzleType.Suppressor, MuzzleRecoilPct = -10.0, MuzzleWeightKg = 0.48, MuzzleBackpressure = 0.24,
+                StockType = StockType.Inline, StockRecoilPct = -23.0, StockWeightKg = 0.46, HandguardReachM = 0.24,
+                MeasuredLopM = 0.31, MeasuredButtpadDropM = 0.026, MeasuredMuzzleDistM = 0.78, AmmoMassKg = 0.33, TotalErgonomics = 64,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 4, fixedModMassKg: 1.29,
+                    sumMx: 0.0, sumMy: -0.020, sumMz: 0.46 * 0.12 + 0.35 * 0.48 + 0.48 * 0.68,
+                    sumMxx: 0.001, sumMyy: 0.002, sumMzz: 0.46 * (0.12 * 0.12) + 0.35 * (0.48 * 0.48) + 0.48 * (0.68 * 0.68),
+                    magX: 0.0, magY: -0.080, magZ: 0.38, receiverZ: 0.32,
+                    aboveBoreMassKg: 0.0, belowBoreMassKg: 0.33, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: true, receiverX: 0.0, receiverY: -0.016),
+            },
+            HasAuto: true, BurstRounds: 15));
+
         return list;
     }
 
@@ -725,6 +842,7 @@ internal static class PhysicsMatrixAuditor
             double velSum = Num(rp, "Velocity", 0.0);
             double barrelWt = 0.0, barrelIn = isPistol ? 4.5 : 16.0;
             bool parsedBbl = false;
+            bool barrelIsIntegralSilencer = false;
             double muzzleWt = 0.0, muzzleRec = 0.0, muzzleBp = 0.0;
             MuzzleType muzzleType = MuzzleType.Bare;
             double stockWt = 0.0, stockRec = 0.0;
@@ -751,6 +869,8 @@ internal static class PhysicsMatrixAuditor
                     if (IsDescendant(tpl, "555ef6e44bdc2de9068b457e")) // Barrel
                     {
                         barrelWt += w;
+                        if (Bool(mp, "IsSilencer", false))
+                            barrelIsIntegralSilencer = true;
                         if (PartClassificationRules.TryParseBarrelLengthInches(mName, out double bIn))
                         {
                             barrelIn = bIn;
@@ -847,6 +967,19 @@ internal static class PhysicsMatrixAuditor
                 ? StockType.FoldedOrNone
                 : (stockWire ? StockType.WireOrFolding : (stockInline || isBullpup ? StockType.Inline : StockType.DropComb));
 
+            bool isIntegrallySuppressed = barrelIsIntegralSilencer
+                || encTpl == "57c44b372459772d2b39b8ce" // AS VAL
+                || encTpl == "57838ad32459774a17445cd2" // VSS Vintorez
+                || encTpl == "56e0598dd2720bb5668b45a6" // PB
+                || shortName.Contains("MP5SD", StringComparison.OrdinalIgnoreCase);
+
+            if (isIntegrallySuppressed && muzzleType == MuzzleType.Bare)
+            {
+                muzzleType = MuzzleType.Suppressor;
+                muzzleRec = -12.0;
+                muzzleBp = 0.28;
+            }
+
             var arch = new WeaponArchetype
             {
                 Name = shortName,
@@ -855,6 +988,7 @@ internal static class PhysicsMatrixAuditor
                 IsPistol = isPistol,
                 IsBullpup = isBullpup,
                 IsSmoothbore = isSmooth,
+                IsIntegrallySuppressed = isIntegrallySuppressed,
                 RiflingTwistM = isSmooth ? 0.0 : 0.200,
                 BoreOffsetInlineM = isPistol ? 0.022 : 0.020,
                 BcgMassKg = act == ActionType.BoltAction ? 0.0 : (isPistol ? 0.34 : 0.44),

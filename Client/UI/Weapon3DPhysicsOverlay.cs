@@ -134,6 +134,42 @@ internal static class Weapon3DPhysicsOverlay
         FilterChips[8] = new FooterChipSpec { Label = "Full", Swatch = ColPivot, Entry = RecoilSettings.XRayCompactMode, InvertVisual = true };
     }
 
+    // Cached hotkey strings (rebuilt only when Toggle3DXRayHotkey changes - zero per-frame allocations)
+    private static bool _hotkeySubscribed;
+    private static bool _hotkeyDirty = true;
+    private static KeyCode _cachedHotkeyMainKey = KeyCode.None;
+    private static string _cachedHotkeyLabel = "F9";
+    private static string _cachedPillOnText = "3D X-Ray: ON [F9]";
+    private static string _cachedPillOffText = "3D X-Ray [F9]";
+
+    private static void OnHotkeySettingChanged(object? sender, EventArgs e)
+    {
+        _hotkeyDirty = true;
+        _lastLivePostureKey = -1;
+    }
+
+    private static void EnsureHotkeyCache()
+    {
+        if (!_hotkeySubscribed && RecoilSettings.Toggle3DXRayHotkey != null)
+        {
+            RecoilSettings.Toggle3DXRayHotkey.SettingChanged += OnHotkeySettingChanged;
+            _hotkeySubscribed = true;
+            _hotkeyDirty = true;
+        }
+
+        KeyboardShortcut ks = RecoilSettings.Toggle3DXRayHotkey != null
+            ? RecoilSettings.Toggle3DXRayHotkey.Value
+            : default;
+        if (!_hotkeyDirty && ks.MainKey == _cachedHotkeyMainKey)
+            return;
+
+        _cachedHotkeyMainKey = ks.MainKey;
+        _cachedHotkeyLabel = FormatHotkeyLabel(ks);
+        _cachedPillOnText = $"3D X-Ray: ON [{_cachedHotkeyLabel}]";
+        _cachedPillOffText = $"3D X-Ray [{_cachedHotkeyLabel}]";
+        _hotkeyDirty = false;
+    }
+
     private static string FormatHotkeyLabel(KeyboardShortcut ks)
     {
         if (ks.MainKey == KeyCode.None)
@@ -254,6 +290,12 @@ internal static class Weapon3DPhysicsOverlay
 
     public static void Dispose()
     {
+        if (_hotkeySubscribed && RecoilSettings.Toggle3DXRayHotkey != null)
+        {
+            RecoilSettings.Toggle3DXRayHotkey.SettingChanged -= OnHotkeySettingChanged;
+            _hotkeySubscribed = false;
+        }
+        _hotkeyDirty = true;
         OnWeaponPreviewHidden(null);
         ClearLiveWeapon();
         ActiveCameraImages.Clear();
@@ -349,30 +391,42 @@ internal static class Weapon3DPhysicsOverlay
         SupportArmEvaluation lArm = s.ArmRig.Active ? liveArm.Left : s.SupportArm;
         FiringArmEvaluation rArm = s.ArmRig.Active ? liveArm.Right : s.FiringArm;
 
-        HandlingEvaluation he = WeaponHandlingModel.EvaluateHandling(
-            in s, d.Mods.TotalErgonomics, d.Archetype.IsPistol, stance,
-            RecoilSettings.HandlingInertiaScale.Value, RecoilSettings.MassSwingSwayScale.Value,
-            leftStance, applyLiveOverride, liveReachM, liveDropM, isCanted);
-        double holdS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(
-            in s, d.Mods.TotalErgonomics, d.Archetype.IsPistol, RecoilSettings.AdsStaminaHoldScale.Value,
-            leftStance: leftStance,
-            hasLiveSupportOverride: applyLiveOverride,
-            liveSupportReachM: liveReachM,
-            liveSupportDropBelowBoreM: liveDropM);
+        string handlingSeg = string.Empty;
+        if (RecoilSettings.EnablePhysicsHandling.Value)
+        {
+            HandlingEvaluation he = WeaponHandlingModel.EvaluateHandling(
+                in s, d.Mods.TotalErgonomics, d.Archetype.IsPistol, stance,
+                RecoilSettings.HandlingInertiaScale.Value, RecoilSettings.MassSwingSwayScale.Value,
+                leftStance, applyLiveOverride, liveReachM, liveDropM, isCanted);
+            handlingSeg = $" | ADS {he.AdsSpeedMult * 100:0}% Roll {he.SwayRollMult:F2}x";
+        }
+
+        string holdSeg = string.Empty;
+        if (RecoilSettings.EnablePhysicsArmStamina.Value)
+        {
+            double holdS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(
+                in s, d.Mods.TotalErgonomics, d.Archetype.IsPistol, RecoilSettings.AdsStaminaHoldScale.Value,
+                leftStance: leftStance,
+                hasLiveSupportOverride: applyLiveOverride,
+                liveSupportReachM: liveReachM,
+                liveSupportDropBelowBoreM: liveDropM);
+            holdSeg = $" | Hold ~{holdS:0}s";
+        }
 
         string balanceTag = s.TopHeavyLoad > 0.08
             ? $"TopH {s.TopHeavyLoad * 100:0}%"
             : (s.KeelStabilityBonus > 0.03 ? $"Keel -{s.KeelStabilityBonus * 100:0}%" : "Balanced");
 
-        string hk = FormatHotkeyLabel(RecoilSettings.Toggle3DXRayHotkey.Value);
+        EnsureHotkeyCache();
+        string hk = _cachedHotkeyLabel;
         string cantNote = isCanted ? " Cant" : string.Empty;
         string livePrefix = isLiveMainCam
             ? $"LIVE [{hk}] {(leftStance ? "L-Swap" : "R-Sh")} {(ads ? "ADS" : "Hip")}{cantNote} {stance} | "
             : string.Empty;
 
         _summaryRibbon = compact
-            ? $"{livePrefix}M {s.WeaponMassKg:F2}kg | {balanceTag} | ADS {he.AdsSpeedMult * 100:0}% Roll {he.SwayRollMult:F2}x | Hold ~{holdS:0}s | Bal {s.StandingCantileverNm:F0}Nm"
-            : $"{livePrefix}M {s.WeaponMassKg:F2}kg | I_p {s.PitchInertia:F2} I_r {s.RollInertia:F3} | {balanceTag} | ADS {he.AdsSpeedMult * 100:0}% Roll {he.SwayRollMult:F2}x | Hold ~{holdS:0}s | Bal {s.StandingCantileverNm:F1}Nm";
+            ? $"{livePrefix}M {s.WeaponMassKg:F2}kg | {balanceTag}{handlingSeg}{holdSeg} | Bal {s.StandingCantileverNm:F0}Nm"
+            : $"{livePrefix}M {s.WeaponMassKg:F2}kg | I_p {s.PitchInertia:F2} I_r {s.RollInertia:F3} | {balanceTag}{handlingSeg}{holdSeg} | Bal {s.StandingCantileverNm:F1}Nm";
 
         string cutStr = s.BrakeReductionPct > 0.5 ? $" (-{s.BrakeReductionPct:0}%)" : "";
         _gasCutMicroLabel = s.BrakeReductionPct > 1.5 ? $"-{s.BrakeReductionPct:0}% cut" : string.Empty;
@@ -485,22 +539,27 @@ internal static class Weapon3DPhysicsOverlay
         Event? ev = Event.current;
         if (ev == null)
             return;
-
-        float baseScale = Mathf.Clamp(Screen.height / 1080f, 0.85f, 1.8f);
-        float uiScale = baseScale * Mathf.Clamp(RecoilSettings.XRayUiScale.Value, 0.6f, 1.8f);
-        EnsureStyles(uiScale);
-        EnsureFilterChips();
+        if (ev.type != EventType.Repaint && !(ev.type == EventType.MouseDown && ev.button == 0))
+            return;
 
         bool xrayOn = RecoilSettings.Show3DPhysicsXRay.Value;
         // Hide the floating toggle pill in Item Inspector by default so it never covers EFT's top-right Weight badge;
         // when explicitly enabled in Inspector, place it on the top-left away from Weight.
         bool showPill = !isRenderTexture || RecoilSettings.XRayShowInspectButton.Value;
+        if (!xrayOn && !showPill)
+            return;
+
+        float baseScale = Mathf.Clamp(Screen.height / 1080f, 0.85f, 1.8f);
+        float uiScale = baseScale * Mathf.Clamp(RecoilSettings.XRayUiScale.Value, 0.6f, 1.8f);
+        EnsureStyles(uiScale);
+        EnsureFilterChips();
+        EnsureHotkeyCache();
+
         float topPad = (isRenderTexture ? 8f : 42f) * baseScale;
         float sidePad = (isRenderTexture ? 8f : 16f) * baseScale;
         float pillH = 22f * uiScale;
         float scaleBtnW = 20f * uiScale;
-        string hk = FormatHotkeyLabel(RecoilSettings.Toggle3DXRayHotkey.Value);
-        string pillText = xrayOn ? $"3D X-Ray: ON [{hk}]" : $"3D X-Ray [{hk}]";
+        string pillText = xrayOn ? _cachedPillOnText : _cachedPillOffText;
         float pillW = Mathf.Max(148f * uiScale, (pillText.Length * 7.2f + 18f) * uiScale);
 
         Rect pillRect, minusRect, plusRect;
@@ -1259,7 +1318,10 @@ internal static class Weapon3DPhysicsOverlay
     {
         if (_whiteTex == null)
         {
-            _whiteTex = new Texture2D(1, 1, TextureFormat.ARGB32, false);
+            _whiteTex = new Texture2D(1, 1, TextureFormat.ARGB32, false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+            };
             _whiteTex.SetPixel(0, 0, Color.white);
             _whiteTex.Apply();
         }

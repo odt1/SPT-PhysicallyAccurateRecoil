@@ -186,10 +186,22 @@ internal sealed class PwaUpdateWeaponVariablesPatch : ModulePatch
             nameof(ProceduralWeaponAnimation.UpdateWeaponVariables));
     }
 
+    [PatchPrefix]
+    private static void Prefix(ProceduralWeaponAnimation __instance)
+    {
+        RecoilController.BeginUpdateWeaponVariables(__instance);
+    }
+
     [PatchPostfix]
     private static void Postfix(ProceduralWeaponAnimation __instance)
     {
         RecoilController.OnAfterUpdateWeaponVariables(__instance);
+    }
+
+    [PatchFinalizer]
+    private static void Finalizer(ProceduralWeaponAnimation __instance)
+    {
+        RecoilController.EndUpdateWeaponVariables(__instance);
     }
 }
 
@@ -324,9 +336,9 @@ internal sealed class ItemSpecComparePatch : ModulePatch
     }
 
     [PatchPrefix]
-    private static void Prefix(Item compareItem)
+    private static void Prefix(ItemSpecificationPanel __instance, Item compareItem)
     {
-        WeaponInspectorUi.OnBeforeItemSpecCompare(compareItem);
+        WeaponInspectorUi.OnBeforeItemSpecCompare(__instance, compareItem);
     }
 }
 
@@ -473,7 +485,22 @@ internal sealed class WeaponPreviewHidePatch : ModulePatch
     [PatchPostfix]
     private static void Postfix(WeaponPreview __instance)
     {
+        WeaponInspectorUi.OnWeaponPreviewHidden(__instance);
         Weapon3DPhysicsOverlay.OnWeaponPreviewHidden(__instance);
+    }
+}
+
+internal sealed class FoldableSetFoldedPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod()
+    {
+        return AccessTools.Method(typeof(FoldableComponent), nameof(FoldableComponent.SetFolded), new[] { typeof(bool) });
+    }
+
+    [PatchPostfix]
+    private static void Postfix(FoldableComponent __instance)
+    {
+        WeaponInspectorUi.OnAfterFoldableSetFolded(__instance);
     }
 }
 

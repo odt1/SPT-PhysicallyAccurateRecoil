@@ -156,12 +156,12 @@ public static class BallisticCatalog
         new("Caliber1036x77", ".408 CheyTac", new[] { "1036x77", "408" },
             defaultBulletMassG: 27.0, defaultVelocityMps: 974.0, defaultCartridgeWeightKg: 0.068, defaultDiameterMm: 10.36,
             isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 13500.0, maxPowderMassG: 10.5, testBarrelIn: 29.0),
+        new("Caliber86x63", ".338 NM", new[] { "86x63", "338nm", "338 norm" },
+            defaultBulletMassG: 19.4, defaultVelocityMps: 845.0, defaultCartridgeWeightKg: 0.042, defaultDiameterMm: 8.60,
+            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 7400.0, maxPowderMassG: 5.90, testBarrelIn: 24.0),
         new("Caliber86x70", ".338 LM", new[] { "86x70", "338" },
             defaultBulletMassG: 16.2, defaultVelocityMps: 900.0, defaultCartridgeWeightKg: 0.044, defaultDiameterMm: 8.60,
             isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 7600.0, maxPowderMassG: 6.20, testBarrelIn: 24.0),
-        new("Caliber86x63", ".338 NM", new[] { "86x63" },
-            defaultBulletMassG: 19.4, defaultVelocityMps: 845.0, defaultCartridgeWeightKg: 0.042, defaultDiameterMm: 8.60,
-            isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 7400.0, maxPowderMassG: 5.90, testBarrelIn: 24.0),
         new("Caliber762x67B", ".300 Win Mag", new[] { "762x67" },
             defaultBulletMassG: 12.3, defaultVelocityMps: 910.0, defaultCartridgeWeightKg: 0.032, defaultDiameterMm: 7.82,
             isSmoothbore: false, isPistolCaliber: false, maxCaseEnergyJ: 6200.0, maxPowderMassG: 5.20, testBarrelIn: 24.0),
@@ -267,9 +267,9 @@ public static class BallisticCatalog
     {
         double testBarrelIn = (hasCalSpec && spec.TestBarrelIn > 1.0)
             ? spec.TestBarrelIn
-            : SafeMath.FiniteClamp(fallbackRefBarrelIn, 3.0, 36.0, 16.0);
-        double safeBarrelIn = SafeMath.FiniteClamp(barrelLengthIn, 2.5, 36.0, testBarrelIn);
-        double ratio = safeBarrelIn / Math.Max(2.0, testBarrelIn);
+            : SafeMath.FiniteClamp(fallbackRefBarrelIn, 1.8, 36.0, 16.0);
+        double safeBarrelIn = SafeMath.FiniteClamp(barrelLengthIn, 1.8, 36.0, testBarrelIn);
+        double ratio = safeBarrelIn / Math.Max(1.8, testBarrelIn);
 
         bool smooth = isSmoothbore || (hasCalSpec && spec.IsSmoothbore);
         bool pistol = hasCalSpec && spec.IsPistolCaliber;
@@ -285,26 +285,21 @@ public static class BallisticCatalog
         }
         else if (pistol)
         {
-            // Magnum handgun loads (.44 Mag, .357 Mag, .50 AE) use slower-burning powders that gain ~15-20%
-            // in 16-20" carbines; standard service pistol/PDW powders plateau earlier (~12-18%).
-            exp = baseAmmoVelMps >= 415.0 ? 0.16 : 0.13;
+            // Smooth C^1 blend from service pistol (<=380 m/s, exp=0.13) to magnum handgun (>=450 m/s, exp=0.16)
+            // so there is zero non-monotonic cliff across 415 m/s.
+            double magBlend = SupportArmBiomechanics.SmoothStep01((baseAmmoVelMps - 380.0) / 70.0);
+            exp = 0.13 + 0.03 * magBlend;
             minMult = 0.82;
             maxMult = 1.20;
         }
-        else if (baseAmmoVelMps < 350.0)
-        {
-            // Subsonic rifle rounds (9x39, 12.7x55, 5.45/7.62 US, .300 Whisper) burn fast in short barrels
-            // and never magically go supersonic in longer barrels.
-            exp = 0.08;
-            minMult = 0.88;
-            maxMult = 1.08;
-        }
         else
         {
-            // Supersonic intermediate, full-power, and magnum rifle rounds (~18-20% power law across barrel length)
-            exp = 0.19;
-            minMult = 0.72;
-            maxMult = 1.15;
+            // Smooth C^1 blend from subsonic rifle (<=320 m/s, exp=0.08) to supersonic rifle (>=400 m/s, exp=0.19)
+            // so there is zero non-monotonic velocity cliff across 350 m/s on short barrels.
+            double superBlend = SupportArmBiomechanics.SmoothStep01((baseAmmoVelMps - 320.0) / 80.0);
+            exp = 0.08 + 0.11 * superBlend;
+            minMult = 0.88 - 0.16 * superBlend;
+            maxMult = 1.08 + 0.07 * superBlend;
         }
 
         double velMult = SafeMath.Clamp(Math.Pow(ratio, exp), minMult, maxMult);

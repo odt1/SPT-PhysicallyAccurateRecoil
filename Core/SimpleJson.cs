@@ -80,10 +80,12 @@ internal sealed class JsonValue
 
     private struct Parser
     {
+        private const int MaxDepth = 64;
         private readonly string _s;
         private int _i;
         private int _line;
         private int _col;
+        private int _depth;
 
         public Parser(string s)
         {
@@ -91,6 +93,7 @@ internal sealed class JsonValue
             _i = 0;
             _line = 1;
             _col = 1;
+            _depth = 0;
             // Strip UTF-8 BOM if present
             if (_s.Length > 0 && _s[0] == '\uFEFF')
             {
@@ -177,84 +180,102 @@ internal sealed class JsonValue
 
         private JsonValue ParseObject()
         {
-            Next(); // '{'
-            var dict = new Dictionary<string, JsonValue>(StringComparer.OrdinalIgnoreCase);
-            SkipWhitespaceAndComments();
-            if (Peek() == '}')
+            if (++_depth > MaxDepth)
+                throw Error($"JSON nesting depth exceeds maximum ({MaxDepth}).");
+            try
             {
-                Next();
-                return new JsonValue(dict);
-            }
-
-            while (true)
-            {
+                Next(); // '{'
+                var dict = new Dictionary<string, JsonValue>(StringComparer.OrdinalIgnoreCase);
                 SkipWhitespaceAndComments();
                 if (Peek() == '}')
                 {
-                    // Allow trailing comma
                     Next();
                     return new JsonValue(dict);
                 }
-                if (Peek() != '"')
-                    throw Error("Expected string property name.");
-                string key = ParseString();
-                SkipWhitespaceAndComments();
-                if (Peek() != ':')
-                    throw Error($"Expected ':' after property '{key}'.");
-                Next();
-                JsonValue val = ParseValue();
-                dict[key] = val;
 
-                SkipWhitespaceAndComments();
-                char sep = Peek();
-                if (sep == ',')
+                while (true)
                 {
+                    SkipWhitespaceAndComments();
+                    if (Peek() == '}')
+                    {
+                        // Allow trailing comma
+                        Next();
+                        return new JsonValue(dict);
+                    }
+                    if (Peek() != '"')
+                        throw Error("Expected string property name.");
+                    string key = ParseString();
+                    SkipWhitespaceAndComments();
+                    if (Peek() != ':')
+                        throw Error($"Expected ':' after property '{key}'.");
                     Next();
-                    continue;
+                    JsonValue val = ParseValue();
+                    dict[key] = val;
+
+                    SkipWhitespaceAndComments();
+                    char sep = Peek();
+                    if (sep == ',')
+                    {
+                        Next();
+                        continue;
+                    }
+                    if (sep == '}')
+                    {
+                        Next();
+                        return new JsonValue(dict);
+                    }
+                    throw Error($"Expected ',' or '}}' after property '{key}'.");
                 }
-                if (sep == '}')
-                {
-                    Next();
-                    return new JsonValue(dict);
-                }
-                throw Error($"Expected ',' or '}}' after property '{key}'.");
+            }
+            finally
+            {
+                _depth--;
             }
         }
 
         private JsonValue ParseArray()
         {
-            Next(); // '['
-            var list = new List<JsonValue>();
-            SkipWhitespaceAndComments();
-            if (Peek() == ']')
+            if (++_depth > MaxDepth)
+                throw Error($"JSON nesting depth exceeds maximum ({MaxDepth}).");
+            try
             {
-                Next();
-                return new JsonValue(list);
-            }
-
-            while (true)
-            {
+                Next(); // '['
+                var list = new List<JsonValue>();
                 SkipWhitespaceAndComments();
                 if (Peek() == ']')
                 {
-                    // Allow trailing comma
                     Next();
                     return new JsonValue(list);
                 }
-                list.Add(ParseValue());
-                SkipWhitespaceAndComments();
-                char sep = Peek();
-                if (sep == ',')
+
+                while (true)
                 {
-                    Next();
-                    continue;
+                    SkipWhitespaceAndComments();
+                    if (Peek() == ']')
+                    {
+                        // Allow trailing comma
+                        Next();
+                        return new JsonValue(list);
+                    }
+                    list.Add(ParseValue());
+                    SkipWhitespaceAndComments();
+                    char sep = Peek();
+                    if (sep == ',')
+                    {
+                        Next();
+                        continue;
+                    }
+                    if (sep == ']')
+                    {
+                        Next();
+                        return new JsonValue(list);
+                    }
+                    throw Error("Expected ',' or ']' in array.");
                 }
-                if (sep == ']')
-                {
-                    Next();
-                    return new JsonValue(list);
-                }
-                throw Error("Expected ',' or ']' in array.");
+            }
+            finally
+            {
+                _depth--;
             }
         }
 
@@ -284,9 +305,13 @@ internal sealed class JsonValue
                         case 'u':
                             if (_i + 4 > _s.Length) throw Error("Invalid \\u escape.");
                             string hex = _s.Substring(_i, 4);
-                            for (int k = 0; k < 4; k++) Next();
-                            if (!ushort.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ushort code))
-                                throw Error($"Invalid unicode escape '\\u{hex}'.");
+                            for (int k = 0; k < 4; k++)
+                            {
+                                char hc = Next();
+                                if (!IsHexDigit(hc))
+                                    throw Error($"Invalid unicode escape '\\u{hex}'.");
+                            }
+                            ushort code = ushort.Parse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
                             sb.Append((char)code);
                             break;
                         default:
@@ -300,6 +325,9 @@ internal sealed class JsonValue
             }
             throw Error("Unterminated string literal.");
         }
+
+        private static bool IsHexDigit(char c)
+            => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 
         private JsonValue ParseNumber()
         {

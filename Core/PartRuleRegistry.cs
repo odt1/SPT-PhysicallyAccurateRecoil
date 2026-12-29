@@ -22,20 +22,20 @@ public sealed class PartOverrideEntry
 public sealed class WeaponArchetypeOverride
 {
     public string? Name { get; set; }
-    public ActionType Action { get; set; } = ActionType.DirectImpingement;
-    public double BoreOffsetInlineM { get; set; } = 0.019;
-    public double BcgMassKg { get; set; } = 0.40;
-    public double BcgHeightOffsetM { get; set; } = 0.004;
-    public double BcgTravelM { get; set; } = 0.095;
-    public bool IsSmoothbore { get; set; }
-    public double RiflingTwistM { get; set; } = 0.200;
-    public StockType DefaultStock { get; set; } = StockType.Inline;
-    public double RefBarrelIn { get; set; } = 16.0;
-    public bool IsIntegrallySuppressed { get; set; }
-    public bool HasIntegralStock { get; set; }
-    public bool IsBullpup { get; set; }
-    public bool AllowExternalHyperburstScale { get; set; }
-    public bool BypassToVanilla { get; set; }
+    public ActionType? Action { get; set; }
+    public double? BoreOffsetInlineM { get; set; }
+    public double? BcgMassKg { get; set; }
+    public double? BcgHeightOffsetM { get; set; }
+    public double? BcgTravelM { get; set; }
+    public bool? IsSmoothbore { get; set; }
+    public double? RiflingTwistM { get; set; }
+    public StockType? DefaultStock { get; set; }
+    public double? RefBarrelIn { get; set; }
+    public bool? IsIntegrallySuppressed { get; set; }
+    public bool? HasIntegralStock { get; set; }
+    public bool? IsBullpup { get; set; }
+    public bool? AllowExternalHyperburstScale { get; set; }
+    public bool? BypassToVanilla { get; set; }
 }
 
 public sealed class PartRuleSet
@@ -302,6 +302,45 @@ public static class PartRuleRegistry
 
     private sealed class RuleBuilder
     {
+        private static readonly HashSet<string> KnownRootKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "schemaVersion", "description", "rules", "partOverrides", "weapons", "calibers", "$schema", "comment",
+        };
+
+        private static readonly HashSet<string> KnownRuleListKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "flowThroughSuppressors", "blastDiffusers", "blastDiffuserExactTokens",
+            "explicitBrakes", "explicitCompensators", "flashHiders", "flashHiderExactTokens",
+            "threadProtectorsAndAdapters", "adjustableGasBlocks", "adjustableGasBlockExclusions",
+            "inlineOrPrecisionStocks", "pistolBraces", "wireOrFoldingStocks", "rigidPrecisionFoldingStocks",
+            "nonButtstockAccessories", "combinedPistolGripButtstocks", "rubberButtpads",
+            "hydraulicBufferTubes", "enhancedBufferTubes", "standardBufferTubes",
+            "stockAdaptersRequiringButtstockFallback", "carryHandles", "canted45Foregrips",
+            "enclosedForegrips", "angledForegrips", "stubbyHybridForegrips",
+        };
+
+        private static readonly HashSet<string> KnownPartOverrideKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "muzzleType", "stockStyle", "bufferTubeTier", "isButtpad", "isRealButtstock",
+            "gasBlockAdjustable", "foregripAngledBias", "foregripCant45", "foregripEnclosed", "ignoreMod",
+        };
+
+        private static readonly HashSet<string> KnownWeaponOverrideKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "name", "action", "boreOffsetMm", "bcgMassKg", "bcgHeightOffsetMm", "bcgTravelMm",
+            "isSmoothbore", "riflingTwistM", "defaultStock", "refBarrelIn",
+            "isIntegrallySuppressed", "hasIntegralStock", "isBullpup",
+            "allowExternalHyperburstScale", "bypassToVanilla",
+        };
+
+        private static readonly HashSet<string> KnownCaliberOverrideKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "displayName", "matchTokens", "defaultBulletMassG", "defaultVelocityMps",
+            "defaultCartridgeWeightKg", "defaultDiameterMm", "isSmoothbore", "isPistolCaliber",
+            "maxCaseEnergyJ", "maxPowderMassG", "energyCapMinMassG", "maxProjectileMassG",
+            "minPlausibleDiameterMm", "testBarrelIn",
+        };
+
         private readonly Dictionary<string, List<string>> _lists = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, PartOverrideEntry> _partOverrides = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, WeaponArchetypeOverride> _weapons = new(StringComparer.OrdinalIgnoreCase);
@@ -312,13 +351,21 @@ public static class PartRuleRegistry
         public void MergeJson(string sourceName, string jsonText)
         {
             JsonValue root = JsonValue.Parse(jsonText);
-            if (root.Kind != JsonKind.Object)
+            if (root.Kind != JsonKind.Object || root.ObjectValue == null)
                 throw new FormatException("Root JSON value must be an object.");
+
+            foreach (string rk in root.ObjectValue.Keys)
+            {
+                if (!KnownRootKeys.Contains(rk))
+                    Errors.Add($"{sourceName}: unknown top-level key '{rk}'.");
+            }
 
             if (root.TryGetProperty("rules", out JsonValue rulesObj) && rulesObj.Kind == JsonKind.Object && rulesObj.ObjectValue != null)
             {
                 foreach (var kv in rulesObj.ObjectValue)
                 {
+                    if (!KnownRuleListKeys.Contains(kv.Key))
+                        Errors.Add($"{sourceName}: unknown rules list '{kv.Key}'.");
                     MergeTokenList(kv.Key, kv.Value);
                 }
             }
@@ -328,7 +375,7 @@ public static class PartRuleRegistry
                 foreach (var kv in partsObj.ObjectValue)
                 {
                     if (kv.Value.Kind != JsonKind.Object) continue;
-                    MergePartOverride(kv.Key.Trim(), kv.Value);
+                    MergePartOverride(sourceName, kv.Key.Trim(), kv.Value);
                 }
             }
 
@@ -337,7 +384,7 @@ public static class PartRuleRegistry
                 foreach (var kv in weaponsObj.ObjectValue)
                 {
                     if (kv.Value.Kind != JsonKind.Object) continue;
-                    MergeWeaponOverride(kv.Key.Trim(), kv.Value);
+                    MergeWeaponOverride(sourceName, kv.Key.Trim(), kv.Value);
                 }
             }
 
@@ -346,7 +393,7 @@ public static class PartRuleRegistry
                 foreach (var kv in calsObj.ObjectValue)
                 {
                     if (kv.Value.Kind != JsonKind.Object) continue;
-                    MergeCaliberOverride(kv.Key.Trim(), kv.Value);
+                    MergeCaliberOverride(sourceName, kv.Key.Trim(), kv.Value);
                 }
             }
 
@@ -406,9 +453,18 @@ public static class PartRuleRegistry
             }
         }
 
-        private void MergePartOverride(string id, JsonValue obj)
+        private void MergePartOverride(string sourceName, string id, JsonValue obj)
         {
             if (string.IsNullOrEmpty(id)) return;
+            if (obj.ObjectValue != null)
+            {
+                foreach (string k in obj.ObjectValue.Keys)
+                {
+                    if (!KnownPartOverrideKeys.Contains(k))
+                        Errors.Add($"{sourceName}: partOverrides['{id}'] unknown key '{k}'.");
+                }
+            }
+
             if (!_partOverrides.TryGetValue(id, out PartOverrideEntry? entry))
             {
                 entry = new PartOverrideEntry();
@@ -416,16 +472,31 @@ public static class PartRuleRegistry
             }
 
             string? mt = obj.GetString("muzzleType");
-            if (!string.IsNullOrEmpty(mt) && Enum.TryParse(mt, ignoreCase: true, out MuzzleType parsedMt))
-                entry.MuzzleType = parsedMt;
+            if (!string.IsNullOrEmpty(mt))
+            {
+                if (Enum.TryParse(mt, ignoreCase: true, out MuzzleType parsedMt))
+                    entry.MuzzleType = parsedMt;
+                else
+                    Errors.Add($"{sourceName}: partOverrides['{id}'] unrecognized muzzleType '{mt}'.");
+            }
 
             string? st = obj.GetString("stockStyle");
-            if (!string.IsNullOrEmpty(st) && Enum.TryParse(st, ignoreCase: true, out StockType parsedSt))
-                entry.StockStyle = parsedSt;
+            if (!string.IsNullOrEmpty(st))
+            {
+                if (Enum.TryParse(st, ignoreCase: true, out StockType parsedSt))
+                    entry.StockStyle = parsedSt;
+                else
+                    Errors.Add($"{sourceName}: partOverrides['{id}'] unrecognized stockStyle '{st}'.");
+            }
 
             string? bt = obj.GetString("bufferTubeTier");
-            if (!string.IsNullOrEmpty(bt) && Enum.TryParse(bt, ignoreCase: true, out BufferTubeTier parsedBt))
-                entry.BufferTubeTier = parsedBt;
+            if (!string.IsNullOrEmpty(bt))
+            {
+                if (Enum.TryParse(bt, ignoreCase: true, out BufferTubeTier parsedBt))
+                    entry.BufferTubeTier = parsedBt;
+                else
+                    Errors.Add($"{sourceName}: partOverrides['{id}'] unrecognized bufferTubeTier '{bt}'.");
+            }
 
             bool? isPad = obj.GetBool("isButtpad");
             if (isPad.HasValue) entry.IsButtpad = isPad.Value;
@@ -449,9 +520,18 @@ public static class PartRuleRegistry
             if (ignore.HasValue) entry.IgnoreMod = ignore.Value;
         }
 
-        private void MergeWeaponOverride(string id, JsonValue obj)
+        private void MergeWeaponOverride(string sourceName, string id, JsonValue obj)
         {
             if (string.IsNullOrEmpty(id)) return;
+            if (obj.ObjectValue != null)
+            {
+                foreach (string k in obj.ObjectValue.Keys)
+                {
+                    if (!KnownWeaponOverrideKeys.Contains(k))
+                        Errors.Add($"{sourceName}: weapons['{id}'] unknown key '{k}'.");
+                }
+            }
+
             if (!_weapons.TryGetValue(id, out WeaponArchetypeOverride? entry))
             {
                 entry = new WeaponArchetypeOverride();
@@ -462,8 +542,13 @@ public static class PartRuleRegistry
             if (!string.IsNullOrEmpty(nm)) entry.Name = nm;
 
             string? act = obj.GetString("action");
-            if (!string.IsNullOrEmpty(act) && Enum.TryParse(act, ignoreCase: true, out ActionType parsedAct))
-                entry.Action = parsedAct;
+            if (!string.IsNullOrEmpty(act))
+            {
+                if (Enum.TryParse(act, ignoreCase: true, out ActionType parsedAct))
+                    entry.Action = parsedAct;
+                else
+                    Errors.Add($"{sourceName}: weapons['{id}'] unrecognized action '{act}'.");
+            }
 
             double? boreMm = obj.GetDouble("boreOffsetMm");
             if (boreMm.HasValue) entry.BoreOffsetInlineM = SafeMath.Clamp(boreMm.Value * 0.001, 0.005, 0.065);
@@ -484,11 +569,16 @@ public static class PartRuleRegistry
             if (twist.HasValue) entry.RiflingTwistM = SafeMath.Clamp(twist.Value, 0.0, 1.0);
 
             string? stock = obj.GetString("defaultStock");
-            if (!string.IsNullOrEmpty(stock) && Enum.TryParse(stock, ignoreCase: true, out StockType parsedStock))
-                entry.DefaultStock = parsedStock;
+            if (!string.IsNullOrEmpty(stock))
+            {
+                if (Enum.TryParse(stock, ignoreCase: true, out StockType parsedStock))
+                    entry.DefaultStock = parsedStock;
+                else
+                    Errors.Add($"{sourceName}: weapons['{id}'] unrecognized defaultStock '{stock}'.");
+            }
 
             double? refBbl = obj.GetDouble("refBarrelIn");
-            if (refBbl.HasValue) entry.RefBarrelIn = SafeMath.Clamp(refBbl.Value, 2.0, 36.0);
+            if (refBbl.HasValue) entry.RefBarrelIn = SafeMath.Clamp(refBbl.Value, 1.8, 36.0);
 
             bool? intSupp = obj.GetBool("isIntegrallySuppressed");
             if (intSupp.HasValue) entry.IsIntegrallySuppressed = intSupp.Value;
@@ -506,34 +596,53 @@ public static class PartRuleRegistry
             if (bypass.HasValue) entry.BypassToVanilla = bypass.Value;
         }
 
-        private void MergeCaliberOverride(string key, JsonValue obj)
+        private void MergeCaliberOverride(string sourceName, string key, JsonValue obj)
         {
             if (string.IsNullOrEmpty(key)) return;
-            string displayName = obj.GetString("displayName") ?? key;
-            var tokens = new List<string>();
+            if (obj.ObjectValue != null)
+            {
+                foreach (string k in obj.ObjectValue.Keys)
+                {
+                    if (!KnownCaliberOverrideKeys.Contains(k))
+                        Errors.Add($"{sourceName}: calibers['{key}'] unknown key '{k}'.");
+                }
+            }
+
+            bool hasPrev = _calibers.TryGetValue(key, out CaliberSpec prev);
+            string displayName = obj.GetString("displayName") ?? (hasPrev ? prev.DisplayName : key);
+            string[] matchTokens;
             if (obj.TryGetProperty("matchTokens", out JsonValue tokVal) && tokVal.Kind == JsonKind.Array && tokVal.ArrayValue != null)
             {
+                var tokens = new List<string>();
                 AddTokens(tokens, tokVal.ArrayValue);
+                matchTokens = tokens.Count > 0 ? tokens.ToArray() : new[] { key.ToLowerInvariant() };
             }
-            if (tokens.Count == 0)
-                tokens.Add(key.ToLowerInvariant());
+            else if (hasPrev && prev.MatchTokens != null && prev.MatchTokens.Length > 0)
+            {
+                matchTokens = prev.MatchTokens;
+            }
+            else
+            {
+                matchTokens = new[] { key.ToLowerInvariant() };
+            }
 
-            double defMass = SafeMath.Clamp(obj.GetDouble("defaultBulletMassG") ?? 4.0, 0.1, 300.0);
-            double defVel = SafeMath.Clamp(obj.GetDouble("defaultVelocityMps") ?? 800.0, 40.0, 1800.0);
-            double defCart = SafeMath.Clamp(obj.GetDouble("defaultCartridgeWeightKg") ?? 0.015, 0.001, 0.500);
-            double defDia = SafeMath.Clamp(obj.GetDouble("defaultDiameterMm") ?? 7.62, 2.0, 40.0);
-            bool smooth = obj.GetBool("isSmoothbore") ?? false;
-            bool pistol = obj.GetBool("isPistolCaliber") ?? false;
-            double maxE = SafeMath.Clamp(obj.GetDouble("maxCaseEnergyJ") ?? 0.0, 0.0, 50000.0);
-            double maxPow = SafeMath.Clamp(obj.GetDouble("maxPowderMassG") ?? 5.0, 0.1, 40.0);
-            double minEcap = SafeMath.Clamp(obj.GetDouble("energyCapMinMassG") ?? 0.0, 0.0, 300.0);
-            double maxProj = SafeMath.Clamp(obj.GetDouble("maxProjectileMassG") ?? 0.0, 0.0, 500.0);
-            double minDia = SafeMath.Clamp(obj.GetDouble("minPlausibleDiameterMm") ?? 0.0, 0.0, 40.0);
+            double defMass = SafeMath.Clamp(obj.GetDouble("defaultBulletMassG") ?? (hasPrev ? prev.DefaultBulletMassG : 4.0), 0.1, 300.0);
+            double defVel = SafeMath.Clamp(obj.GetDouble("defaultVelocityMps") ?? (hasPrev ? prev.DefaultVelocityMps : 800.0), 40.0, 1800.0);
+            double defCart = SafeMath.Clamp(obj.GetDouble("defaultCartridgeWeightKg") ?? (hasPrev ? prev.DefaultCartridgeWeightKg : 0.015), 0.001, 0.500);
+            double defDia = SafeMath.Clamp(obj.GetDouble("defaultDiameterMm") ?? (hasPrev ? prev.DefaultDiameterMm : 7.62), 2.0, 40.0);
+            bool smooth = obj.GetBool("isSmoothbore") ?? (hasPrev && prev.IsSmoothbore);
+            bool pistol = obj.GetBool("isPistolCaliber") ?? (hasPrev && prev.IsPistolCaliber);
+            double maxE = SafeMath.Clamp(obj.GetDouble("maxCaseEnergyJ") ?? (hasPrev ? prev.MaxCaseEnergyJ : 0.0), 0.0, 50000.0);
+            double maxPow = SafeMath.Clamp(obj.GetDouble("maxPowderMassG") ?? (hasPrev ? prev.MaxPowderMassG : 5.0), 0.1, 40.0);
+            double minEcap = SafeMath.Clamp(obj.GetDouble("energyCapMinMassG") ?? (hasPrev ? prev.EnergyCapMinMassG : 0.0), 0.0, 300.0);
+            double maxProj = SafeMath.Clamp(obj.GetDouble("maxProjectileMassG") ?? (hasPrev ? prev.MaxProjectileMassG : 0.0), 0.0, 500.0);
+            double minDia = SafeMath.Clamp(obj.GetDouble("minPlausibleDiameterMm") ?? (hasPrev ? prev.MinPlausibleDiameterMm : 0.0), 0.0, 40.0);
+            double testBbl = SafeMath.Clamp(obj.GetDouble("testBarrelIn") ?? (hasPrev ? prev.TestBarrelIn : 16.0), 1.8, 36.0);
 
             _calibers[key] = new CaliberSpec(
                 canonicalKey: key,
                 displayName: displayName,
-                matchTokens: tokens.ToArray(),
+                matchTokens: matchTokens,
                 defaultBulletMassG: defMass,
                 defaultVelocityMps: defVel,
                 defaultCartridgeWeightKg: defCart,
@@ -544,7 +653,8 @@ public static class PartRuleRegistry
                 maxPowderMassG: maxPow,
                 energyCapMinMassG: minEcap,
                 maxProjectileMassG: maxProj,
-                minPlausibleDiameterMm: minDia);
+                minPlausibleDiameterMm: minDia,
+                testBarrelIn: testBbl);
         }
 
         private string[] GetList(string key)

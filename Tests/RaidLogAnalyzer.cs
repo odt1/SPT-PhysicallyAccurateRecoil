@@ -4,12 +4,13 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using PhysicallyAccurateRecoil.Core;
 
 namespace PhysicallyAccurateRecoil.Tests;
 
 /// <summary>
 /// Parses BepInEx LogOutput.log for Physically Accurate Recoil telemetry ([Synth], [Ammo],
-/// [Mods], [Rig ], [Geo ], [Hands], [Burst], plus any PAR warnings/errors), compares
+/// [Mods], [Rig ], [Geo ], [Hands], [AmmoSwap], [Burst], plus any PAR warnings/errors), compares
 /// Template vs 3D-Rigid rig jumps, and prints a per-weapon burst and anomaly table.
 /// Usage: dotnet run --project Tests -- --analyze-log [path/to/LogOutput.log] [--verbose]
 /// </summary>
@@ -37,6 +38,7 @@ internal static class RaidLogAnalyzer
         public string StockStyle = string.Empty;
         public double BoreHmMm;
         public bool Is3DRigid;
+        public string GeoMode = string.Empty;
         public double ButtpadDropMm = -1.0;
         public double ReachCm;
         public double ReachMult;
@@ -52,7 +54,8 @@ internal static class RaidLogAnalyzer
         public bool IsAds;
         public bool IsAir;
         public double StamPct;
-        public double StamDrain;
+        public double StamDrainPts;
+        public double StamDrainPct => StamDrainPts / WeaponHandlingModel.DefaultHandsCapacity * 100.0;
         public double PeakHandP;
         public double PeakHandY;
         public double PeakHandZMm;
@@ -72,6 +75,8 @@ internal static class RaidLogAnalyzer
         public SynthCapture? Last3DRigid;
         public List<BurstCapture> Bursts = new();
         public int HandsLatchCount;
+        public int HandsRelatchCount;
+        public List<string> AmmoSwaps = new();
         public List<string> Flags = new();
     }
 
@@ -88,7 +93,7 @@ internal static class RaidLogAnalyzer
         RegexOptions.Compiled);
 
     private static readonly Regex RxGeo = new(
-        @"\[Geo\s*\]\s+(?<mode>Template|3D-Rigid):.*?reach=(?<rcm>[\d\.]+)cm\s*\((?<rm>[\d\.]+)x\).*?Hndl:\s*ADS=(?<ads>[\d\.]+)x.*?Hold=(?<hold>[\d\.]+)s",
+        @"\[Geo\s*\]\s+(?<mode>Template(?:\([^\)]+\))?|3D-(?:Rigid|Preview)(?:\+WC-(?:Grip|Stock))*):.*?reach=(?<rcm>[\d\.]+)cm\s*\((?<rm>[\d\.]+)x\).*?Hndl:\s*ADS=(?<ads>[\d\.]+)x.*?Hold=(?<hold>[\d\.]+)s",
         RegexOptions.Compiled);
 
     private static readonly Regex RxDrop = new(
@@ -96,7 +101,11 @@ internal static class RaidLogAnalyzer
         RegexOptions.Compiled);
 
     private static readonly Regex RxHands = new(
-        @"\[Hands\]\s+Latched\s+(?<name>.+?)\s+\((?<pose>[^\)]+)\):",
+        @"\[Hands\]\s+(?<verb>Latched|Re-latched)\s+(?<name>.+?)\s+\((?<pose>[^\)]+)\):",
+        RegexOptions.Compiled);
+
+    private static readonly Regex RxAmmoSwap = new(
+        @"\[AmmoSwap\]\s+(?<name>.+?)\s+->\s+(?<ammo>.+?)\s+\((?<tpl>[^,]+),\s*(?<cal>[^\)]+)\)",
         RegexOptions.Compiled);
 
     private static readonly Regex RxBurst = new(
@@ -143,6 +152,9 @@ internal static class RaidLogAnalyzer
         int totalBursts = 0;
         int totalAirBursts = 0;
         int totalRounds = 0;
+        int totalHandsLatch = 0;
+        int totalHandsRelatch = 0;
+        int totalAmmoSwaps = 0;
         SynthCapture? currentSynth = null;
 
         WeaponSummary GetOrAdd(string name)
@@ -220,7 +232,8 @@ internal static class RaidLogAnalyzer
                 Match mg = RxGeo.Match(rawLine);
                 if (mg.Success)
                 {
-                    currentSynth.Is3DRigid = mg.Groups["mode"].Value.Equals("3D-Rigid", StringComparison.Ordinal);
+                    currentSynth.GeoMode = mg.Groups["mode"].Value;
+                    currentSynth.Is3DRigid = currentSynth.GeoMode.StartsWith("3D-Rigid", StringComparison.Ordinal);
                     currentSynth.ReachCm = ParseD(mg.Groups["rcm"].Value);
                     currentSynth.ReachMult = ParseD(mg.Groups["rm"].Value);
                     currentSynth.AdsMult = ParseD(mg.Groups["ads"].Value);
@@ -241,7 +254,29 @@ internal static class RaidLogAnalyzer
             if (mh.Success)
             {
                 string wn = mh.Groups["name"].Value.Trim();
-                GetOrAdd(wn).HandsLatchCount++;
+                bool isRelatch = mh.Groups["verb"].Value.Equals("Re-latched", StringComparison.Ordinal);
+                var ws = GetOrAdd(wn);
+                if (isRelatch)
+                {
+                    ws.HandsRelatchCount++;
+                    totalHandsRelatch++;
+                }
+                else
+                {
+                    ws.HandsLatchCount++;
+                    totalHandsLatch++;
+                }
+                continue;
+            }
+
+            Match mas = RxAmmoSwap.Match(rawLine);
+            if (mas.Success)
+            {
+                string wn = mas.Groups["name"].Value.Trim();
+                string an = mas.Groups["ammo"].Value.Trim();
+                string cal = mas.Groups["cal"].Value.Trim();
+                GetOrAdd(wn).AmmoSwaps.Add($"{an} ({cal})");
+                totalAmmoSwaps++;
                 continue;
             }
 
@@ -253,12 +288,12 @@ internal static class RaidLogAnalyzer
                 int rds = int.Parse(mb.Groups["rds"].Value, CultureInfo.InvariantCulture);
                 bool isAds = meta.Contains("ADS", StringComparison.Ordinal);
                 bool isAir = Regex.IsMatch(meta, @"(?:^|,\s*)Air(?:\s*,|\s*$)");
-                double stamPct = 100.0, stamDrain = 0.0;
+                double stamPct = 100.0, stamDrainPts = 0.0;
                 Match mst = RxStam.Match(meta);
                 if (mst.Success)
                 {
                     stamPct = ParseD(mst.Groups["st"].Value);
-                    stamDrain = ParseD(mst.Groups["dr"].Value);
+                    stamDrainPts = ParseD(mst.Groups["dr"].Value);
                 }
                 string stance = meta.Split(',')[0].Trim();
 
@@ -270,7 +305,7 @@ internal static class RaidLogAnalyzer
                     IsAds = isAds,
                     IsAir = isAir,
                     StamPct = stamPct,
-                    StamDrain = stamDrain,
+                    StamDrainPts = stamDrainPts,
                     PeakHandP = ParseD(mb.Groups["hp"].Value),
                     PeakHandY = ParseD(mb.Groups["hy"].Value),
                     PeakHandZMm = ParseD(mb.Groups["hz"].Value),
@@ -290,7 +325,8 @@ internal static class RaidLogAnalyzer
         Console.WriteLine("=== PAR Raid Log Analyzer ===");
         Console.WriteLine($"Log File:     {logPath}");
         Console.WriteLine($"PAR Lines:    {parLines} (warnings={warnings.Count}, errors={errors.Count})");
-        Console.WriteLine($"Weapons Seen: {weapons.Count} | Bursts: {totalBursts} ({totalRounds} rds) | Air-Flagged Bursts: {totalAirBursts}/{(totalBursts == 0 ? 1 : totalBursts)} ({(totalBursts > 0 ? 100.0 * totalAirBursts / totalBursts : 0.0):F1}%)\n");
+        Console.WriteLine($"Weapons Seen: {weapons.Count} | Bursts: {totalBursts} ({totalRounds} rds) | Air-Flagged Bursts: {totalAirBursts}/{(totalBursts == 0 ? 1 : totalBursts)} ({(totalBursts > 0 ? 100.0 * totalAirBursts / totalBursts : 0.0):F1}%)");
+        Console.WriteLine($"Live Events:  Hands Latched={totalHandsLatch}, Re-latched={totalHandsRelatch} | AmmoSwaps={totalAmmoSwaps}\n");
 
         if (warnings.Count > 0 || errors.Count > 0)
         {
@@ -317,12 +353,12 @@ internal static class RaidLogAnalyzer
             if (ws.Bursts.Count > 0)
             {
                 double maxShock = ws.Bursts.Max(b => Math.Abs(b.PeakShock));
-                double maxStamPerRd = ws.Bursts.Max(b => b.Rounds > 0 ? b.StamDrain / b.Rounds : 0.0);
+                double maxStamPctPerRd = ws.Bursts.Max(b => b.Rounds > 0 ? b.StamDrainPct / b.Rounds : 0.0);
                 double maxEndSplit = ws.Bursts.Max(b => Math.Abs(b.EndSplit));
                 if (rig != null && rig.FreeRecoilJ > 0.0 && rig.FreeRecoilJ < 5.0 && maxShock > 1.8)
                     ws.Flags.Add($"LOW_E_SHOCK({maxShock:F2}d/{rig.FreeRecoilJ:F1}J)");
-                if (maxStamPerRd > 3.5)
-                    ws.Flags.Add($"STAM_HIGH({maxStamPerRd:F1}%/rd)");
+                if (maxStamPctPerRd > 4.0)
+                    ws.Flags.Add($"STAM_HIGH({maxStamPctPerRd:F1}%/rd)");
                 if (maxEndSplit > 0.25)
                     ws.Flags.Add($"ENDSPLIT({maxEndSplit:F2}d)");
             }
@@ -332,8 +368,8 @@ internal static class RaidLogAnalyzer
         Console.WriteLine("--- Per-Weapon Telemetry & Burst Summary ---");
         Console.WriteLine(
             $"{"Weapon",-22} {"Action",-14} {"M",4} {"Er",5} {"h3D",5} {"Bst",3} {"Air",3} " +
-            $"{"PkP",5} {"PkZ",5} {"PkSh",5} {"MaxCl",6} {"Stm/r",5} {"EndSp",5} Flags");
-        Console.WriteLine(new string('-', 122));
+            $"{"PkP",5} {"PkZ",5} {"PkSh",5} {"MaxCl",6} {"Stm%/r",6} {"EndSp",5} Flags");
+        Console.WriteLine(new string('-', 123));
 
         foreach (WeaponSummary ws in weapons.Values.OrderByDescending(w => w.Bursts.Count).ThenBy(w => w.Name, StringComparer.Ordinal))
         {
@@ -348,7 +384,7 @@ internal static class RaidLogAnalyzer
             {
                 Console.WriteLine(
                     $"{wName,-22} {act,-14} {m,4:F1} {er,5:F1} {h,5:F1} {0,3} {0,3} " +
-                    $"{"-",5} {"-",5} {"-",5} {"-",6} {"-",5} {"-",5} {string.Join(" ", ws.Flags)}");
+                    $"{"-",5} {"-",5} {"-",5} {"-",6} {"-",6} {"-",5} {string.Join(" ", ws.Flags)}");
                 continue;
             }
 
@@ -357,12 +393,12 @@ internal static class RaidLogAnalyzer
             double pkZ = ws.Bursts.Max(b => b.PeakHandZMm);
             double pkSh = ws.Bursts.Max(b => Math.Abs(b.PeakShock));
             double maxCl = ws.Bursts.Max(b => b.NetClimb);
-            double meanStamRd = ws.Bursts.Sum(b => b.StamDrain) / Math.Max(1, ws.Bursts.Sum(b => b.Rounds));
+            double meanStamPctRd = ws.Bursts.Sum(b => b.StamDrainPct) / Math.Max(1, ws.Bursts.Sum(b => b.Rounds));
             double maxEs = ws.Bursts.Max(b => Math.Abs(b.EndSplit));
 
             Console.WriteLine(
                 $"{wName,-22} {act,-14} {m,4:F1} {er,5:F1} {h,5:F1} {ws.Bursts.Count,3} {airCount,3} " +
-                $"{pkP,5:F2} {pkZ,5:F1} {pkSh,5:F2} {maxCl,6:F2} {meanStamRd,5:F2} {maxEs,5:F2} {string.Join(" ", ws.Flags)}");
+                $"{pkP,5:F2} {pkZ,5:F1} {pkSh,5:F2} {maxCl,6:F2} {meanStamPctRd,6:F2} {maxEs,5:F2} {string.Join(" ", ws.Flags)}");
         }
 
         // Template vs 3D-Rigid jump table
@@ -396,7 +432,16 @@ internal static class RaidLogAnalyzer
                     Console.WriteLine(
                         $"  {ws.Name,-20} {b.Rounds,2}rd {(b.IsAds ? "ADS" : "Hip")} {(b.IsAir ? "AIR" : "GND")} | " +
                         $"P={b.PeakHandP:F2}d Z={b.PeakHandZMm:F1}mm Sh={b.PeakShock:F2}d Cl={b.NetClimb:F2}d " +
-                        $"Stam=-{b.StamDrain:F1}% ({(b.Rounds > 0 ? b.StamDrain / b.Rounds : 0.0):F2}/rd) EndSp={b.EndSplit:+0.00;-0.00}d");
+                        $"Stam=-{b.StamDrainPts:F1}pts ({b.StamDrainPct:F1}%, {(b.Rounds > 0 ? b.StamDrainPct / b.Rounds : 0.0):F2}%/rd) EndSp={b.EndSplit:+0.00;-0.00}d");
+                }
+            }
+
+            if (totalAmmoSwaps > 0)
+            {
+                Console.WriteLine($"\n--- Live Ammo Swaps ({totalAmmoSwaps}) ---");
+                foreach (WeaponSummary ws in weapons.Values.Where(w => w.AmmoSwaps.Count > 0))
+                {
+                    Console.WriteLine($"  {ws.Name}: {string.Join(" -> ", ws.AmmoSwaps)}");
                 }
             }
         }

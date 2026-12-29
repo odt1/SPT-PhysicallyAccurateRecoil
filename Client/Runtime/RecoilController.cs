@@ -69,12 +69,59 @@ internal static partial class RecoilController
     private static WeaponRecoil? _suppressedWeaponRecoil;
     private static bool _savedWeaponRecoilEnable = true;
 
+    private readonly struct WeaponStructuralSignature
+    {
+        public readonly string TemplateId;
+        public readonly bool Folded;
+        public readonly int ModsHashWithoutMag;
+        public readonly string MagazineId;
+        public readonly bool IsUnderbarrelActive;
+        public readonly int AmmoCount;
+        public readonly int AmmoHash;
+
+        public WeaponStructuralSignature(
+            string templateId,
+            bool folded,
+            int modsHashWithoutMag,
+            string magazineId,
+            bool isUnderbarrelActive,
+            int ammoCount,
+            int ammoHash)
+        {
+            TemplateId = templateId;
+            Folded = folded;
+            ModsHashWithoutMag = modsHashWithoutMag;
+            MagazineId = magazineId;
+            IsUnderbarrelActive = isUnderbarrelActive;
+            AmmoCount = ammoCount;
+            AmmoHash = ammoHash;
+        }
+
+        public bool StructureEquals(in WeaponStructuralSignature other) =>
+            Folded == other.Folded
+            && ModsHashWithoutMag == other.ModsHashWithoutMag
+            && IsUnderbarrelActive == other.IsUnderbarrelActive
+            && string.Equals(MagazineId, other.MagazineId, StringComparison.Ordinal)
+            && string.Equals(TemplateId, other.TemplateId, StringComparison.Ordinal);
+
+        public bool AmmoEquals(in WeaponStructuralSignature other) =>
+            AmmoCount == other.AmmoCount && AmmoHash == other.AmmoHash;
+    }
+
     private static int _deferredResynthRetries;
+    private static int _pendingDeferredResynthFrames;
     private static int _rigidReadyAttempts;
     private static int _lastSubscribeFrame = -1;
+    private static bool _hasWeaponSignature;
+    private static WeaponStructuralSignature _lastWeaponSignature;
+
+    // Non-external-mag reload completion tracker (tube shotguns, revolvers, internal-mag rifles, break-actions)
+    private static bool _wasInReloadOp;
+    private static bool _resynthedDuringReload;
 
     // Shot handoff from FirearmController.Shot / LauncherShot -> NewRecoilShotEffect.AddRecoilForce
     private static AmmoTemplate? _pendingShotAmmo;
+    private static AmmoTemplate? _pendingShotAmmo2;
     private static bool _pendingShotBypass;
     private static bool _pendingShotMulti;
     private static bool _hasPendingShot;
@@ -109,11 +156,10 @@ internal static partial class RecoilController
 
     // Cached vanilla handling baselines from ProceduralWeaponAnimation.UpdateWeaponVariables() so live
     // stance transitions and F12 slider tweaks never compound-multiply on top of modified values!
+    private static int _inUpdateWeaponVariablesDepth;
     private static bool _hasVanillaHandling;
     private static float _vanillaAimSpeed;
     private static float _vanillaAimSway;
-    private static float _vanillaOverweight;
-    private static float _vanillaErgoWeight;
     private static Stance _lastHandlingStance = Stance.Standing;
     private static bool _lastHandlingLeftStance = false;
     private static bool _lastHandlingCanted = false;
@@ -194,6 +240,33 @@ internal static partial class RecoilController
         catch { /* never throw from live F12 toggle */ }
     }
 
+    private static bool IsActiveWeaponStationary()
+    {
+        if (_activeWeapon != null && _activeWeapon.IsStationaryWeapon)
+            return true;
+        if (_localPlayer?.MovementContext?.StationaryWeapon != null
+            && ReferenceEquals(_localPlayer.MovementContext.StationaryWeapon.Item, _activeWeapon))
+            return true;
+        return false;
+    }
+
+    private static HandlingEvaluation EvaluateCurrentHandling()
+    {
+        PhysicsOperatorState op = Simulator.Operator;
+        return WeaponHandlingModel.EvaluateHandling(
+            Simulator.Snapshot,
+            Simulator.Mods.TotalErgonomics,
+            Simulator.Archetype.IsPistol,
+            op.Stance,
+            RecoilSettings.HandlingInertiaScale.Value,
+            RecoilSettings.MassSwingSwayScale.Value,
+            op.LeftStance,
+            op.HasLiveSupportHand,
+            op.LiveSupportReachM,
+            op.LiveSupportDropBelowBoreM,
+            isCantedSight: Math.Abs(op.ReceiverCantRad) > 0.35);
+    }
+
     private static void RefreshLocalHandlingAndStamina()
     {
         try
@@ -204,7 +277,8 @@ internal static partial class RecoilController
                 _localPwa.UpdateSwayFactors();
                 _localPwa.UpdateSwaySettings();
 
-                if (_localPwa.IsAiming && _localPlayer?.Physical != null && _localFirearmController != null)
+                if (!_bypassActive && !IsActiveWeaponStationary() && _localPwa.IsAiming
+                    && _localPlayer?.Physical != null && _localFirearmController != null)
                 {
                     _localPlayer.Physical.Aim(_localFirearmController.ErgonomicWeight);
                 }
@@ -221,30 +295,23 @@ internal static partial class RecoilController
         _applyingHandling = true;
         try
         {
+            float liveOverweight = pwa.Overweight;
+            float liveErgoWeight = _localFirearmController != null
+                ? _localFirearmController.ErgonomicWeight
+                : pwa._ergonomicWeight;
+
             if (IsActive && RecoilSettings.EnablePhysicsHandling.Value)
             {
-                PhysicsOperatorState op = Simulator.Operator;
-                HandlingEvaluation eval = WeaponHandlingModel.EvaluateHandling(
-                    Simulator.Snapshot,
-                    Simulator.Mods.TotalErgonomics,
-                    Simulator.Archetype.IsPistol,
-                    op.Stance,
-                    RecoilSettings.HandlingInertiaScale.Value,
-                    RecoilSettings.MassSwingSwayScale.Value,
-                    op.LeftStance,
-                    op.HasLiveSupportHand,
-                    op.LiveSupportReachM,
-                    op.LiveSupportDropBelowBoreM,
-                    isCantedSight: Math.Abs(op.ReceiverCantRad) > 0.35);
+                HandlingEvaluation eval = EvaluateCurrentHandling();
                 _lastHandlingEval = eval;
                 float adjAimSpeed = (float)WeaponHandlingModel.ApplyNeuromuscularAimSpeedCap(_vanillaAimSpeed * eval.AdsSpeedMult);
                 float adjAimSway = Mathf.Clamp(_vanillaAimSway + (float)eval.AimInSwayAdd, 0f, 1.0f);
-                pwa.ManualSetVariables(adjAimSpeed, adjAimSway, _vanillaOverweight, _vanillaErgoWeight);
+                pwa.ManualSetVariables(adjAimSpeed, adjAimSway, liveOverweight, liveErgoWeight);
             }
             else
             {
                 _lastHandlingEval = HandlingEvaluation.Identity;
-                pwa.ManualSetVariables(_vanillaAimSpeed, _vanillaAimSway, _vanillaOverweight, _vanillaErgoWeight);
+                pwa.ManualSetVariables(_vanillaAimSpeed, _vanillaAimSway, liveOverweight, liveErgoWeight);
             }
         }
         finally
@@ -265,10 +332,15 @@ internal static partial class RecoilController
         _bypassActive = true;
         _bypassReason = reason;
         _deferredResynthRetries = 0;
+        _pendingDeferredResynthFrames = 0;
         _rigidReadyAttempts = 0;
         _lastSubscribeFrame = -1;
+        _hasWeaponSignature = false;
+        _wasInReloadOp = false;
+        _resynthedDuringReload = false;
         _hasPendingShot = false;
         _pendingShotAmmo = null;
+        _pendingShotAmmo2 = null;
         _pendingShotBypass = false;
         _pendingShotMulti = false;
         _consecutiveErrors = 0;
@@ -287,6 +359,7 @@ internal static partial class RecoilController
         _airborneDebouncer.Reset();
         _liveWeaponDrawSettled = false;
         _recoilThrustN = 0.0;
+        _inUpdateWeaponVariablesDepth = 0;
         _hasVanillaHandling = false;
         _lastHandlingStance = Stance.Standing;
         _lastHandlingLeftStance = false;
@@ -319,9 +392,14 @@ internal static partial class RecoilController
         _activeWeapon = null;
         _lastAmmoTemplate = null;
         _deferredResynthRetries = 0;
+        _pendingDeferredResynthFrames = 0;
         _rigidReadyAttempts = 0;
+        _hasWeaponSignature = false;
+        _wasInReloadOp = false;
+        _resynthedDuringReload = false;
         _hasPendingShot = false;
         _pendingShotAmmo = null;
+        _pendingShotAmmo2 = null;
         _pendingShotBypass = false;
         _pendingShotMulti = false;
         _bypassActive = true;
@@ -364,6 +442,31 @@ internal static partial class RecoilController
                 SamplePlayerKinematics(_localPlayer, _localPwa, Time.deltaTime);
             }
             catch { /* non-fatal */ }
+        }
+
+        if (_pendingDeferredResynthFrames > 0)
+        {
+            if (_localPlayer == null || _localPwa == null || _localFirearmController == null
+                || _activeWeapon == null || _bypassActive
+                || !ReferenceEquals(_localPlayer.HandsController, _localFirearmController))
+            {
+                _pendingDeferredResynthFrames = 0;
+            }
+            else
+            {
+                _pendingDeferredResynthFrames--;
+                if (_pendingDeferredResynthFrames == 0)
+                {
+                    try
+                    {
+                        ResynthesizeActiveWeapon(resetSimState: false);
+                    }
+                    catch (Exception ex)
+                    {
+                        HandleSafeError("OnUnityUpdate.FoldResynth", ex);
+                    }
+                }
+            }
         }
 
         if (_deferredResynthRetries <= 0)
@@ -447,28 +550,47 @@ internal static partial class RecoilController
             _localFirearmController = firearms;
             _axes = DeriveAxisMapping(newEffect);
             _lastSubscribeFrame = Time.frameCount;
-            if (!_hasVanillaHandling && pwa.AimingSpeed > 0.01f)
-            {
-                _vanillaAimSpeed = pwa.AimingSpeed;
-                _vanillaAimSway = pwa.AimSwayStrength;
-                _vanillaOverweight = pwa.Overweight;
-                _vanillaErgoWeight = firearms.ErgonomicWeight;
-                _hasVanillaHandling = true;
-            }
+            // Never capture Weapon A's scaled AimingSpeed/AimSwayStrength before EFT's UpdateWeaponVariables()
+            // recomputes clean vanilla values for the newly equipped weapon.
+            _hasVanillaHandling = false;
+            _pendingDeferredResynthFrames = 0;
+            _hasWeaponSignature = false;
+            _wasInReloadOp = false;
+            _resynthedDuringReload = false;
+            _hasPendingShot = false;
+            _pendingShotAmmo = null;
+            _pendingShotAmmo2 = null;
+            _pendingShotBypass = false;
+            _pendingShotMulti = false;
 
             Weapon? weaponObj = activeWeapon?.Item as Weapon ?? mainWeaponInHands;
             bool isUnderbarrel = activeWeapon != null && activeWeapon.IsUnderbarrelWeapon;
-            bool isStationary = firearms.IsStationaryWeapon;
-            if (weaponObj == null || isStationary || WeaponArchetypeDatabase.ShouldBypassToVanilla(weaponObj.Template, isUnderbarrel))
+            // Match EFT weapon identity instead of firearms.IsStationaryWeapon so dismounting AGS-30/Utes
+            // (before StationaryPlayerState.Exit clears MovementContext.StationaryWeapon) never latches bypass.
+            bool isStationary = weaponObj != null && (weaponObj.IsStationaryWeapon
+                || (player.MovementContext?.StationaryWeapon != null
+                    && ReferenceEquals(player.MovementContext.StationaryWeapon.Item, weaponObj)));
+            bool isRocketLauncher = weaponObj?.Template is RocketLauncherTemplate;
+            if (weaponObj == null || isStationary || isRocketLauncher
+                || WeaponArchetypeDatabase.ShouldBypassToVanilla(weaponObj.Template, isUnderbarrel))
             {
                 RestoreVanillaWeaponRecoil();
                 _activeWeapon = weaponObj;
                 _lastAmmoTemplate = null;
+                _deferredResynthRetries = 0;
+                _rigidReadyAttempts = 0;
+                _liveWeaponDrawSettled = false;
+                _recoilThrustN = 0.0;
+                _lastHandlingEval = HandlingEvaluation.Identity;
                 _bypassActive = true;
                 _bypassReason = isUnderbarrel
                     ? "Underbarrel GL"
                     : (isStationary ? "Stationary" : (weaponObj?.Template?.weapClass ?? "Special/Bypass"));
+                ClearLatchedPostureHands();
+                ClearVisualizerTrace(clearMouseRates: false);
                 Simulator.ClearTransientState();
+                RefreshLocalHipInaccuracy();
+                UI.Weapon3DPhysicsOverlay.ClearLiveWeapon();
                 SnapshotVersion++;
                 return;
             }
@@ -517,8 +639,37 @@ internal static partial class RecoilController
             if (Time.frameCount == _lastSubscribeFrame)
                 return;
 
+            WeaponStructuralSignature sig = ComputeWeaponSignature(_activeWeapon);
+            bool foldChanged = false;
+            if (_hasWeaponSignature)
+            {
+                if (sig.StructureEquals(in _lastWeaponSignature))
+                {
+                    if (sig.AmmoEquals(in _lastWeaponSignature))
+                    {
+                        // Skip redundant 3D resynth & LiveHandTracker wipe on V-mount, V-unmount,
+                        // fire-mode toggle, arm injury, and armor/backpack changes.
+                        return;
+                    }
+
+                    // Only loaded ammo count/type changed (no attachment, fold, or magazine swap):
+                    // update ammo mass in-place without wiping LiveHandTracker or redoing 3D rig synthesis.
+                    SyncActiveWeaponAmmoMassInPlace(_activeWeapon, in sig);
+                    if (_wasInReloadOp)
+                        _resynthedDuringReload = true;
+                    return;
+                }
+
+                foldChanged = sig.Folded != _lastWeaponSignature.Folded;
+            }
+
             // e.g. stock folded/unfolded, suppressor attached/detached, mag swapped mid-raid!
             ResynthesizeActiveWeapon(resetSimState: false);
+            if (foldChanged)
+            {
+                // Re-measure 3D buttpad/CoM after Unity finishes applying the stock fold/unfold bone animation.
+                _pendingDeferredResynthFrames = 2;
+            }
             // Only queue deferred 3D retries if rigid geometry has not resolved yet AND we haven't already tried on this mounted prefab
             if (!_lastDiag.GeometrySource.StartsWith("3D-Rigid", StringComparison.Ordinal) && _rigidReadyAttempts < 2)
                 _deferredResynthRetries = 6;
@@ -527,6 +678,177 @@ internal static partial class RecoilController
         {
             HandleSafeError("OnWeaponParametersChanged", ex);
         }
+    }
+
+    private static WeaponStructuralSignature ComputeWeaponSignature(Weapon weapon)
+    {
+        string tplId = weapon.TemplateId.ToString();
+        bool folded = false;
+        try { folded = weapon.Folded; } catch { }
+
+        int modsHash = 0;
+        try { modsHash = weapon.GetModsHashSumWithoutMag(); } catch { }
+
+        Magazine? mag = null;
+        try { mag = weapon.GetCurrentMagazine(); } catch { }
+        string magId = mag != null ? (mag.Id ?? string.Empty) : string.Empty;
+
+        bool ubglActive = false;
+        try { ubglActive = _localFirearmController != null && _localFirearmController.IsInLauncherMode(); } catch { }
+
+        int ammoCount = 0;
+        int ammoHash = 17;
+        try
+        {
+            Slot[]? chambers = weapon.Chambers;
+            if (chambers != null)
+            {
+                for (int i = 0; i < chambers.Length; i++)
+                {
+                    Item? round = chambers[i]?.ContainedItem;
+                    if (round != null && !(round is Ammo chamberAmmo && chamberAmmo.IsUsed))
+                    {
+                        ammoCount++;
+                        ammoHash = unchecked(ammoHash * 31 + round.TemplateId.GetHashCode());
+                    }
+                }
+            }
+
+            if (mag is CylinderMagazine cyl && cyl.Camoras != null)
+            {
+                for (int i = 0; i < cyl.Camoras.Length; i++)
+                {
+                    Item? round = cyl.Camoras[i]?.ContainedItem;
+                    if (round != null && !(round is Ammo camAmmo && camAmmo.IsUsed))
+                    {
+                        ammoCount++;
+                        ammoHash = unchecked(ammoHash * 31 + round.TemplateId.GetHashCode());
+                    }
+                }
+            }
+            else if (mag != null)
+            {
+                var items = mag.Cartridges?._items;
+                if (items != null && items.Count > 0)
+                {
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        Item? stack = items[i];
+                        if (stack != null)
+                        {
+                            int cnt = Math.Max(0, stack.StackObjectsCount);
+                            ammoCount += cnt;
+                            ammoHash = unchecked(ammoHash * 31 + stack.TemplateId.GetHashCode() * 17 + cnt);
+                        }
+                    }
+                }
+                else
+                {
+                    int cnt = Math.Max(0, mag.Count);
+                    ammoCount += cnt;
+                    ammoHash = unchecked(ammoHash * 31 + cnt);
+                }
+            }
+        }
+        catch { }
+
+        return new WeaponStructuralSignature(tplId, folded, modsHash, magId, ubglActive, ammoCount, ammoHash);
+    }
+
+    private static double ComputeLiveLoadedAmmoWeightKg(Weapon weapon, double fallbackRoundKg)
+    {
+        double sumKg = 0.0;
+        Slot[]? chambers = weapon.Chambers;
+        if (chambers != null)
+        {
+            for (int i = 0; i < chambers.Length; i++)
+            {
+                Item? round = chambers[i]?.ContainedItem;
+                if (round != null && !(round is Ammo chamberAmmo && chamberAmmo.IsUsed))
+                    sumKg += SafeMath.FiniteClamp(round.TotalWeight, 0.0, 0.5, fallbackRoundKg);
+            }
+        }
+
+        Magazine? mag = weapon.GetCurrentMagazine();
+        if (mag != null)
+        {
+            if (mag is CylinderMagazine cyl && cyl.Camoras != null)
+            {
+                for (int i = 0; i < cyl.Camoras.Length; i++)
+                {
+                    Item? round = cyl.Camoras[i]?.ContainedItem;
+                    if (round != null && !(round is Ammo camAmmo && camAmmo.IsUsed))
+                        sumKg += SafeMath.FiniteClamp(round.TotalWeight, 0.0, 0.5, fallbackRoundKg);
+                }
+            }
+            else
+            {
+                var items = mag.Cartridges?._items;
+                if (items != null && items.Count > 0)
+                {
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        Item? stack = items[i];
+                        if (stack?.Template != null)
+                        {
+                            double perRound = SafeMath.FiniteClamp(stack.Template.Weight, 0.001, 0.400, fallbackRoundKg);
+                            sumKg += perRound * Math.Max(0, stack.StackObjectsCount);
+                        }
+                    }
+                }
+                else if (mag.Count > 0)
+                {
+                    sumKg += mag.Count * fallbackRoundKg;
+                }
+            }
+        }
+
+        return SafeMath.Clamp(sumKg, 0.0, 5.0);
+    }
+
+    private static void SyncActiveWeaponAmmoMassInPlace(Weapon weapon, in WeaponStructuralSignature sig)
+    {
+        try
+        {
+            AmmoTemplate? loadedAmmo = weapon.CurrentAmmoTemplate;
+            if (loadedAmmo == null)
+            {
+                try { loadedAmmo = weapon.GetCurrentMagazine()?.FirstRealAmmo()?.Template as AmmoTemplate; }
+                catch { }
+            }
+            string? weapCal = weapon.Template?.ammoCaliber;
+            if (loadedAmmo != null && !string.IsNullOrEmpty(weapCal) && !string.IsNullOrEmpty(loadedAmmo.Caliber)
+                && !string.Equals(loadedAmmo.Caliber, weapCal, StringComparison.OrdinalIgnoreCase))
+            {
+                loadedAmmo = null;
+            }
+
+            AmmoPhysicsInput? updatedAmmo = null;
+            if (loadedAmmo != null && !ReferenceEquals(loadedAmmo, _lastAmmoTemplate))
+            {
+                _lastAmmoTemplate = loadedAmmo;
+                if (!string.Equals(loadedAmmo._id.ToString(), Simulator.Ammo.TemplateId, StringComparison.OrdinalIgnoreCase))
+                {
+                    updatedAmmo = EftWeaponSynthesizer.SynthesizeAmmo(loadedAmmo, weapCal);
+                }
+            }
+
+            double fallbackKg = (updatedAmmo ?? Simulator.Ammo).CartridgeWeightKg;
+            double totalKg = SafeMath.FiniteClamp(weapon.TotalWeight, 0.35, 30.0, Simulator.Mods.TotalWeaponWeightKg);
+            double ammoKg = Math.Min(ComputeLiveLoadedAmmoWeightKg(weapon, fallbackKg), Math.Max(0.0, totalKg - 0.35));
+
+            Simulator.UpdateAmmoAndWeight(updatedAmmo, totalKg, Simulator.Mods.TotalErgonomics, ammoKg);
+            _lastWeaponSignature = sig;
+            _hasWeaponSignature = true;
+            _lastHandlingAmmoMassKg = ammoKg;
+
+            if (_inUpdateWeaponVariablesDepth == 0)
+                RefreshLocalHandlingAndStamina();
+
+            SnapshotVersion++;
+            UI.Weapon3DPhysicsOverlay.RefreshLiveWeapon();
+        }
+        catch { /* non-fatal */ }
     }
 
     private static void ResynthesizeActiveWeapon(bool resetSimState)
@@ -545,20 +867,32 @@ internal static partial class RecoilController
             GripPoseAnalyzer.TryFindDeepestHandPose(liveWeaponTf, GripPose.EHand.Left, excludeSubtree: null, out _cachedLeftGripPose);
         }
         Simulator.SetWeapon(arch, ammo, mods, resetState: resetSimState);
+        _lastWeaponSignature = ComputeWeaponSignature(_activeWeapon);
+        _hasWeaponSignature = true;
+        if (_wasInReloadOp)
+            _resynthedDuringReload = true;
         _lastHandlingAmmoMassKg = Simulator.Mods.AmmoMassKg;
         if (resetSimState)
         {
             _recoilThrustN = 0.0;
             ClearVisualizerTrace(clearMouseRates: false);
         }
-        RefreshLocalHandlingAndStamina();
+        // When invoked re-entrantly from inside UpdateWeaponVariables() -> Shootingg.OnWeaponParametersChanged(),
+        // defer handling/sway/stamina refresh to OnAfterUpdateWeaponVariables so EFT's clean vanilla baselines
+        // are captured once on exit without compounding!
+        if (_inUpdateWeaponVariablesDepth == 0)
+        {
+            RefreshLocalHandlingAndStamina();
+        }
         SnapshotVersion++;
         UI.Weapon3DPhysicsOverlay.RefreshLiveWeapon();
 
         if (RecoilSettings.VerboseLogging.Value)
         {
             WeaponPhysicsSnapshot s = Simulator.Snapshot;
-            HandlingEvaluation he = _lastHandlingEval;
+            HandlingEvaluation he = (_inUpdateWeaponVariablesDepth > 0 && IsActive && RecoilSettings.EnablePhysicsHandling.Value)
+                ? EvaluateCurrentHandling()
+                : _lastHandlingEval;
             double estHoldS = WeaponHandlingModel.EstimateStandingAdsHoldSeconds(
                 in s, mods.TotalErgonomics, arch.IsPistol, RecoilSettings.AdsStaminaHoldScale.Value,
                 leftStance: Simulator.Operator.LeftStance);
@@ -597,10 +931,22 @@ internal static partial class RecoilController
             // Zero-alloc fast path when firing the active verified weapon (avoids Mono OrdinalIgnoreCase scans per shot)
             bool isBypassWeapon = ReferenceEquals(weapon, _activeWeapon)
                 ? _bypassActive
-                : (weapon?.Template == null || WeaponArchetypeDatabase.ShouldBypassToVanilla(weapon.Template, isUnderbarrel: false));
+                : (weapon?.Template == null || weapon.Template is RocketLauncherTemplate
+                    || WeaponArchetypeDatabase.ShouldBypassToVanilla(weapon.Template, isUnderbarrel: false));
 
-            _pendingShotBypass = isBypassWeapon || ammo?.AmmoTemplate == null;
+            bool bypass = isBypassWeapon || ammo?.AmmoTemplate == null;
+            if (multiShot && _hasPendingShot && _pendingShotMulti)
+            {
+                // Multi-barrel duplet (MP-43) invokes Shot() for chamber 0 then chamber 1 before one AddRecoilForce();
+                // preserve chamber 0 in _pendingShotAmmo and record chamber 1 in _pendingShotAmmo2 for mixed-shell physics.
+                _pendingShotAmmo2 = ammo?.AmmoTemplate;
+                _pendingShotBypass = _pendingShotBypass && bypass;
+                return;
+            }
+
+            _pendingShotBypass = bypass;
             _pendingShotAmmo = ammo?.AmmoTemplate;
+            _pendingShotAmmo2 = null;
             _pendingShotMulti = multiShot;
             _hasPendingShot = true;
         }
@@ -617,6 +963,7 @@ internal static partial class RecoilController
 
         _pendingShotBypass = true;
         _pendingShotAmmo = null;
+        _pendingShotAmmo2 = null;
         _pendingShotMulti = false;
         _hasPendingShot = true;
     }
@@ -634,34 +981,73 @@ internal static partial class RecoilController
         {
             bool bypassThisShot = _hasPendingShot && _pendingShotBypass;
             AmmoTemplate? firedAmmo = _hasPendingShot ? _pendingShotAmmo : null;
+            AmmoTemplate? firedAmmo2 = _hasPendingShot ? _pendingShotAmmo2 : null;
             bool isDuplet = _hasPendingShot && _pendingShotMulti;
 
             _hasPendingShot = false;
             _pendingShotBypass = false;
             _pendingShotMulti = false;
             _pendingShotAmmo = null;
+            _pendingShotAmmo2 = null;
 
             if (bypassThisShot)
                 return false;
 
+            double dupletImpulseRatio = 1.0;
             if (_activeWeapon != null)
             {
                 AmmoPhysicsInput? updatedAmmo = null;
-                if (firedAmmo != null && !ReferenceEquals(firedAmmo, _lastAmmoTemplate))
+                double firedCartridgeKg;
+
+                bool isMixedDuplet = isDuplet
+                    && firedAmmo != null
+                    && firedAmmo2 != null
+                    && !ReferenceEquals(firedAmmo, firedAmmo2)
+                    && !string.Equals(firedAmmo._id.ToString(), firedAmmo2._id.ToString(), StringComparison.OrdinalIgnoreCase);
+
+                if (isMixedDuplet)
                 {
-                    _lastAmmoTemplate = firedAmmo;
-                    if (!string.Equals(firedAmmo._id.ToString(), Simulator.Ammo.TemplateId, StringComparison.OrdinalIgnoreCase))
+                    // Mixed-shell double-barrel duplet: sum exact weights and combine both shells' physical impulse
+                    // cleanly (0.925 * (p1 + p2), reducing to exact 1.85x when both barrels hold identical shells).
+                    string? cal = _activeWeapon.Template?.ammoCaliber;
+                    AmmoPhysicsInput ammo1 = EftWeaponSynthesizer.SynthesizeAmmo(firedAmmo, cal);
+                    AmmoPhysicsInput ammo2 = EftWeaponSynthesizer.SynthesizeAmmo(firedAmmo2, cal);
+                    WeaponPhysicsSnapshot s1 = PhysicsSynthesizer.Synthesize(Simulator.Archetype, ammo1, Simulator.Mods, Simulator.Multipliers);
+                    WeaponPhysicsSnapshot s2 = PhysicsSynthesizer.Synthesize(Simulator.Archetype, ammo2, Simulator.Mods, Simulator.Multipliers);
+                    bool firstStronger = s1.TotalImpulseNs >= s2.TotalImpulseNs;
+                    AmmoTemplate strongerTpl = firstStronger ? firedAmmo! : firedAmmo2!;
+                    AmmoPhysicsInput strongerAmmo = firstStronger ? ammo1 : ammo2;
+                    double baseImp = Math.Max(0.1, firstStronger ? s1.TotalImpulseNs : s2.TotalImpulseNs);
+                    dupletImpulseRatio = SafeMath.Clamp((s1.TotalImpulseNs + s2.TotalImpulseNs) / (2.0 * baseImp), 0.50, 1.0);
+
+                    _lastAmmoTemplate = strongerTpl;
+                    if (!string.Equals(strongerAmmo.TemplateId, Simulator.Ammo.TemplateId, StringComparison.OrdinalIgnoreCase))
                     {
-                        updatedAmmo = EftWeaponSynthesizer.SynthesizeAmmo(firedAmmo, _activeWeapon.Template?.ammoCaliber);
+                        updatedAmmo = strongerAmmo;
                         SnapshotVersion++;
                     }
+                    firedCartridgeKg = ammo1.CartridgeWeightKg + ammo2.CartridgeWeightKg;
+                }
+                else
+                {
+                    AmmoTemplate? primaryAmmo = firedAmmo ?? firedAmmo2;
+                    if (primaryAmmo != null && !ReferenceEquals(primaryAmmo, _lastAmmoTemplate))
+                    {
+                        _lastAmmoTemplate = primaryAmmo;
+                        if (!string.Equals(primaryAmmo._id.ToString(), Simulator.Ammo.TemplateId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            updatedAmmo = EftWeaponSynthesizer.SynthesizeAmmo(primaryAmmo, _activeWeapon.Template?.ammoCaliber);
+                            SnapshotVersion++;
+                        }
+                    }
+                    firedCartridgeKg = (updatedAmmo ?? Simulator.Ammo).CartridgeWeightKg * (isDuplet ? 2.0 : 1.0);
                 }
 
-                // Zero-allocation per-shot magazine depletion (avoids EFT's LINQ ErgonomicsTotal/TotalWeight tree walk
-                // on every shot; equip/reload/mod swaps resync exact live weights via OnWeaponParametersChanged).
-                double firedCartridgeKg = (updatedAmmo ?? Simulator.Ammo).CartridgeWeightKg * (isDuplet ? 2.0 : 1.0);
-                double nextTotalKg = Math.Max(0.35, Simulator.Mods.TotalWeaponWeightKg - firedCartridgeKg);
-                double nextAmmoKg = Math.Max(0.0, Simulator.Mods.AmmoMassKg - firedCartridgeKg);
+                // Zero-allocation per-shot magazine depletion capped strictly to remaining AmmoMassKg
+                // so structural gun weight can never be eaten down below dry mass across reloads.
+                double actualDepletedKg = Math.Min(firedCartridgeKg, Math.Max(0.0, Simulator.Mods.AmmoMassKg));
+                double nextTotalKg = Math.Max(0.35, Simulator.Mods.TotalWeaponWeightKg - actualDepletedKg);
+                double nextAmmoKg = Math.Max(0.0, Simulator.Mods.AmmoMassKg - actualDepletedKg);
                 Simulator.UpdateAmmoAndWeight(updatedAmmo, nextTotalKg, Simulator.Mods.TotalErgonomics, nextAmmoKg);
 
                 if (updatedAmmo != null && RecoilSettings.VerboseLogging.Value)
@@ -681,10 +1067,11 @@ internal static partial class RecoilController
                 }
             }
 
-            // Double-barrel duplet fires both barrels together (~1.85x impulse); normal shots use pure physics 1.0x.
+            // Double-barrel duplet fires both barrels together (~1.85x impulse for identical shells, exact combined
+            // 0.925*(p1+p2) for mixed shells); normal shots use pure physics 1.0x.
             // For shifted-pulse hyperburst rifles (e.g. WTT-Armory AN-94), extract the external mod's hyperburst
             // multiplier cleanly by dividing incomingForce by EFT's vanilla baseline (1.0 + ammoRec/100).
-            double shotScale = isDuplet ? 1.85 : 1.0;
+            double shotScale = isDuplet ? (1.85 * dupletImpulseRatio) : 1.0;
             if (Simulator.Archetype.AllowExternalHyperburstScale && incomingForce > 0.05f && SafeMath.IsFinite(incomingForce))
             {
                 double expectedBase = (isDuplet ? 1.5 : 1.0) + (firedAmmo != null ? firedAmmo.ammoRec / 100.0 : 0.0);
@@ -964,21 +1351,39 @@ internal static partial class RecoilController
     }
 
     /// <summary>
+    /// Prefix of ProceduralWeaponAnimation.UpdateWeaponVariables: tracks re-entrancy so inner
+    /// Shootingg.OnWeaponParametersChanged() calls never overwrite EFT's freshly computed vanilla
+    /// AimingSpeed/AimSwayStrength before OnAfterUpdateWeaponVariables captures them.
+    /// </summary>
+    public static void BeginUpdateWeaponVariables(ProceduralWeaponAnimation pwa)
+    {
+        if (ReferenceEquals(pwa, _localPwa))
+            _inUpdateWeaponVariablesDepth++;
+    }
+
+    /// <summary>
+    /// Finalizer of ProceduralWeaponAnimation.UpdateWeaponVariables: guarantees balanced depth decrement.
+    /// </summary>
+    public static void EndUpdateWeaponVariables(ProceduralWeaponAnimation pwa)
+    {
+        if (ReferenceEquals(pwa, _localPwa) && _inUpdateWeaponVariablesDepth > 0)
+            _inUpdateWeaponVariablesDepth--;
+    }
+
+    /// <summary>
     /// Postfix of ProceduralWeaponAnimation.UpdateWeaponVariables: captures exact vanilla ADS speed &
     /// aim-in sway baselines, then applies physics-driven rotational inertia / cantilever ADS scaling
     /// without ever mutating Gunsmith ErgonomicsTotal.
     /// </summary>
     public static void OnAfterUpdateWeaponVariables(ProceduralWeaponAnimation pwa)
     {
-        if (!ReferenceEquals(pwa, _localPwa))
+        if (!ReferenceEquals(pwa, _localPwa) || _inUpdateWeaponVariablesDepth > 1)
             return;
 
         try
         {
             _vanillaAimSpeed = pwa.AimingSpeed;
             _vanillaAimSway = pwa.AimSwayStrength;
-            _vanillaOverweight = pwa.Overweight;
-            _vanillaErgoWeight = _localFirearmController != null ? _localFirearmController.ErgonomicWeight : 3.0f;
             _hasVanillaHandling = _vanillaAimSpeed > 0.01f;
             ApplyHandlingToLocalPwa(pwa);
             // EFT's UpdateWeaponVariables skips UpdateSwaySettings on normal equip/mod-swap, and calls
@@ -986,6 +1391,12 @@ internal static partial class RecoilController
             // heavy/cursed builds immediately get full SwaySpring overshoot and standing idle ADS sway!
             pwa.UpdateSwayFactors();
             pwa.UpdateSwaySettings();
+
+            if (IsActive && !IsActiveWeaponStationary() && pwa.IsAiming
+                && _localPlayer?.Physical != null && _localFirearmController != null)
+            {
+                _localPlayer.Physical.Aim(_localFirearmController.ErgonomicWeight);
+            }
         }
         catch { /* non-fatal */ }
     }
@@ -1011,25 +1422,14 @@ internal static partial class RecoilController
             if (pwa.MotionReact == null)
                 return;
 
-            PhysicsOperatorState op = Simulator.Operator;
-            HandlingEvaluation eval = WeaponHandlingModel.EvaluateHandling(
-                Simulator.Snapshot,
-                Simulator.Mods.TotalErgonomics,
-                Simulator.Archetype.IsPistol,
-                op.Stance,
-                RecoilSettings.HandlingInertiaScale.Value,
-                RecoilSettings.MassSwingSwayScale.Value,
-                op.LeftStance,
-                op.HasLiveSupportHand,
-                op.LiveSupportReachM,
-                op.LiveSupportDropBelowBoreM,
-                isCantedSight: Math.Abs(op.ReceiverCantRad) > 0.35);
+            HandlingEvaluation eval = EvaluateCurrentHandling();
             _lastHandlingEval = eval;
+            // EFT MotionReact.SwayFactors axes: X = Pitch, Y = Barrel Roll, Z = Horizontal Yaw pan.
             Vector3 sf = pwa.MotionReact.SwayFactors;
             pwa.MotionReact.SwayFactors = new Vector3(
                 sf.x * (float)eval.SwayPitchMult,
-                sf.y * (float)eval.SwayYawMult,
-                sf.z * (float)eval.SwayRollMult);
+                sf.y * (float)eval.SwayRollMult,
+                sf.z * (float)eval.SwayYawMult);
             if (pwa.Breath != null)
                 pwa.Breath.Intensity = baseBreath * (float)eval.IdleSwayMult;
         }
@@ -1049,19 +1449,7 @@ internal static partial class RecoilController
 
         try
         {
-            PhysicsOperatorState op = Simulator.Operator;
-            HandlingEvaluation eval = WeaponHandlingModel.EvaluateHandling(
-                Simulator.Snapshot,
-                Simulator.Mods.TotalErgonomics,
-                Simulator.Archetype.IsPistol,
-                op.Stance,
-                RecoilSettings.HandlingInertiaScale.Value,
-                RecoilSettings.MassSwingSwayScale.Value,
-                op.LeftStance,
-                op.HasLiveSupportHand,
-                op.LiveSupportReachM,
-                op.LiveSupportDropBelowBoreM,
-                isCantedSight: Math.Abs(op.ReceiverCantRad) > 0.35);
+            HandlingEvaluation eval = EvaluateCurrentHandling();
             _lastHandlingEval = eval;
             pwa.HandsContainer.SwaySpring._dampingRatio = Mathf.Clamp(
                 pwa.HandsContainer.SwaySpring._dampingRatio * (float)eval.SpringDampingMult, 0.25f, 1.5f);
@@ -1073,7 +1461,7 @@ internal static partial class RecoilController
 
     /// <summary>
     /// Prefix of Physical.Aim(float mass): replaces EFT's flat sqrt(ErgonomicWeight) ADS holding mass with
-    /// torque-based holding mass (anchored at ~30s PKM standing ADS, ~100s M4A1) while preserving 100% of
+    /// torque-based holding mass (anchored at ~20s PKM standing ADS, ~55s M4A1 at Str 0) while preserving 100% of
     /// EFT's native Strength skill, arm injuries, painkillers, crouch/prone/mount/bipod, and stim multipliers.
     /// </summary>
     public static void OnBeforePhysicalAim(Physical physical, ref float mass)
@@ -1116,7 +1504,7 @@ internal static partial class RecoilController
             return;
         if (_localPlayer == null || !ReferenceEquals(mc, _localPlayer.MovementContext))
             return;
-        if (mc.IsInMountedState || mc.IsInPronePose || !mc.IsGrounded)
+        if (mc.IsInMountedState || mc.IsInPronePose || !mc.IsGrounded || mc.IsSprintEnabled)
             return;
 
         try
@@ -1127,7 +1515,12 @@ internal static partial class RecoilController
             float magSq = lx * lx + lz * lz;
             if (magSq < 1e-4f)
                 return;
-            float invMag = 1f / Mathf.Sqrt(magSq);
+            float horizMag = Mathf.Sqrt(magSq);
+            float lookMag = look.magnitude;
+            // Project rearward impulse onto the horizontal plane (cos(pitch)) so firing steeply up/down
+            // does not apply full horizontal walk drag.
+            float cosPitch = lookMag > 1e-4f ? Mathf.Clamp01(horizMag / lookMag) : 1f;
+            float invMag = 1f / horizMag;
             float fx = lx * invMag;
             float fz = lz * invMag;
 
@@ -1138,7 +1531,7 @@ internal static partial class RecoilController
             float gearKg = _localPlayer.Physical != null ? Mathf.Clamp(_localPlayer.Physical.PreviousWeight, 0f, 100f) : 12f;
             double pmcMassKg = 78.0 + gearKg;
             double dragFrac = WeaponHandlingModel.ComputeForwardWalkDragFraction(
-                _recoilThrustN, pmcMassKg, RecoilSettings.RecoilWalkDragScale.Value);
+                _recoilThrustN * cosPitch, pmcMassKg, RecoilSettings.RecoilWalkDragScale.Value);
             if (dragFrac > 1e-4)
             {
                 float cut = fwdComp * (float)dragFrac;
@@ -1159,6 +1552,8 @@ internal static partial class RecoilController
         try
         {
             Stamina hands = _localPlayer.Physical.HandsStamina;
+            if (hands.ForceMode || (_localPlayer.Physical.Stamina != null && _localPlayer.Physical.Stamina.ForceMode))
+                return;
             float cap = hands.TotalCapacity.Value;
             if (cap <= 1f) cap = (float)WeaponHandlingModel.DefaultHandsCapacity;
             float strBuff = _localPlayer.Skills != null ? (float)_localPlayer.Skills.StrengthBuffAimFatigue : 0f;
@@ -1311,19 +1706,27 @@ internal static partial class RecoilController
 
         // Live canted-sight receiver roll (from EFT's smoothed _scopeRotation Y angle; ~ -45 deg on right-rail RDS)
         // and true camera-up roll around forward axis (+ = CW right). Pitch cheek-shock leaves camUp orthogonal to
-        // refRight, so camera-up roll has zero recoil feedback; falls back to SmoothedTilt*PossibleTilt near zenith/nadir.
+        // refRight, so camera-up roll has zero recoil feedback; falls back to SmoothedTilt*PossibleTilt during freelook,
+        // blindfire, or near zenith/nadir, and lifts the roll clamp for prone side-roll (Alt+Q/E).
         float cantDeg = Mathf.DeltaAngle(0f, pwa._scopeRotation.eulerAngles.y);
         op.ReceiverCantRad = Math.Abs(cantDeg) >= 2.0f
             ? SafeMath.Clamp(cantDeg * SafeMath.DegToRad, -1.05, 1.05)
             : 0.0;
+        bool isFreelookOrBlindfire = player.MouseLookControl
+            || Math.Abs(player.HeadRotation.x) > 1.0f
+            || Math.Abs(player.HeadRotation.y) > 1.0f
+            || Math.Abs(pwa.BlindfireBlender.Value) > 0.1f
+            || (mc != null && mc.BlindFire != 0);
+        bool isProneSideRoll = mc != null && mc.IsInPronePose && mc.Step != 0;
+        double maxRollRad = isProneSideRoll ? LeanFrameRotation.MaxProneRollRad : LeanFrameRotation.MaxLeanRollRad;
         Transform? camTf = pwa.HandsContainer != null && pwa.HandsContainer.CameraTransform != null
             ? pwa.HandsContainer.CameraTransform
             : (Camera.main != null ? Camera.main.transform : null);
-        if (camTf != null)
+        if (!isFreelookOrBlindfire && camTf != null)
         {
             Vector3 cu = camTf.up;
             Vector3 cf = camTf.forward;
-            if (LeanFrameRotation.TryComputeCameraRollRad(cu.x, cu.y, cu.z, cf.x, cf.y, cf.z, out double realRollRad))
+            if (LeanFrameRotation.TryComputeCameraRollRad(cu.x, cu.y, cu.z, cf.x, cf.y, cf.z, out double realRollRad, maxRollRad))
             {
                 op.LeanRollRad = realRollRad;
             }
@@ -1337,6 +1740,32 @@ internal static partial class RecoilController
         {
             float leanDeg = Mathf.Clamp(pwa.SmoothedTilt * pwa.PossibleTilt * 2.0f, -20.0f, 20.0f);
             op.LeanRollRad = Math.Abs(leanDeg) >= 1.5f ? leanDeg * SafeMath.DegToRad : 0.0;
+        }
+
+        // Resync live loaded ammo mass once after non-external-mag reloads (tube shotguns, revolvers,
+        // internal-mag rifles, double-barrels, single-shots) that never invoke UpdateWeaponVariables().
+        bool inReloadNow = _localFirearmController != null && _localFirearmController.IsInReloadOperation();
+        if (inReloadNow)
+        {
+            if (!_wasInReloadOp)
+            {
+                _wasInReloadOp = true;
+                _resynthedDuringReload = false;
+            }
+        }
+        else if (_wasInReloadOp)
+        {
+            _wasInReloadOp = false;
+            bool alreadySynced = _resynthedDuringReload;
+            _resynthedDuringReload = false;
+            if (_activeWeapon != null)
+            {
+                WeaponStructuralSignature reloadSig = ComputeWeaponSignature(_activeWeapon);
+                if (!alreadySynced || !_hasWeaponSignature || !reloadSig.AmmoEquals(in _lastWeaponSignature))
+                {
+                    SyncActiveWeaponAmmoMassInPlace(_activeWeapon, in reloadSig);
+                }
+            }
         }
 
         // Mark initial draw/equip animation settled once rigid 3D geometry is ready and animator enters idle
@@ -1439,6 +1868,41 @@ internal static partial class RecoilController
                 }
                 op.ArmInjured = broken;
             }
+            else if (hc is OfflineHealthController ohc)
+            {
+                // Zero-allocation Hideout shooting-range path (avoids BaseHealthController.IsBodyPartBroken LINQ)
+                bool broken = false;
+                var effects = ohc.Effects;
+                int count = effects.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    var eff = effects[i];
+                    if (eff is IFracture && eff.Active
+                        && (eff.BodyPart == EBodyPart.LeftArm || eff.BodyPart == EBodyPart.RightArm))
+                    {
+                        broken = true;
+                        break;
+                    }
+                }
+                op.ArmInjured = broken;
+            }
+            else if (hc is NetworkHealthController nhc)
+            {
+                bool broken = false;
+                var effects = nhc.Effects;
+                int count = effects.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    var eff = effects[i];
+                    if (eff is IFracture && eff.Active
+                        && (eff.BodyPart == EBodyPart.LeftArm || eff.BodyPart == EBodyPart.RightArm))
+                    {
+                        broken = true;
+                        break;
+                    }
+                }
+                op.ArmInjured = broken;
+            }
             else
             {
                 // Throttled 4 Hz fallback for any custom non-ActiveHealthController implementation
@@ -1493,6 +1957,16 @@ internal static partial class RecoilController
             float dx = curPos.x - _lastPlayerPos.x;
             float dy = curPos.y - _lastPlayerPos.y;
             float dz = curPos.z - _lastPlayerPos.z;
+            // Subtract moving-platform displacement (Armored Train) so standing still on a moving train
+            // does not trigger full-speed sprint movement penalties.
+            MovementContext? mc = player.MovementContext;
+            if (mc != null && (mc.Platform != null || mc.PlatformMotion.sqrMagnitude > 1e-8f))
+            {
+                Vector3 pm = mc.PlatformMotion;
+                dx -= pm.x;
+                dy -= pm.y;
+                dz -= pm.z;
+            }
             float distSq3 = dx * dx + dy * dy + dz * dz;
             // Guard teleports / scene transitions (> 2.5 m in one frame)
             if (distSq3 > 1e-8f && distSq3 < 6.25f)

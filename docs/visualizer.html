@@ -335,7 +335,7 @@
         <select id="selAssistPreset">
           <option value="cs" selected>Pure Physics (CS: 0% / 0%)</option>
           <option value="hybrid">Hybrid (50% Rec / 30% Comp)</option>
-          <option value="tarkov">Tarkov Assist (85% / 75%)</option>
+          <option value="vanilla">Classic Assist (85% / 75%)</option>
           <option value="custom">Custom</option>
         </select>
       </div>
@@ -455,21 +455,21 @@
       baseMass: 2.85, barrelLenIn: 14.5, barrelWt: 0.51, magWt: 0.46, bcgMass: 0.33, bcgH: 0.002, bcgTravel: 0.095,
       bulletG: 3.37, powderG: 1.54, velMps: 960, rawErgo: 68,
       muzzle: 'bare', stock: 'inline', grip: 'none', optic: 'none', lights: 'none', keel: 'std', reachCm: 28, gas: 'std',
-      note: 'Reference 3.8 kg inline carbine. Smooth DI cycling, neutral CoM, ~110 s standing ADS hold.'
+      note: 'Reference 3.8 kg inline carbine. Smooth DI cycling, neutral CoM, ~55 s standing ADS hold at Strength 0.'
     },
     m700_tower: {
       name: 'M700 8.2 kg Optic Tower', action: 'Bolt', rpm: 40, bullpup: false,
       baseMass: 4.10, barrelLenIn: 20.0, barrelWt: 1.20, magWt: 0.22, bcgMass: 0.0, bcgH: 0.0, bcgTravel: 0.0,
       bulletG: 9.50, powderG: 2.88, velMps: 920, rawErgo: 42,
       muzzle: 'supp', stock: 'inline', grip: 'angled', optic: 'tower', lights: 'bal4', keel: 'std', reachCm: 26, gas: 'std',
-      note: 'Same raw Ergo=42 as a carbine, yet 2.43 kg stacked optics + 0.68 kg suppressor spikes I_roll ~2.5x, cuts ADS to ~0.58x, and burns arm stamina in ~28 s standing (calm when mounted!).'
+      note: 'Same raw Ergo=42 as a carbine, yet 2.43 kg stacked optics + 0.68 kg suppressor spikes I_roll ~2.5x, slows ADS sharply, and burns arm stamina in ~18 s standing at Strength 0 (calm when mounted!).'
     },
     pkm_raw: {
       name: 'Unmodded PKM 11.5 kg', action: 'LongPiston', rpm: 650, bullpup: false,
       baseMass: 6.10, barrelLenIn: 25.9, barrelWt: 2.40, magWt: 2.90, bcgMass: 0.72, bcgH: 0.007, bcgTravel: 0.130,
       bulletG: 9.60, powderG: 2.79, velMps: 902, rawErgo: 16,
       muzzle: 'bare', stock: 'drop', grip: 'none', optic: 'none', lights: 'none', keel: 'heavy', reachCm: 18, gas: 'std',
-      note: '45+ N*m cantilever torque offhand (~30 s ADS hold), short 18 cm bare-IK reach, 135 N full-auto rearward thrust slowing forward walk, and massive drop when mounted/bipod!'
+      note: '60+ N*m cantilever torque offhand (~20 s standing ADS at Strength 0, ~30-35 s at mid Strength), short 18 cm bare-IK reach, 135 N full-auto rearward thrust slowing forward walk, and massive drop when mounted/bipod!'
     },
     pkm_kitted: {
       name: 'Kitted PKP PKM 12.8 kg', action: 'LongPiston', rpm: 650, bullpup: false,
@@ -759,7 +759,7 @@
       const dampL = clamp(1.0 - Math.max(0, elbowDeg - 152) * 0.0055 - overM * 0.85, 0.80, 1.0);
       const extDelta = ext - 0.86;
       const stamL = clamp(extDelta <= 0 ? (1.0 + extDelta * 0.75) : (1.0 + extDelta * 1.45 + Math.max(0, ext - 0.97) * 2.20), 0.86, 1.48);
-      const adsL = ext <= 0.92 ? clamp(1.0 + (0.86 - ext) * 0.22, 0.98, 1.05) : clamp(1.0 - (ext - 0.92) * 0.85 - overM * 0.80, 0.84, 1.0);
+      const adsL = ext <= 0.92 ? clamp(1.0 + (0.86 - ext) * 0.22, 0.98, 1.05) : clamp(0.9868 - (ext - 0.92) * 0.85 - overM * 0.80, 0.84, 0.9868);
       const panL = clamp(elbowDeg < 115 ? (1.0 + (115 - elbowDeg) * 0.0022) : (elbowDeg <= 154 ? (1.0 - Math.sin(((elbowDeg - 115) / 39) * Math.PI) * 0.075) : (1.0 + (elbowDeg - 154) * 0.0055 + overM * 1.10)), 0.91, 1.20);
 
       // 2. Right Firing Arm (Stock LOP + Pistol Grip Ergonomic Fit + Cross-Chest LeftStance + Hip-Fire clearance)
@@ -812,27 +812,29 @@
     const handLevP = reachFac * grpPitch * arm.levEff * supMult;
     const handLevY = reachFac * grpYaw * arm.levEff * supMult;
 
-    // Handling & Stamina (exact WeaponHandlingModel real-3D buttpad-anchored formulas)
+    // Handling & Stamina (Stage 6 WeaponHandlingModel real-3D buttpad-anchored formulas)
     const gravSup = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.65 : (stance === 'bipod' ? 0.25 : 0.35));
-    const ipRatio = iPitch / 0.90;
+    const ipRatio = iPitch / 0.58;
     const ipTerm = ipRatio <= 1 ? ipRatio : (1 + Math.pow(ipRatio - 1, 0.72));
-    const balRatio = balNm / 16.5;
+    const balRatio = balNm / 13.0;
     const balTerm = balRatio <= 1 ? balRatio : (1 + Math.pow(balRatio - 1, 0.78));
-    const effortRaw = ipTerm * 0.44 + balTerm * 0.38 + (M / 3.8) * 0.18 + topHeavy * (0.35 + 0.65 * gravSup) * 0.62 + railClutter * (0.30 + 0.70 * gravSup) * 0.34;
-    const handlingEffort = effortRaw > 1 ? 1 + (effortRaw - 1) * (0.45 + 0.55 * gravSup) : effortRaw;
+    const effortRaw = ipTerm * 0.52 + balTerm * 0.48 + topHeavy * (0.35 + 0.65 * gravSup) * 1.15 + railClutter * (0.30 + 0.70 * gravSup) * 0.65;
+    const handlingEffort = effortRaw > 1 ? 1 + (effortRaw - 1) * (0.38 + 0.62 * gravSup) : effortRaw;
     const armAdsBlend = 1.0 + (arm.adsMult - 1.0) * (0.45 + 0.55 * gravSup);
-    const adsMult = clamp(((1 + Math.max(0, 1 - handlingEffort) * 0.14) / (1 + 0.26 * Math.max(0, handlingEffort - 1))) * armAdsBlend, 0.38, 1.25);
+    const lightBonus = hasStock ? (Math.max(0, 1 - handlingEffort) * 0.09) : 0.0;
+    const noStockAlign = hasStock ? 1.0 : (1.0 - (0.10 + Math.min(0.08, M * 0.015)));
+    const adsMult = clamp(((1 + lightBonus) / (1 + 0.56 * Math.max(0, handlingEffort - 1))) * noStockAlign * armAdsBlend, 0.22, 1.15);
     const swingPost = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.80 : (stance === 'bipod' ? 0.28 : 0.45));
-    const rollSway = clamp(1 + (topHeavy * 0.95 + Math.max(0, iRoll / 0.028 - 1) * 0.22 + railClutter * 0.28 - keelBonus) * swingPost, 0.72, 2.60);
+    const rollSway = clamp(1 + (topHeavy * 2.10 + Math.max(0, iRoll / 0.028 - 1) * 0.45 + railClutter * 0.55 - keelBonus) * swingPost, 0.70, 4.20);
 
-    const effTorqueNm = Math.max(2.5, balNm) + topHeavy * 18 + railClutter * 10;
+    const effTorqueNm = Math.max(2.5, balNm) + topHeavy * 28 + railClutter * 16;
     const ergoComf = 1.08 - 0.16 * (pr.rawErgo / 100);
-    const holdDrainStand = (0.38 + 2.48 * Math.pow(effTorqueNm / 61.0, 1.32)) * ergoComf * arm.stamMult;
+    const holdDrainStand = (0.75 + 2.60 * Math.pow(effTorqueNm / 48.0, 1.25)) * ergoComf * arm.stamMult;
     const stanceHoldMult = stance === 'standing' ? 1.0 : (stance === 'crouched' ? 0.75 : (stance === 'bipod' ? 0.20 : 0.15));
-    const holdSec = 80 / Math.max(0.12, holdDrainStand * stanceHoldMult);
+    const holdSec = 80 / Math.max(0.15, holdDrainStand * stanceHoldMult);
 
     const armLoad = stance === 'standing' ? (aim === 'ads' ? 1.0 : 0.80) : (stance === 'crouched' ? 0.68 : (stance === 'bipod' ? 0.12 : 0.25));
-    const fireDrain = (E_r * 0.055 + 0.008 * pTot * (balNm / 20)) * armLoad * Number(els.fireStam.value);
+    const fireDrain = (0.20 * Math.pow(Math.max(0, E_r), 0.72) + 0.018 * pTot * (balNm / 20) * (1 + topHeavy * 0.40)) * armLoad * Number(els.fireStam.value);
 
     // Vanilla ADS drain (flat sqrt)
     const vanErgoWt = M * (1 - Math.sqrt(pr.rawErgo) / 25);
@@ -1353,7 +1355,7 @@
       ctx.beginPath(); ctx.moveTo(pL0.x, pL0.y); ctx.lineTo(pL1.x, pL1.y); ctx.stroke();
       ctx.fillStyle = '#4ade80';
       ctx.font = '700 10px sans-serif';
-      ctx.fillText('BSG 6x Laser Hipfire Magic!', pL1.x - 110, pL1.y - 8);
+      ctx.fillText('Vanilla 6x Laser Hipfire Magic!', pL1.x - 110, pL1.y - 8);
     }
 
     // PAR Color-Coded Physics Overlays!
@@ -1679,7 +1681,7 @@
   function applyAssistPreset(preset) {
     if (preset === 'cs') { els.autoRec.value = '0'; els.autoComp.value = '0'; }
     else if (preset === 'hybrid') { els.autoRec.value = '50'; els.autoComp.value = '30'; }
-    else if (preset === 'tarkov') { els.autoRec.value = '85'; els.autoComp.value = '75'; }
+    else if (preset === 'vanilla') { els.autoRec.value = '85'; els.autoComp.value = '75'; }
     els.valAutoRec.textContent = els.autoRec.value + '%';
     els.valAutoComp.textContent = els.autoComp.value + '%';
   }

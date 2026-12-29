@@ -39,7 +39,6 @@ internal static class PhysicsDebugHud
 
     // Cached static weapon/attachment/config rows (rebuilt ONLY when SnapshotVersion changes!)
     private static int _cachedSnapVersion = -1;
-    private static bool _cachedActive;
     private static string _cachedWeaponLine = string.Empty;
     private static string _cachedAmmoLine = string.Empty;
     private static float _cachedKickNorm;
@@ -176,7 +175,7 @@ internal static class PhysicsDebugHud
         GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
         try
         {
-            DrawCard(x, y, boxW, boxH, active: true, showVis, showDev);
+            DrawCard(x, y, boxW, boxH, showVis, showDev);
         }
         finally
         {
@@ -206,11 +205,10 @@ internal static class PhysicsDebugHud
     private static void RefreshStaticCacheIfNeeded()
     {
         int ver = RecoilController.SnapshotVersion;
-        if (ver == _cachedSnapVersion && _cachedActive)
+        if (ver == _cachedSnapVersion)
             return;
 
         _cachedSnapVersion = ver;
-        _cachedActive = true;
 
         RecoilSimulator sim = RecoilController.Sim;
         WeaponPhysicsSnapshot s = sim.Snapshot;
@@ -530,7 +528,7 @@ internal static class PhysicsDebugHud
         }
     }
 
-    private static void DrawCard(float x, float y, float w, float h, bool active, bool showVis, bool showDev)
+    private static void DrawCard(float x, float y, float w, float h, bool showVis, bool showDev)
     {
         DrawRect(new Rect(x, y, w, h), BgPanel);
         DrawBorder(new Rect(x, y, w, h), BorderColor);
@@ -540,28 +538,8 @@ internal static class PhysicsDebugHud
         float lx = x + pad;
         float cw = w - pad * 2f;
 
-        string statusText;
-        Color statusCol;
-        if (!RecoilSettings.Enabled.Value)
-        {
-            statusText = "DISABLED (Vanilla)";
-            statusCol = ColYellow;
-        }
-        else if (RecoilController.IsLatchedOff)
-        {
-            statusText = "SAFETY FALLBACK";
-            statusCol = ColRed;
-        }
-        else if (RecoilController.IsBypassed)
-        {
-            statusText = $"STANDBY ({Trunc(RecoilController.BypassReason, 13)})";
-            statusCol = ColMuted;
-        }
-        else
-        {
-            statusText = "ACTIVE";
-            statusCol = ColGreen;
-        }
+        string statusText = _cachedHasWc ? "ACTIVE [WC]" : "ACTIVE";
+        Color statusCol = ColGreen;
 
         float pillW = Math.Min(176f, Math.Max(64f, statusText.Length * 7.1f + 16f));
         GUI.Label(new Rect(lx, y + 5f, cw - pillW - 8f, 18f), "PHYSICALLY ACCURATE RECOIL", _titleStyle!);
@@ -574,18 +552,6 @@ internal static class PhysicsDebugHud
         GUI.color = Color.white;
 
         float cy = y + 34f;
-
-        if (!active)
-        {
-            GUI.Label(new Rect(lx, cy, cw, 17f),
-                $"Preset: {FormatPreset(RecoilSettings.AssistMode.Value)} | WeaponCustomizer: {(WeaponCustomizerBridge.IsAvailable ? "Connected" : "Not Installed")}",
-                _labelStyle!);
-            cy += 18f;
-            GUI.Label(new Rect(lx, cy, cw, 17f),
-                $"Equip a firearm to inspect live physics. Toggle HUD: [{RecoilSettings.DebugHudHotkey.Value}] | Config: [F12]",
-                _mutedStyle!);
-            return;
-        }
 
         SimOutput o = RecoilController.LastOutput;
 
@@ -817,6 +783,7 @@ internal static class PhysicsDebugHud
         AddIf(Math.Abs(m.StockCouplingScale - d.StockCouplingScale) > 1e-3, $"Stk {m.StockCouplingScale:0.##}x");
         AddIf(Math.Abs(m.ForegripLeverageScale - d.ForegripLeverageScale) > 1e-3, $"Grp {m.ForegripLeverageScale:0.##}x");
         AddIf(Math.Abs(m.GripPoseInfluence - d.GripPoseInfluence) > 1e-3, $"Pose {m.GripPoseInfluence:0.##}x");
+        AddIf(Math.Abs(m.WeaponCustomizerInfluence - d.WeaponCustomizerInfluence) > 1e-3, $"WC {m.WeaponCustomizerInfluence:0.##}x");
         AddIf(Math.Abs(m.HorizontalJitterScale - d.HorizontalJitterScale) > 1e-3, $"Jit {m.HorizontalJitterScale:0.##}x");
         AddIf(Math.Abs(m.ShoulderDriftScale - d.ShoulderDriftScale) > 1e-3, $"Drf {m.ShoulderDriftScale:0.##}x");
         AddIf(Math.Abs(m.StandingBalanceScale - d.StandingBalanceScale) > 1e-3, $"Bal {m.StandingBalanceScale:0.##}x");

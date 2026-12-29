@@ -19,9 +19,15 @@ internal static partial class EftWeaponSynthesizer
     // Human shoulder pocket contacts the upper ~68% of the buttpad face (below the top heel, well above the toe).
     private const double ButtpadUpperPocketFraction = 0.68;
 
+    private static readonly List<(double Fwd, double YRel)> ButtpadStockCornersBuffer = new(64);
+    private static readonly List<(double Fwd, double YRel)> ButtpadDedicatedCornersBuffer = new(32);
+    private static readonly List<MeshFilter> OwnMeshFilterBuffer = new(16);
+
     /// <summary>
-    /// Walks localPosition/localRotation from <paramref name="child"/> up to <paramref name="ancestor"/>
-    /// strictly ignoring all intermediate localScale transforms (100% immune to EFT RibcageScaleCurrent FOV compression).
+    /// Walks localPosition/localRotation/localScale from <paramref name="child"/> strictly below
+    /// <paramref name="ancestor"/> so intermediate prefab scale nodes inside the weapon are preserved
+    /// while remaining 100% immune to scales above <paramref name="ancestor"/> (EFT <c>RibcageScaleCurrent</c>
+    /// FOV compression and <c>WeaponPreview</c> rotator scaling).
     /// </summary>
     internal static bool TryGetRigidTransformRelativeTo(
         Transform? child,
@@ -39,7 +45,7 @@ internal static partial class EftWeaponSynthesizer
         int guard = 0;
         while (cur != null && cur != ancestor && guard < 32)
         {
-            rigidLocalPos = cur.localRotation * rigidLocalPos + cur.localPosition;
+            rigidLocalPos = cur.localRotation * Vector3.Scale(cur.localScale, rigidLocalPos) + cur.localPosition;
             rigidLocalRot = cur.localRotation * rigidLocalRot;
             cur = cur.parent;
             guard++;
@@ -49,15 +55,64 @@ internal static partial class EftWeaponSynthesizer
     }
 
     /// <summary>
+    /// Builds the exact local-to-<paramref name="ancestor"/> affine transform matrix walking strictly below
+    /// <paramref name="ancestor"/>, preserving all intermediate prefab <c>localScale</c> nodes inside the weapon
+    /// while remaining 100% immune to scales above <paramref name="ancestor"/> (EFT <c>RibcageScaleCurrent</c>
+    /// and <c>WeaponPreview</c> rotator scaling).
+    /// </summary>
+    internal static bool TryGetLocalToAncestorMatrix(
+        Transform? child,
+        Transform? ancestor,
+        out Matrix4x4 localToAncestor)
+    {
+        localToAncestor = Matrix4x4.identity;
+        if (child == null || ancestor == null)
+            return false;
+
+        Transform? cur = child;
+        int guard = 0;
+        while (cur != null && cur != ancestor && guard < 32)
+        {
+            localToAncestor = Matrix4x4.TRS(cur.localPosition, cur.localRotation, cur.localScale) * localToAncestor;
+            cur = cur.parent;
+            guard++;
+        }
+
+        return cur == ancestor;
+    }
+
+    private static void CollectOwnActiveMeshFilters(Transform? t, List<MeshFilter> output, int depth)
+    {
+        if (t == null || !t.gameObject.activeInHierarchy || depth > 8)
+            return;
+
+        MeshFilter? mf = t.GetComponent<MeshFilter>();
+        if (mf != null && mf.sharedMesh != null)
+            output.Add(mf);
+
+        int count = t.childCount;
+        for (int i = 0; i < count; i++)
+        {
+            Transform ch = t.GetChild(i);
+            // Do not cross into child attachment sockets (mod_*)
+            if (ch.name.StartsWith("mod_", StringComparison.OrdinalIgnoreCase))
+                continue;
+            CollectOwnActiveMeshFilters(ch, output, depth + 1);
+        }
+    }
+
+    /// <summary>
     /// Measures the rearmost stock buttpad face along <paramref name="fwdLocal"/> and its upper shoulder-pocket
     /// vertical drop below the <paramref name="fireportRigidPos"/> bore axis using GPU-safe
-    /// <c>MeshFilter.sharedMesh.bounds</c> on active LOD0 stock subtree meshes.
-    /// Two-pass rear slicing isolates the rearmost 8 cm buttplate face from forward buffer tubes/cheek risers
-    /// and evaluates the upper 68% shoulder-pocket contact point instead of the whole-stock AABB midpoint.
+    /// <c>MeshFilter.sharedMesh.bounds</c> on each stock mod's OWN active LOD0 meshes (stopping at nested
+    /// <c>mod_*</c> sockets so child buttstocks or AXMC's <c>mod_reciever</c> never contaminate the scan).
+    /// Prefers dedicated buttpad mod mesh bounds when mounted at the rear of the stock; otherwise applies
+    /// two-pass rear slicing to isolate the rearmost 8 cm buttplate face and evaluate the upper 68% pocket.
     /// </summary>
     internal static bool TryMeasureStockButtpad3D(
         ContainerCollectionView ccv,
         List<Mod> stockSubtreeMods,
+        List<Mod>? dedicatedButtpadMods,
         Weapon weapon,
         bool isCompareClone,
         Transform weaponTf,
@@ -70,117 +125,150 @@ internal static partial class EftWeaponSynthesizer
         buttpadRearFwd = 0.0;
         buttpadDropBelowBore = 0.0;
 
-        // Collect all candidate LOD0 AABB corners across stock subtree mods in a small reusable buffer (<= ~128 corners)
-        List<(double Fwd, double YRel)> corners = new(64);
-        double bestMinFwd = double.PositiveInfinity;
-
-        for (int i = 0; i < stockSubtreeMods.Count; i++)
+        try
         {
-            if (!TryFindModBone(ccv, stockSubtreeMods[i], weapon, isCompareClone, out Transform? stockBone, out bool stockSameItem)
-                || !stockSameItem || stockBone == null)
+            ButtpadStockCornersBuffer.Clear();
+            ButtpadDedicatedCornersBuffer.Clear();
+            double stockMinFwd = double.PositiveInfinity;
+            double dedicatedMinFwd = double.PositiveInfinity;
+
+            for (int i = 0; i < stockSubtreeMods.Count; i++)
             {
-                continue;
-            }
-
-            MeshFilter[] filters = stockBone.GetComponentsInChildren<MeshFilter>(includeInactive: false);
-            if (filters == null || filters.Length == 0)
-                continue;
-
-            // Prefer LOD0 meshes; skip lower LODs and shadow-only/collider helpers
-            bool hasLod0 = false;
-            for (int f = 0; f < filters.Length; f++)
-            {
-                MeshFilter mf = filters[f];
-                if (mf != null && mf.sharedMesh != null
-                    && mf.name.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    hasLod0 = true;
-                    break;
-                }
-            }
-
-            for (int f = 0; f < filters.Length; f++)
-            {
-                MeshFilter mf = filters[f];
-                if (mf == null || mf.sharedMesh == null)
-                    continue;
-
-                string nm = mf.name;
-                if (hasLod0)
-                {
-                    if (nm.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) < 0)
-                        continue;
-                }
-                else if (nm.IndexOf("LOD1", StringComparison.OrdinalIgnoreCase) >= 0
-                      || nm.IndexOf("LOD2", StringComparison.OrdinalIgnoreCase) >= 0
-                      || nm.IndexOf("LOD3", StringComparison.OrdinalIgnoreCase) >= 0)
+                Mod stockMod = stockSubtreeMods[i];
+                if (!TryFindModBone(ccv, stockMod, weapon, isCompareClone, out Transform? stockBone, out bool stockSameItem)
+                    || !stockSameItem || stockBone == null || !stockBone.gameObject.activeInHierarchy)
                 {
                     continue;
                 }
 
-                Bounds bb = mf.sharedMesh.bounds;
-                if (bb.size.sqrMagnitude < 0.0009f) // skip tiny screw/pin submeshes (<3 cm)
+                OwnMeshFilterBuffer.Clear();
+                CollectOwnActiveMeshFilters(stockBone, OwnMeshFilterBuffer, 0);
+                if (OwnMeshFilterBuffer.Count == 0)
                     continue;
 
-                if (!TryGetRigidTransformRelativeTo(mf.transform, weaponTf, out Vector3 mPos, out Quaternion mRot))
-                    continue;
+                bool isDedicatedButtpad = dedicatedButtpadMods != null && dedicatedButtpadMods.Contains(stockMod);
 
-                Vector3 c = bb.center;
-                Vector3 e = bb.extents;
-                Vector3 ls = mf.transform.localScale;
-
-                for (int cx = -1; cx <= 1; cx += 2)
+                // Prefer LOD0 meshes; skip lower LODs and shadow-only/collider helpers
+                bool hasLod0 = false;
+                for (int f = 0; f < OwnMeshFilterBuffer.Count; f++)
                 {
-                    for (int cy = -1; cy <= 1; cy += 2)
+                    MeshFilter mf = OwnMeshFilterBuffer[f];
+                    if (mf != null && mf.sharedMesh != null
+                        && mf.name.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        for (int cz = -1; cz <= 1; cz += 2)
+                        hasLod0 = true;
+                        break;
+                    }
+                }
+
+                for (int f = 0; f < OwnMeshFilterBuffer.Count; f++)
+                {
+                    MeshFilter mf = OwnMeshFilterBuffer[f];
+                    if (mf == null || mf.sharedMesh == null)
+                        continue;
+
+                    string nm = mf.name;
+                    if (hasLod0)
+                    {
+                        if (nm.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) < 0)
+                            continue;
+                    }
+                    else if (nm.IndexOf("LOD1", StringComparison.OrdinalIgnoreCase) >= 0
+                          || nm.IndexOf("LOD2", StringComparison.OrdinalIgnoreCase) >= 0
+                          || nm.IndexOf("LOD3", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        continue;
+                    }
+
+                    if (!TryGetLocalToAncestorMatrix(mf.transform, weaponTf, out Matrix4x4 m))
+                        continue;
+
+                    Bounds bb = mf.sharedMesh.bounds;
+                    Vector3 sz = bb.size;
+                    float sx = sz.x * m.GetColumn(0).magnitude;
+                    float sy = sz.y * m.GetColumn(1).magnitude;
+                    float szM = sz.z * m.GetColumn(2).magnitude;
+                    if (sx * sx + sy * sy + szM * szM < 0.0009f) // skip tiny screw/pin submeshes (<3 cm)
+                        continue;
+
+                    Vector3 c = bb.center;
+                    Vector3 e = bb.extents;
+
+                    for (int cx = -1; cx <= 1; cx += 2)
+                    {
+                        for (int cy = -1; cy <= 1; cy += 2)
                         {
-                            Vector3 localCorner = new(
-                                (c.x + cx * e.x) * ls.x,
-                                (c.y + cy * e.y) * ls.y,
-                                (c.z + cz * e.z) * ls.z);
-                            Vector3 rigidPt = mPos + mRot * localCorner;
-                            double fwd = Vector3.Dot(rigidPt, fwdLocal);
-                            double yRel = Vector3.Dot(rigidPt - fireportRigidPos, upLocal);
-                            if (fwd < bestMinFwd)
-                                bestMinFwd = fwd;
-                            corners.Add((fwd, yRel));
+                            for (int cz = -1; cz <= 1; cz += 2)
+                            {
+                                Vector3 localCorner = new(
+                                    c.x + cx * e.x,
+                                    c.y + cy * e.y,
+                                    c.z + cz * e.z);
+                                Vector3 rigidPt = m.MultiplyPoint3x4(localCorner);
+                                double fwd = Vector3.Dot(rigidPt, fwdLocal);
+                                double yRel = Vector3.Dot(rigidPt - fireportRigidPos, upLocal);
+                                if (fwd < stockMinFwd)
+                                    stockMinFwd = fwd;
+                                ButtpadStockCornersBuffer.Add((fwd, yRel));
+                                if (isDedicatedButtpad)
+                                {
+                                    if (fwd < dedicatedMinFwd)
+                                        dedicatedMinFwd = fwd;
+                                    ButtpadDedicatedCornersBuffer.Add((fwd, yRel));
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
 
-        if (corners.Count == 0 || double.IsInfinity(bestMinFwd))
-            return false;
+            // Prefer dedicated buttpad mesh bounds when present at the rear of the stock so a single-mesh
+            // chassis/stock AABB never inflates vertical buttpad height with forward risers or pistol grips.
+            bool useDedicated = ButtpadDedicatedCornersBuffer.Count > 0
+                && !double.IsInfinity(dedicatedMinFwd)
+                && (double.IsInfinity(stockMinFwd) || dedicatedMinFwd <= stockMinFwd + 0.030);
+            List<(double Fwd, double YRel)> corners = useDedicated
+                ? ButtpadDedicatedCornersBuffer
+                : ButtpadStockCornersBuffer;
+            double bestMinFwd = useDedicated ? dedicatedMinFwd : stockMinFwd;
 
-        // Pass 2: isolate corners within the rearmost 8 cm buttplate slice
-        double sliceMaxFwd = bestMinFwd + ButtpadRearSliceDepthM;
-        double rearSliceMinY = double.PositiveInfinity;
-        double rearSliceMaxY = double.NegativeInfinity;
-        for (int i = 0; i < corners.Count; i++)
-        {
-            if (corners[i].Fwd <= sliceMaxFwd)
+            if (corners.Count == 0 || double.IsInfinity(bestMinFwd))
+                return false;
+
+            // Pass 2: isolate corners within the rearmost 8 cm buttplate slice
+            double sliceMaxFwd = bestMinFwd + ButtpadRearSliceDepthM;
+            double rearSliceMinY = double.PositiveInfinity;
+            double rearSliceMaxY = double.NegativeInfinity;
+            for (int i = 0; i < corners.Count; i++)
             {
-                double y = corners[i].YRel;
-                if (y < rearSliceMinY) rearSliceMinY = y;
-                if (y > rearSliceMaxY) rearSliceMaxY = y;
+                if (corners[i].Fwd <= sliceMaxFwd)
+                {
+                    double y = corners[i].YRel;
+                    if (y < rearSliceMinY) rearSliceMinY = y;
+                    if (y > rearSliceMaxY) rearSliceMaxY = y;
+                }
             }
+
+            if (double.IsInfinity(rearSliceMinY) || double.IsInfinity(rearSliceMaxY))
+                return false;
+
+            double pocketY = rearSliceMinY + ButtpadUpperPocketFraction * (rearSliceMaxY - rearSliceMinY);
+            buttpadRearFwd = bestMinFwd;
+            buttpadDropBelowBore = -pocketY;
+            return true;
         }
-
-        if (double.IsInfinity(rearSliceMinY) || double.IsInfinity(rearSliceMaxY))
-            return false;
-
-        double pocketY = rearSliceMinY + ButtpadUpperPocketFraction * (rearSliceMaxY - rearSliceMinY);
-        buttpadRearFwd = bestMinFwd;
-        buttpadDropBelowBore = -pocketY;
-        return true;
+        finally
+        {
+            ButtpadStockCornersBuffer.Clear();
+            ButtpadDedicatedCornersBuffer.Clear();
+            OwnMeshFilterBuffer.Clear();
+        }
     }
 
     /// <summary>
     /// Computes the volume-weighted 3D center of a mod's (or base weapon root's) OWN active LOD0 meshes
     /// (stopping at nested <c>mod_*</c> child sockets so sub-attachments don't pull the parent's centroid)
-    /// in rigid <paramref name="weaponTf"/> local meter coordinates.
+    /// in rigid <paramref name="weaponTf"/> local meter coordinates, propagating intermediate prefab scales.
     /// </summary>
     internal static bool TryGetModOwnMeshCenterRigid(Transform modBone, Transform weaponTf, out Vector3 rigidCenter)
     {
@@ -205,17 +293,17 @@ internal static partial class EftWeaponSynthesizer
                 bool isLowLod = nm.IndexOf("LOD1", StringComparison.OrdinalIgnoreCase) >= 0
                     || nm.IndexOf("LOD2", StringComparison.OrdinalIgnoreCase) >= 0
                     || nm.IndexOf("LOD3", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (!isLowLod)
+                if (!isLowLod && TryGetLocalToAncestorMatrix(t, weaponTf, out Matrix4x4 m))
                 {
                     Bounds bb = mf.sharedMesh.bounds;
                     Vector3 sz = bb.size;
-                    if (sz.sqrMagnitude >= 0.0002f
-                        && TryGetRigidTransformRelativeTo(t, weaponTf, out Vector3 mPos, out Quaternion mRot))
+                    float sx = sz.x * m.GetColumn(0).magnitude;
+                    float sy = sz.y * m.GetColumn(1).magnitude;
+                    float szM = sz.z * m.GetColumn(2).magnitude;
+                    if (sx * sx + sy * sy + szM * szM >= 0.0002f)
                     {
-                        Vector3 ls = t.localScale;
-                        Vector3 scaledCenter = new(bb.center.x * ls.x, bb.center.y * ls.y, bb.center.z * ls.z);
-                        Vector3 pt = mPos + mRot * scaledCenter;
-                        float vol = Mathf.Max(1e-5f, Math.Abs(sz.x * sz.y * sz.z));
+                        Vector3 pt = m.MultiplyPoint3x4(bb.center);
+                        float vol = Mathf.Max(1e-5f, Math.Abs(sx * sy * szM));
                         if (nm.IndexOf("LOD0", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             lod0Sum += pt * vol;
@@ -263,15 +351,45 @@ internal static partial class EftWeaponSynthesizer
         int guard = 0;
         while (cur != null && cur != stopAncestor && guard < 16)
         {
-            if (WeaponCustomizerBridge.TryGetLocalDelta(cur, out Vector3 delta))
+            if (cur.parent != null
+                && WeaponCustomizerBridge.TryGetLocalDelta(cur, out Vector3 localDeltaInParent)
+                && TryGetLocalToAncestorMatrix(cur.parent, stopAncestor, out Matrix4x4 parentToAncestor))
             {
-                totalDelta += delta;
+                totalDelta += parentToAncestor.MultiplyVector(localDeltaInParent);
                 found = true;
             }
             cur = cur.parent;
             guard++;
         }
         return found;
+    }
+
+    /// <summary>
+    /// Finds the 3D bone of any currently-mounted real foregrip (excluding carry handles) across ALL slots
+    /// in <paramref name="ccv"/>, regardless of slot ID (<c>mod_foregrip</c>, <c>mod_mount_000</c>,
+    /// <c>mod_mount_003</c>, <c>mod_handguard</c>, etc.).
+    /// </summary>
+    internal static bool TryFindOccupiedForegripBone(ContainerCollectionView ccv, out Transform? bone)
+    {
+        bone = null;
+        try
+        {
+            if (ccv.ContainerBones == null)
+                return false;
+            foreach (var kv in ccv.ContainerBones)
+            {
+                if (kv.Key is Slot s
+                    && s.ContainedItem is Foregrip fg
+                    && !ModPartClassifier.ClassifyForegrip(fg).IsCarryHandle
+                    && kv.Value != null && kv.Value.Bone != null)
+                {
+                    bone = kv.Value.Bone;
+                    return true;
+                }
+            }
+        }
+        catch { }
+        return false;
     }
 
     internal static bool TryFindEmptySlotBone(ContainerCollectionView ccv, string slotId, out Transform? bone)

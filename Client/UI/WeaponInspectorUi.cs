@@ -99,7 +99,7 @@ internal static class WeaponInspectorUi
     private static int _settingsEpoch = 1;
     private static bool _initialized;
     private static bool _refreshingFromSettings;
-    private static WeakReference<ItemSpecificationPanel>? _lastSpecPanel;
+    private static readonly List<WeakReference<ItemSpecificationPanel>> OpenSpecPanels = new(4);
 
     public static bool IsWeaponUiActive => RecoilSettings.Enabled.Value && RecoilSettings.ReworkWeaponUi.Value;
     public static bool IsModRolesActive => RecoilSettings.Enabled.Value && RecoilSettings.ReworkWeaponUi.Value && RecoilSettings.ShowAttachmentRoles.Value;
@@ -118,6 +118,45 @@ internal static class WeaponInspectorUi
             return;
         _initialized = false;
         RecoilSettings.OnSettingsChanged -= OnSettingsChanged;
+        OpenSpecPanels.Clear();
+    }
+
+    private static void RegisterSpecPanel(ItemSpecificationPanel? panel)
+    {
+        if (panel == null)
+            return;
+
+        bool alreadyTracked = false;
+        for (int i = OpenSpecPanels.Count - 1; i >= 0; i--)
+        {
+            if (!OpenSpecPanels[i].TryGetTarget(out ItemSpecificationPanel? existing) || existing == null || existing.gameObject == null)
+            {
+                OpenSpecPanels.RemoveAt(i);
+                continue;
+            }
+            if (ReferenceEquals(existing, panel))
+                alreadyTracked = true;
+        }
+
+        if (!alreadyTracked)
+            OpenSpecPanels.Add(new WeakReference<ItemSpecificationPanel>(panel));
+    }
+
+    private static void RefreshOpenSpecPanelsForWeapon(Weapon? filterWeapon)
+    {
+        for (int i = OpenSpecPanels.Count - 1; i >= 0; i--)
+        {
+            if (!OpenSpecPanels[i].TryGetTarget(out ItemSpecificationPanel? sp) || sp == null || sp.gameObject == null)
+            {
+                OpenSpecPanels.RemoveAt(i);
+                continue;
+            }
+            if (!sp.gameObject.activeInHierarchy)
+                continue;
+            if (filterWeapon != null && (SpecPanelItemField == null || !ReferenceEquals(SpecPanelItemField.GetValue(sp), filterWeapon)))
+                continue;
+            sp.RecreateAttributeBars();
+        }
     }
 
     private static void OnSettingsChanged()
@@ -130,13 +169,7 @@ internal static class WeaponInspectorUi
         {
             ModdingSprayPreviewOverlay.OnSettingsChanged();
             Weapon3DPhysicsOverlay.OnSettingsChanged();
-
-            if (_lastSpecPanel != null
-                && _lastSpecPanel.TryGetTarget(out ItemSpecificationPanel? sp)
-                && sp != null && sp.gameObject != null && sp.gameObject.activeInHierarchy)
-            {
-                sp.RecreateAttributeBars();
-            }
+            RefreshOpenSpecPanelsForWeapon(filterWeapon: null);
         }
         catch { }
         finally
@@ -191,9 +224,53 @@ internal static class WeaponInspectorUi
 
     public static void InvalidateItemCache(Item? item)
     {
-        if (item is Weapon weapon && PreviewCache.TryGetValue(weapon, out CachedWeaponPreview cached))
+        if (item == null)
+            return;
+
+        if (item is Weapon weapon)
         {
-            cached.Dirty = true;
+            if (PreviewCache.TryGetValue(weapon, out CachedWeaponPreview cached))
+                cached.Dirty = true;
+            return;
+        }
+
+        try
+        {
+            if (item.CurrentAddress != null && item.GetRootItem() is Weapon rootWeapon
+                && PreviewCache.TryGetValue(rootWeapon, out CachedWeaponPreview rootCached))
+            {
+                rootCached.Dirty = true;
+            }
+        }
+        catch { }
+    }
+
+    public static void OnAfterFoldableSetFolded(FoldableComponent? foldable)
+    {
+        Item? item = foldable?.Item;
+        if (item == null)
+            return;
+
+        try
+        {
+            Weapon? weapon = item as Weapon;
+            if (weapon == null && item.CurrentAddress != null)
+                weapon = item.GetRootItem() as Weapon;
+            if (weapon == null)
+                return;
+
+            InvalidateItemCache(weapon);
+
+            if (IsWeaponUiActive || ModdingSprayPreviewOverlay.IsOverlayWanted || RecoilSettings.Show3DPhysicsXRay.Value)
+            {
+                RefreshWeaponAndPairedCompare(weapon);
+                if (IsWeaponUiActive)
+                    RefreshOpenSpecPanelsForWeapon(weapon);
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogDebug($"[UI] Foldable SetFolded refresh skipped: {ex.Message}");
         }
     }
 
@@ -201,7 +278,7 @@ internal static class WeaponInspectorUi
     {
         if (panel == null || SpecPanelItemField == null)
             return;
-        _lastSpecPanel = new WeakReference<ItemSpecificationPanel>(panel);
+        RegisterSpecPanel(panel);
         try
         {
             if (SpecPanelItemField.GetValue(panel) is Item item)
@@ -216,12 +293,23 @@ internal static class WeaponInspectorUi
         }
     }
 
-    public static void OnBeforeItemSpecCompare(Item? compareItem)
+    public static void OnBeforeItemSpecCompare(ItemSpecificationPanel? panel, Item? compareItem)
     {
+        if (panel != null)
+            RegisterSpecPanel(panel);
         if (compareItem == null)
             return;
         try
         {
+            if (panel != null && SpecPanelItemField?.GetValue(panel) is Weapon baseW
+                && compareItem is Weapon cmpW
+                && !ReferenceEquals(baseW, cmpW))
+            {
+                CompareToBaseWeapon.Remove(cmpW);
+                CompareToBaseWeapon.Add(cmpW, baseW);
+                BaseToCompareWeapon.Remove(baseW);
+                BaseToCompareWeapon.Add(baseW, cmpW);
+            }
             SyncItemAttributes(compareItem);
             InvalidateItemCache(compareItem);
         }
@@ -266,22 +354,34 @@ internal static class WeaponInspectorUi
     /// </summary>
     public static void OnWeaponPreviewPositioned(WeaponPreview? preview, GameObject? itemGameObject)
     {
-        if (preview == null || itemGameObject == null || PreviewCurrentItemField == null)
+        if (preview == null || PreviewCurrentItemField == null)
             return;
+
+        if (itemGameObject == null)
+        {
+            Weapon3DPhysicsOverlay.OnWeaponPreviewHidden(preview);
+            return;
+        }
 
         try
         {
             if (PreviewCurrentItemField.GetValue(preview) is not Weapon weapon)
+            {
+                Weapon3DPhysicsOverlay.OnWeaponPreviewHidden(preview);
                 return;
+            }
 
             AssetPoolObject? apo = itemGameObject.GetComponent<AssetPoolObject>()
                 ?? itemGameObject.GetComponentInChildren<AssetPoolObject>(true);
             ContainerCollectionView? ccv = apo != null ? apo.ContainerCollectionView : null;
             Transform? fireport = FindFireportTransform(itemGameObject.transform);
             if (ccv == null || fireport == null)
+            {
+                Weapon3DPhysicsOverlay.OnWeaponPreviewHidden(preview);
                 return;
+            }
 
-            var ctx = new EftWeaponSynthesizer.PreviewRigContext(weapon, itemGameObject.transform, fireport, ccv);
+            var ctx = new EftWeaponSynthesizer.PreviewRigContext(weapon, itemGameObject.transform, fireport, ccv, apo);
             PreviewRigs.Remove(weapon);
             PreviewRigs.Add(weapon, ctx);
             Weapon3DPhysicsOverlay.BindPreview(preview, weapon, ctx);
@@ -294,6 +394,27 @@ internal static class WeaponInspectorUi
         catch (Exception ex)
         {
             Plugin.Log.LogDebug($"[UI] WeaponPreview rig bind skipped: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Evicts cached pooled preview rig transforms when EFT hides/returns a WeaponPreview to AssetPoolObject.
+    /// </summary>
+    public static void OnWeaponPreviewHidden(WeaponPreview? preview)
+    {
+        if (preview == null || PreviewCurrentItemField == null)
+            return;
+
+        try
+        {
+            if (PreviewCurrentItemField.GetValue(preview) is Weapon weapon)
+            {
+                PreviewRigs.Remove(weapon);
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogDebug($"[UI] WeaponPreview hide evict skipped: {ex.Message}");
         }
     }
 
@@ -393,7 +514,6 @@ internal static class WeaponInspectorUi
             if (cmpWeapon != null)
             {
                 SyncItemAttributes(cmpWeapon);
-                InvalidateItemCache(cmpWeapon);
             }
             if (baseWeapon != null && cmpWeapon != null)
             {
@@ -415,8 +535,6 @@ internal static class WeaponInspectorUi
         {
             if (panel == null)
                 return;
-            if (CharPanelCompareField?.GetValue(panel) is Weapon cmpWeapon)
-                InvalidateItemCache(cmpWeapon);
             ModdingSprayPreviewOverlay.ClearCompare(panel);
         }
         catch (Exception ex)
@@ -721,7 +839,10 @@ internal static class WeaponInspectorUi
         {
             bool examined = CompactExaminedField != null && (bool)CompactExaminedField.GetValue(panel);
             if (!examined)
+            {
+                CompactTooltipDataField?.SetValue(panel, string.Empty);
                 return;
+            }
 
             ItemAttribute? attr = CompactAttrField?.GetValue(panel) as ItemAttribute;
             if (attr == null)
@@ -876,14 +997,16 @@ internal static class WeaponInspectorUi
     {
         try
         {
+            if (WeaponArchetypeDatabase.Resolve(weapon.Template).Action == ActionType.BoltAction)
+                return false;
+
             Weapon.EFireMode[]? modes = weapon.WeapFireType;
             if (modes == null || modes.Length == 0)
                 return false;
             for (int i = 0; i < modes.Length; i++)
             {
                 if (modes[i] == Weapon.EFireMode.fullauto
-                    || modes[i] == Weapon.EFireMode.burst
-                    || modes[i] == Weapon.EFireMode.doublet)
+                    || modes[i] == Weapon.EFireMode.burst)
                 {
                     return true;
                 }

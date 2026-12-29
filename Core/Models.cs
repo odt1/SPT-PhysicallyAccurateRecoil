@@ -134,6 +134,9 @@ public sealed class AmmoPhysicsInput
             return false;
         return Caliber.IndexOf("12g", StringComparison.OrdinalIgnoreCase) >= 0
             || Caliber.IndexOf("20g", StringComparison.OrdinalIgnoreCase) >= 0
+            || Caliber.IndexOf("16g", StringComparison.OrdinalIgnoreCase) >= 0
+            || Caliber.IndexOf("10g", StringComparison.OrdinalIgnoreCase) >= 0
+            || Caliber.IndexOf("410", StringComparison.OrdinalIgnoreCase) >= 0
             || Caliber.IndexOf("23x75", StringComparison.OrdinalIgnoreCase) >= 0
             || Caliber.IndexOf("shotgun", StringComparison.OrdinalIgnoreCase) >= 0;
     }
@@ -211,6 +214,7 @@ public sealed class WeaponModInput
     public double StockAxialDeltaM { get; set; } = 0.0;
     public double StockVerticalDeltaM { get; set; } = 0.0;
     public bool HasCustomForegripReach { get; set; } = false;
+    public double ForegripAxialDeltaM { get; set; } = 0.0;
 
     // Support hand, handguard, pistol grip, receiver/slide, ergonomics, gas block, and mass breakdown
     public ForegripStyle ForegripStyle { get; set; } = ForegripStyle.None;
@@ -631,7 +635,9 @@ public readonly struct WeaponPhysicsSnapshot
         SupportArm = supportArm.ElbowAngleDeg > 0.0 ? supportArm : SupportArmEvaluation.Neutral;
         FiringArm = firingArm.ElbowAngleDeg > 0.0 ? firingArm : FiringArmEvaluation.Neutral;
         ArmRig = armRig;
-        EffectiveLopM = effectiveLopM > 0.05 ? effectiveLopM : 0.28;
+        EffectiveLopM = activeStockType == StockType.FoldedOrNone
+            ? 0.0
+            : (effectiveLopM > 0.05 ? effectiveLopM : 0.28);
         UsedMeasured3DLop = usedMeasured3DLop;
         ErgoFactor = ergoFactor;
         CheekShockFactor = cheekShockFactor;

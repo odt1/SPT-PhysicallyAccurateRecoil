@@ -203,10 +203,10 @@ public static class WeaponUiPreviewEvaluator
             rpm = SafeMath.FiniteClamp(arch.Rpm, 120.0, cap, 260.0);
         }
 
-        BurstEval primary = RunDeterministicBurst(arch, am, md, mult, op, assists, shots, rpm, PrimarySeed, recordTrace: true);
-        BurstEval secondary = RunDeterministicBurst(arch, am, md, mult, op, assists, shots, rpm, SecondarySeed, recordTrace: false);
-        BurstEval tertiary = RunDeterministicBurst(arch, am, md, mult, op, assists, shots, rpm, PrimarySeed + 2, recordTrace: false);
-        BurstEval quaternary = RunDeterministicBurst(arch, am, md, mult, op, assists, shots, rpm, PrimarySeed + 3, recordTrace: false);
+        BurstEval primary = RunDeterministicBurst(arch, am, md, mult, op, assists, mode, shots, rpm, PrimarySeed, recordTrace: true);
+        BurstEval secondary = RunDeterministicBurst(arch, am, md, mult, op, assists, mode, shots, rpm, SecondarySeed, recordTrace: false);
+        BurstEval tertiary = RunDeterministicBurst(arch, am, md, mult, op, assists, mode, shots, rpm, PrimarySeed + 2, recordTrace: false);
+        BurstEval quaternary = RunDeterministicBurst(arch, am, md, mult, op, assists, mode, shots, rpm, PrimarySeed + 3, recordTrace: false);
 
         WeaponPhysicsSnapshot snap = primary.Snapshot;
 
@@ -355,6 +355,7 @@ public static class WeaponUiPreviewEvaluator
         AdvancedMultipliers mult,
         PhysicsOperatorState op,
         GameAssistConfig assists,
+        PreviewBurstMode burstMode,
         int shots,
         double rpm,
         int seed,
@@ -384,9 +385,11 @@ public static class WeaponUiPreviewEvaluator
         }
 
         double nextShotTime = 0.0;
+        double lastShotTime = -999.0;
         int fired = 0;
         double elapsed = 0.0;
         double burstActiveEndS = (shots - 1) * intervalS + (shots > 1 ? 0.04 : 0.01);
+        double tapHoldS = burstMode == PreviewBurstMode.SemiRapid5Rd ? 0.045 : 0.01;
         double peakTorsoPitch = 0.0;
         int traceStride = recordTrace ? Math.Max(1, (int)Math.Ceiling((totalDurationS / StepChunkDt) / 72.0)) : 1;
         int stepIdx = 0;
@@ -407,11 +410,15 @@ public static class WeaponUiPreviewEvaluator
                 if (Math.Abs(shotYaw) > peakTraceAbsYaw) peakTraceAbsYaw = Math.Abs(shotYaw);
 
                 sim.FireShot();
+                lastShotTime = elapsed;
                 fired++;
                 nextShotTime += intervalS;
             }
 
-            bool triggerHeld = elapsed <= burstActiveEndS;
+            // Hold trigger continuously only for FullAuto10Rd; tap-fire SemiRapid5Rd & SingleShot1Rd realistically.
+            bool triggerHeld = burstMode == PreviewBurstMode.FullAuto10Rd
+                ? (elapsed <= burstActiveEndS)
+                : (fired > 0 && (elapsed - lastShotTime) <= tapHoldS);
             lastOut = sim.Step(StepChunkDt, triggerHeld);
             elapsed += StepChunkDt;
             stepIdx++;
@@ -420,8 +427,11 @@ public static class WeaponUiPreviewEvaluator
             double muzYaw = lastOut.TotalMuzzleYawDeg;
             double absYaw = Math.Abs(muzYaw);
 
-            if (lastOut.TorsoPitchDeg > peakTorsoPitch)
-                peakTorsoPitch = lastOut.TorsoPitchDeg;
+            // Track net non-elastic torso climb (aimPitch + torsoPitch = TotalMuzzlePitchDeg - ElasticPitchDeg)
+            // so PurePhysicsCS alignment into _aimPitch after 0.12 s never under-reports single-shot climb.
+            double netTorsoClimbDeg = lastOut.TotalMuzzlePitchDeg - lastOut.ElasticPitchDeg;
+            if (netTorsoClimbDeg > peakTorsoPitch)
+                peakTorsoPitch = netTorsoClimbDeg;
             if (fired == 1 && lastOut.TotalMuzzlePitchDeg > singleShotFlip)
                 singleShotFlip = lastOut.TotalMuzzlePitchDeg;
             if (absYaw > peakAbsYaw)

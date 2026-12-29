@@ -46,6 +46,7 @@ public static class LeanFrameRotation
 {
     public const double RollDeadzoneRad = 0.0175;   // ~1.0 deg (ignores walking head-bob)
     public const double MaxLeanRollRad = 0.45;      // ~25.8 deg
+    public const double MaxProneRollRad = 1.22;     // ~70.0 deg (prone Alt+Q/E side roll)
     public const double RotationEpsilonRad = 0.015; // ~0.86 deg bypass threshold
 
     public static void WeaponToWorld(
@@ -97,7 +98,8 @@ public static class LeanFrameRotation
     public static bool TryComputeCameraRollRad(
         double camUpX, double camUpY, double camUpZ,
         double camFwdX, double camFwdY, double camFwdZ,
-        out double rollRad)
+        out double rollRad,
+        double maxRollRad = MaxLeanRollRad)
     {
         rollRad = 0.0;
 
@@ -150,9 +152,10 @@ public static class LeanFrameRotation
         if (!SafeMath.IsFinite(raw))
             return false;
 
+        double safeMaxRoll = SafeMath.FiniteClamp(maxRollRad, RollDeadzoneRad, Math.PI, MaxLeanRollRad);
         rollRad = Math.Abs(raw) < RollDeadzoneRad
             ? 0.0
-            : SafeMath.Clamp(raw, -MaxLeanRollRad, MaxLeanRollRad);
+            : SafeMath.Clamp(raw, -safeMaxRoll, safeMaxRoll);
         return true;
     }
 }

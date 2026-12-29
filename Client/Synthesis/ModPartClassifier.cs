@@ -87,16 +87,16 @@ internal static class ModPartClassifier
         double dburn = SafeMath.FiniteClamp(mmt.DurabilityBurnModificator, 0.5, 2.5, 1.0);
         double heat = SafeMath.FiniteClamp(mmt.HeatFactor, 0.5, 2.0, 1.0);
 
-        if (mm is Silencer && PartClassificationRules.IsSilencerParentedBarrel(search, mmt.Loudness, mmt.muzzleModType.ToString()))
+        PartRuleRegistry.Current.TryGetPartOverride(tplId, out PartOverrideEntry? mOvr);
+        bool hasMuzzleOverride = mOvr != null && mOvr.MuzzleType.HasValue;
+
+        if (!hasMuzzleOverride && mm is Silencer && PartClassificationRules.IsSilencerParentedBarrel(search, mmt.Loudness, mmt.muzzleModType.ToString()))
         {
             return new MuzzleClassification(
                 isSilencerParentedBarrel: true, isTrueSilencer: false, isFlowSuppressor: false,
                 isThreadProtectorOrAdapter: false, muzzleType: MuzzleType.Bare,
                 estimatedBackpressure: 0.0, durabilityBurn: dburn, heatFactor: heat, searchText: search);
         }
-
-        PartRuleRegistry.Current.TryGetPartOverride(tplId, out PartOverrideEntry? mOvr);
-        bool hasMuzzleOverride = mOvr != null && mOvr.MuzzleType.HasValue;
 
         bool isSilModType = mmt.muzzleModType == EMuzzleType.silencer || mmt.muzzleModType == EMuzzleType.pms;
         bool falseSilBrake = PartClassificationRules.IsFalseSilencerMuzzleBrake(mm is Silencer, isSilModType, search, mmt.Loudness);
@@ -262,6 +262,12 @@ internal static class ModPartClassifier
                     tooltip = BuildModTooltip("Ported Compensator (Downforce)",
                         $"Vents gas upward to actively push the muzzle down and flatten vertical flip, with milder total kick reduction than a dedicated side-baffle brake ({weightGrams} g).",
                         vanillaRec, usedAsTier: parityOn);
+                    return true;
+                case MuzzleType.Bare:
+                    chipValue = "Adapter/Cap";
+                    tooltip = BuildModTooltip("Thread Protector / Mount Adapter",
+                        $"Bare mounting adapter or thread cap ({weightGrams} g). Does not redirect propellant gas on its own.",
+                        vanillaRec, usedAsTier: false);
                     return true;
                 default:
                     chipValue = "Flash Hider";

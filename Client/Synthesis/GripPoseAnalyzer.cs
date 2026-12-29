@@ -13,6 +13,8 @@ namespace PhysicallyAccurateRecoil.Client.Synthesis;
 internal static class GripPoseAnalyzer
 {
     private static readonly Dictionary<string, ForegripPoseMetrics> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly List<GripPose> GripPoseBuffer = new(16);
+    private static readonly List<Transform> TransformBuffer = new(64);
 
     public static bool TryGetCached(string? templateId, out ForegripPoseMetrics metrics)
     {
@@ -42,23 +44,24 @@ internal static class GripPoseAnalyzer
         out ForegripPoseMetrics metrics)
     {
         metrics = ForegripPoseMetrics.None;
-        if (foregripRailBone == null || weaponTf == null)
+        if (foregripRailBone == null || weaponTf == null || !foregripRailBone.gameObject.activeInHierarchy)
             return false;
 
         try
         {
-            GripPose[] poses = foregripRailBone.GetComponentsInChildren<GripPose>(includeInactive: true);
-            if (poses == null || poses.Length == 0)
+            GripPoseBuffer.Clear();
+            foregripRailBone.GetComponentsInChildren(includeInactive: false, GripPoseBuffer);
+            if (GripPoseBuffer.Count == 0)
                 return false;
 
             GripPose? commonLeft = null;
             GripPose? fallbackLeft = null;
             bool hasAlternative = false;
 
-            for (int i = 0; i < poses.Length; i++)
+            for (int i = 0; i < GripPoseBuffer.Count; i++)
             {
-                GripPose p = poses[i];
-                if (p == null || p.Hand != GripPose.EHand.Left)
+                GripPose p = GripPoseBuffer[i];
+                if (p == null || p.Hand != GripPose.EHand.Left || !p.gameObject.activeInHierarchy)
                     continue;
                 if (p.GripType == GripPose.EGripType.Common && commonLeft == null)
                     commonLeft = p;
@@ -107,6 +110,10 @@ internal static class GripPoseAnalyzer
         {
             return false;
         }
+        finally
+        {
+            GripPoseBuffer.Clear();
+        }
     }
 
     /// <summary>
@@ -119,21 +126,22 @@ internal static class GripPoseAnalyzer
         out Vector3 palmLocal)
     {
         palmLocal = Vector3.zero;
-        if (foregripRailBone == null || weaponTf == null)
+        if (foregripRailBone == null || weaponTf == null || !foregripRailBone.gameObject.activeInHierarchy)
             return false;
 
         try
         {
-            GripPose[] poses = foregripRailBone.GetComponentsInChildren<GripPose>(includeInactive: true);
-            if (poses == null || poses.Length == 0)
+            GripPoseBuffer.Clear();
+            foregripRailBone.GetComponentsInChildren(includeInactive: false, GripPoseBuffer);
+            if (GripPoseBuffer.Count == 0)
                 return false;
 
             GripPose? commonLeft = null;
             GripPose? fallbackLeft = null;
-            for (int i = 0; i < poses.Length; i++)
+            for (int i = 0; i < GripPoseBuffer.Count; i++)
             {
-                GripPose p = poses[i];
-                if (p == null || p.Hand != GripPose.EHand.Left || p.transform == null)
+                GripPose p = GripPoseBuffer[i];
+                if (p == null || p.Hand != GripPose.EHand.Left || p.transform == null || !p.gameObject.activeInHierarchy)
                     continue;
                 if (p.GripType == GripPose.EGripType.Common && commonLeft == null)
                     commonLeft = p;
@@ -155,12 +163,17 @@ internal static class GripPoseAnalyzer
         {
             return false;
         }
+        finally
+        {
+            GripPoseBuffer.Clear();
+        }
     }
 
     /// <summary>
     /// Finds the deepest active <see cref="GripPose"/> for <paramref name="hand"/> under <paramref name="weaponTf"/>,
-    /// mirroring EFT's <c>Player.UpdateFirstPersonGrip</c> selection (prefers <see cref="GripPose.EGripType.Common"/>
-    /// over <see cref="GripPose.EGripType.Alternative"/>, ignores <see cref="GripPose.EGripType.UnderbarrelWeapon"/>,
+    /// mirroring EFT's <c>Player.UpdateFirstPersonGrip</c> selection (respects <c>activeInHierarchy</c>, prioritizes
+    /// active <see cref="GripPose.EGripType.UnderbarrelWeapon"/> poses over <see cref="GripPose.EGripType.Common"/>
+    /// on the Left hand, prefers <see cref="GripPose.EGripType.Common"/> over <see cref="GripPose.EGripType.Alternative"/>,
     /// and optionally excludes a subtree such as a currently-mounted foregrip during hover-removal preview).
     /// </summary>
     public static bool TryFindDeepestHandPose(
@@ -170,26 +183,29 @@ internal static class GripPoseAnalyzer
         out Transform? poseTransform)
     {
         poseTransform = null;
-        if (weaponTf == null)
+        if (weaponTf == null || !weaponTf.gameObject.activeInHierarchy)
             return false;
 
         try
         {
-            GripPose[] poses = weaponTf.GetComponentsInChildren<GripPose>(includeInactive: true);
-            if (poses == null || poses.Length == 0)
+            GripPoseBuffer.Clear();
+            weaponTf.GetComponentsInChildren(includeInactive: false, GripPoseBuffer);
+            if (GripPoseBuffer.Count == 0)
                 return false;
 
+            Transform? bestUnderbarrel = null;
+            int bestUnderbarrelDepth = -1;
             Transform? bestCommon = null;
             int bestCommonDepth = -1;
             Transform? bestFallback = null;
             int bestFallbackDepth = -1;
 
-            for (int i = 0; i < poses.Length; i++)
+            for (int i = 0; i < GripPoseBuffer.Count; i++)
             {
-                GripPose p = poses[i];
-                if (p == null || p.Hand != hand || p.transform == null)
+                GripPose p = GripPoseBuffer[i];
+                if (p == null || p.Hand != hand || p.transform == null || !p.gameObject.activeInHierarchy)
                     continue;
-                if (p.GripType == GripPose.EGripType.UnderbarrelWeapon)
+                if (p.GripType == GripPose.EGripType.UnderbarrelWeapon && hand != GripPose.EHand.Left)
                     continue;
                 if (excludeSubtree != null && IsSameOrDescendant(p.transform, excludeSubtree))
                     continue;
@@ -198,7 +214,15 @@ internal static class GripPoseAnalyzer
                 if (depth < 0)
                     continue;
 
-                if (p.GripType == GripPose.EGripType.Common)
+                if (p.GripType == GripPose.EGripType.UnderbarrelWeapon)
+                {
+                    if (depth > bestUnderbarrelDepth)
+                    {
+                        bestUnderbarrelDepth = depth;
+                        bestUnderbarrel = p.transform;
+                    }
+                }
+                else if (p.GripType == GripPose.EGripType.Common)
                 {
                     if (depth > bestCommonDepth)
                     {
@@ -213,13 +237,17 @@ internal static class GripPoseAnalyzer
                 }
             }
 
-            poseTransform = bestCommon ?? bestFallback;
+            poseTransform = bestUnderbarrel ?? bestCommon ?? bestFallback;
             return poseTransform != null;
         }
         catch
         {
             poseTransform = null;
             return false;
+        }
+        finally
+        {
+            GripPoseBuffer.Clear();
         }
     }
 
@@ -328,12 +356,13 @@ internal static class GripPoseAnalyzer
     {
         marker = null;
         rigidPos = Vector3.zero;
-        if (weaponTf == null)
+        if (weaponTf == null || !weaponTf.gameObject.activeInHierarchy)
             return false;
 
         try
         {
-            Transform[] children = weaponTf.GetComponentsInChildren<Transform>(includeInactive: true);
+            TransformBuffer.Clear();
+            weaponTf.GetComponentsInChildren(includeInactive: false, TransformBuffer);
             Transform? bestPrimary = null;
             Vector3 bestPrimaryPos = Vector3.zero;
             float bestPrimaryLat = float.MaxValue;
@@ -341,10 +370,10 @@ internal static class GripPoseAnalyzer
             Vector3 bestSecondaryPos = Vector3.zero;
             float bestSecondaryLat = float.MaxValue;
 
-            for (int i = 0; i < children.Length; i++)
+            for (int i = 0; i < TransformBuffer.Count; i++)
             {
-                Transform t = children[i];
-                if (t == null || t == weaponTf)
+                Transform t = TransformBuffer[i];
+                if (t == null || t == weaponTf || !t.gameObject.activeInHierarchy)
                     continue;
                 string name = t.name;
                 bool isPrimary = string.Equals(name, primaryName, StringComparison.OrdinalIgnoreCase);
@@ -395,6 +424,10 @@ internal static class GripPoseAnalyzer
         catch
         {
             return false;
+        }
+        finally
+        {
+            TransformBuffer.Clear();
         }
     }
 

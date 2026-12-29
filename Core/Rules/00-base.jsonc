@@ -235,7 +235,7 @@
     // Built-in third-party mod weapon compat (WTT-Armory & WTT-ContentBackport).
     // Mod authors can add their own custom weapons in separate overrides/*.json files!
     "693742e7eab3af9d89349410": { "name": "Barrett M107A1", "action": "ShortStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 1.65, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 150.0, "riflingTwistM": 0.381, "defaultStock": "Inline", "refBarrelIn": 29.0, "hasIntegralStock": true },
-    "6945dc69fe52c2415de357f7": { "name": "Barrett XM109", "action": "ShortStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 1.65, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 150.0, "riflingTwistM": 0.381, "defaultStock": "Inline", "refBarrelIn": 25.0, "hasIntegralStock": true },
+    "6945dc69fe52c2415de357f7": { "name": "Barrett XM109", "action": "ShortStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 1.65, "bcgHeightOffsetMm": 5.0, "bcgTravelMm": 150.0, "riflingTwistM": 0.381, "defaultStock": "Inline", "refBarrelIn": 18.0, "hasIntegralStock": true },
     "6761b213607f9a6f79017d23": { "name": "Serbu Super Shorty", "action": "BoltAction", "boreOffsetMm": 23.0, "bcgMassKg": 0.0, "isSmoothbore": true, "defaultStock": "FoldedOrNone", "refBarrelIn": 6.5 },
     "66839591f4d0cba7b041b2af": { "name": "Patriot M4A1", "action": "DirectImpingement", "boreOffsetMm": 19.0, "bcgMassKg": 0.43, "bcgHeightOffsetMm": 0.0, "bcgTravelMm": 95.0, "riflingTwistM": 0.178, "defaultStock": "FoldedOrNone", "refBarrelIn": 7.5 },
     "669fca7f9ed4916116c76d5e": { "name": "Browning Auto-5", "action": "LongStrokePiston", "boreOffsetMm": 22.0, "bcgMassKg": 0.58, "bcgHeightOffsetMm": 7.0, "bcgTravelMm": 125.0, "isSmoothbore": true, "defaultStock": "DropComb", "refBarrelIn": 18.5 },

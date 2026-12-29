@@ -46,12 +46,11 @@ public static class PhysicsSynthesizer
         double wcInfluence = SafeMath.FiniteClamp(mult.WeaponCustomizerInfluence, 0.0, 1.5, 1.0);
         double parity = SafeMath.FiniteClamp(mult.PartParityScale, 0.0, 1.5, 1.0);
 
-        // 1. Mass & Barrel Geometry (strict conservation, safe bounds for any modded item)
-        double barrelIn = SafeMath.FiniteClamp(mods.BarrelLengthIn, 2.5, 36.0, 14.5);
-        double presetBarrelIn = SafeMath.FiniteClamp(mods.PresetBarrelLengthIn, 2.5, 36.0, barrelIn);
-        double refBarrelIn = SafeMath.FiniteClamp(mods.RefBarrelLengthIn, 3.0, 36.0, 16.0);
+        // 1. Mass & Barrel Geometry (strict conservation, safe bounds for any modded item; 1.8" floor preserves 2.0" Rhino 200DS)
+        double barrelIn = SafeMath.FiniteClamp(mods.BarrelLengthIn, 1.8, 36.0, 14.5);
+        double presetBarrelIn = SafeMath.FiniteClamp(mods.PresetBarrelLengthIn, 1.8, 36.0, barrelIn);
+        double refBarrelIn = SafeMath.FiniteClamp(mods.RefBarrelLengthIn, 1.8, 36.0, 16.0);
         double sliderRatio = barrelIn / Math.Max(1.0, presetBarrelIn);
-        double uncorkRatio = barrelIn / Math.Max(1.0, refBarrelIn);
 
         double baseBarrelWt = SafeMath.FiniteClamp(mods.BarrelWeightKg, 0.05, 8.0, 0.50);
         double effBarrelWt = mods.UseDirectLiveTotals
@@ -114,13 +113,18 @@ public static class PhysicsSynthesizer
         double actualV = BallisticCatalog.ComputePhysicalMuzzleVelocity(
             baseAmmoVel, barrelIn, refBarrelIn, isSmoothbore, hasCalSpec, in calSpec);
 
-        // 3. Bullet + Propellant Gas Momentum (smooth C^1 gas ramps)
+        double testBarrelIn = (hasCalSpec && calSpec.TestBarrelIn > 1.0)
+            ? calSpec.TestBarrelIn
+            : refBarrelIn;
+        double uncorkRatio = barrelIn / Math.Max(1.0, testBarrelIn);
+
+        // 3. Bullet + Propellant Gas Momentum (decoupled axial gas impulse vs isotropic blast concussion)
         double mB = san.EjectaKg;
         double mP = san.PowderKg;
         double pBullet = mB * actualV;
 
         double baseVGas;
-        if (ammo.IsShotgunCaliber() || spec.IsSmoothbore)
+        if (isSmoothbore)
         {
             baseVGas = 1220.0;
         }
@@ -129,16 +133,14 @@ public static class PhysicsSynthesizer
             double velT = SafeMath.Clamp((baseAmmoVel - 320.0) / 530.0, 0.0, 1.0);
             baseVGas = 1080.0 + 400.0 * velT;
         }
-        double uncorkMult = SafeMath.Clamp(Math.Pow(uncorkRatio, -0.28), 0.84, 1.38);
 
-        // Smooth C^1 short-barrel unspent gas enthalpy ramp (zero step discontinuity across barrel lengths):
-        // sawing down a rifle barrel (e.g. 220 mm Obrez) drops bullet velocity while venting unspent high-pressure
-        // propellant gas as a supersonic muzzle blast jet.
-        double shortBarrelBlend = SupportArmBiomechanics.SmoothStep01((0.85 - uncorkRatio) / 0.35);
-        double velLossFrac = Math.Max(0.0, 0.96 - actualV / baseAmmoVel);
-        double shortBarrelGasBoost = 1.0 + SafeMath.Clamp(shortBarrelBlend * velLossFrac * 0.55, 0.0, 0.32);
+        // Axial propellant gas momentum rises modestly on shorter barrels (higher uncorking pressure) without
+        // ever making a sawed-down barrel exceed a full-length barrel in total bullet+gas recoil momentum,
+        // while isotropic muzzle blast concussion intensifies sharply as uncorkRatio drops below TestBarrelIn.
+        double gasAxialMult = SafeMath.Clamp(Math.Pow(uncorkRatio, -0.14), 0.88, 1.15);
+        double blastUncorkMult = SafeMath.Clamp(Math.Pow(uncorkRatio, -0.32), 0.82, 1.48);
 
-        double pGasRaw = mP * baseVGas * uncorkMult * shortBarrelGasBoost;
+        double pGasRaw = mP * baseVGas * gasAxialMult;
         double pRawTotal = Math.Max(1e-6, pBullet + pGasRaw);
 
         // 4. Rotational Inertia Tensor I = sum(m_i * r_i^2) + WeaponCustomizer Stock Axial Delta
@@ -330,10 +332,12 @@ public static class PhysicsSynthesizer
                 iRoll = Math.Max(0.006, totMxx + yTerm + weaponMassKg * 0.0022 + opticWt * 0.004 + frontAccWt * 0.004);
             }
 
+            // Always compute real physical standing gravity cantilever torque (N*m) for stamina & diagnostics,
+            // even when StandingBalanceScale == 0 disables offhand recoil overload penalties.
+            standingCantileverNm = 9.81 * weaponMassKg * comZMeters;
+
             if (balanceScale > 1e-4)
             {
-                standingCantileverNm = 9.81 * weaponMassKg * comZMeters;
-
                 double excessTorqueNm = Math.Max(0.0, standingCantileverNm - 30.0);
                 double torqueOverload = excessTorqueNm / 65.0;
                 double massOverload = Math.Max(0.0, weaponMassKg - 6.0) / 16.0;
@@ -370,7 +374,7 @@ public static class PhysicsSynthesizer
         double brakeGasEff = 0.0;
         double compPortFrac = 0.0;
         double backpressure = SafeMath.FiniteClamp(mods.MuzzleBackpressure, 0.0, 0.80, 0.0);
-        double blastConcussion = uncorkMult * (pGasRaw / Math.Max(0.5, pRawTotal));
+        double blastConcussion = blastUncorkMult * (pGasRaw / Math.Max(0.5, pRawTotal));
 
         switch (mods.MuzzleType)
         {
@@ -429,7 +433,8 @@ public static class PhysicsSynthesizer
         double compTorqueNms = compPortFrac * pGasRaw * muzzleDistM * compScale * globalScale;
 
         // 6. Stock Coupling, Rubber Buttpad Cushioning, & Bore-Axis Shoulder-Pocket Lever Arm h
-        double rawStockMag = Math.Max(0.0, -SafeMath.FiniteClamp(mods.StockRecoilPct, -60.0, 20.0, 0.0)) / 100.0;
+        double effStockRecoilPct = PartClassificationRules.ApplyOemFullStockRecoilFloor(mods.StockRecoilPct, mods.StockType);
+        double rawStockMag = Math.Max(0.0, -SafeMath.FiniteClamp(effStockRecoilPct, -60.0, 20.0, 0.0)) / 100.0;
         double stockMag = parity * rawStockMag + Math.Max(0.0, 1.0 - parity) * 0.22;
         double baseInlineOffset = SafeMath.FiniteClamp(spec.BoreOffsetInlineM, 0.005, 0.065, 0.019);
         double stockCoupling;
@@ -455,7 +460,7 @@ public static class PhysicsSynthesizer
             boreOffsetM = baseInlineOffset + 0.022;
             shoulderLateralM = 0.009;
             double stocklessBlastShock = SafeMath.Clamp((pTotalUnscaled - 5.8) / 5.0, 0.0, 1.0)
-                * SafeMath.Clamp(uncorkMult * (0.85 + 0.55 * blastConcussion), 0.95, 1.65);
+                * SafeMath.Clamp(blastUncorkMult * (0.85 + 0.55 * blastConcussion), 0.95, 1.65);
             cheekShockFactor = SafeMath.Clamp(0.28 + 0.48 * stocklessBlastShock, 0.28, 0.95);
         }
         else
@@ -612,7 +617,12 @@ public static class PhysicsSynthesizer
         double effReachM = SafeMath.FiniteClamp(mods.HandguardReachM, minPhysicalReach, maxPhysicalReach, 0.28);
         if (mods.HasCustomForegripReach && Math.Abs(wcInfluence - 1.0) > 1e-6)
         {
-            effReachM = SafeMath.Clamp(0.28 + (effReachM - 0.28) * wcInfluence, minPhysicalReach, maxPhysicalReach);
+            // Scale only the WeaponCustomizer foregrip axial slide delta instead of teleporting bare reach to 28 cm.
+            double fgDeltaM = SafeMath.FiniteClamp(mods.ForegripAxialDeltaM, -0.35, 0.35, 0.0);
+            if (Math.Abs(fgDeltaM) > 1e-5)
+            {
+                effReachM = SafeMath.Clamp((effReachM - fgDeltaM) + fgDeltaM * wcInfluence, minPhysicalReach, maxPhysicalReach);
+            }
         }
 
         // 7B. Two-Arm PMC Biomechanics (baseline Right-Shoulder ADS for Snapshot / Inspector / X-Ray)
@@ -630,7 +640,9 @@ public static class PhysicsSynthesizer
         if (mods.HasPistolGrip)
         {
             double pgErgoN = SafeMath.Clamp((SafeMath.FiniteOr(mods.PistolGripErgonomics, 5.0) - 2.0) / 13.0, 0.0, 1.0);
-            double pgRecN = SafeMath.Clamp((-SafeMath.FiniteClamp(mods.PistolGripRecoilPct, -10.0, 10.0, 0.0)) * parity / 4.0, 0.0, 1.0);
+            double rawPgRecN = SafeMath.Clamp((-SafeMath.FiniteClamp(mods.PistolGripRecoilPct, -10.0, 10.0, 0.0)) / 4.0, 0.0, 1.0);
+            double pClamp = Math.Min(1.0, parity);
+            double pgRecN = SafeMath.Clamp(parity * rawPgRecN + (1.0 - pClamp) * 0.50, 0.0, 1.0);
             pistolGripFit = SafeMath.Clamp(0.25 + 0.55 * pgErgoN + 0.20 * pgRecN, 0.0, 1.0);
         }
         TwoArmRigParams armRig = (hasStock && !spec.IsPistol && supportArmScale > 1e-4)
@@ -847,7 +859,7 @@ public static class PhysicsSynthesizer
                 bcgImp = Math.Min(0.62 * pTotal, bcgMass * 4.2 * pDriveSmg * totalBcgDamp * globalScale * bcgScale);
                 bcgRet = 0.25 * bcgImp;
                 tBottom = Math.Min(0.017, cyclePeriod * 0.32); durBottom = 0.010; tReturn = Math.Min(0.046, cyclePeriod * 0.84);
-                bcgPitchLever = -0.0055;
+                bcgPitchLever = boreOffsetM + bcgHeight;
                 break;
             default: // PistolTiltBarrel
                 bcgImp = Math.Min(0.68 * pTotal, bcgMass * 4.3 * pDriveSmg * (1.0 - recBcgCut) * globalScale * bcgScale);
@@ -865,14 +877,21 @@ public static class PhysicsSynthesizer
         double wear = Math.Max(0.0, (95.0 - dur) / 55.0);
         double effMoa = Math.Max(0.3, SafeMath.FiniteClamp(spec.BaseMoa, 0.2, 40.0, 2.0) * (1.0 + 2.4 * wear * wear));
 
-        // 10. Rifling Spin-Up Roll Torque (strictly 0 for smoothbore shotguns)
+        // 10. Rifling Spin-Up Roll Torque (strictly 0 for smoothbore shotguns; 1.0x physical spin-up + smooth
+        //     saturating perceptual cue so large-diameter 25x59mm / .50 BMG never scale unphysically as 14x d^5)
         double riflingRollImpulse = 0.0;
-        if (!spec.IsSmoothbore && SafeMath.IsFinite(spec.RiflingTwistM) && spec.RiflingTwistM > 0.02)
+        if (!isSmoothbore && SafeMath.IsFinite(spec.RiflingTwistM) && spec.RiflingTwistM > 0.02)
         {
             double omegaBullet = 2.0 * Math.PI * actualV / spec.RiflingTwistM;
-            double rBullet = 0.5 * SafeMath.FiniteClamp(ammo.BulletDiameterMm, 2.0, 25.0, 7.62) * 1e-3;
+            double defaultDiaMm = hasCalSpec ? calSpec.DefaultDiameterMm : 7.62;
+            double rawDiaMm = (SafeMath.IsFinite(ammo.BulletDiameterMm) && ammo.BulletDiameterMm > 0.5)
+                ? ammo.BulletDiameterMm
+                : defaultDiaMm;
+            double rBullet = 0.5 * SafeMath.Clamp(rawDiaMm, 2.0, 30.0) * 1e-3;
             double riflingSign = spec.RiflingTwistRight ? -1.0 : 1.0;
-            riflingRollImpulse = riflingSign * (0.5 * mB * rBullet * rBullet) * omegaBullet * 14.0 * globalScale;
+            double lSpin = (0.5 * mB * rBullet * rBullet) * omegaBullet;
+            double perceptualCue = 0.018 * Math.Tanh(lSpin / 0.0015);
+            riflingRollImpulse = riflingSign * (lSpin + perceptualCue) * globalScale;
         }
 
         double freeVel = pTotal / weaponMassKg;

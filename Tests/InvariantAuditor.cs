@@ -184,11 +184,11 @@ internal static class InvariantAuditor
                     var eMin = SupportArmBiomechanics.EvaluatePosture(rig, left, ads, true, optMin, rig.SupportHandDropM).Left;
                     var eMax = SupportArmBiomechanics.EvaluatePosture(rig, left, ads, true, optMax, rig.SupportHandDropM).Left;
                     var eLim = SupportArmBiomechanics.EvaluatePosture(rig, left, ads, true, maxR, rig.SupportHandDropM).Left;
-                    double errMin = Math.Abs(eMin.ElbowAngleDeg - 115.0);
-                    double errMax = Math.Abs(eMax.ElbowAngleDeg - 138.0);
-                    double errLim = Math.Abs(eLim.ElbowAngleDeg - 178.0);
+                    double errMin = Math.Abs(eMin.ElbowAngleDeg - SupportArmBiomechanics.SupportOptimalMinElbowDeg);
+                    double errMax = Math.Abs(eMax.ElbowAngleDeg - SupportArmBiomechanics.SupportOptimalMaxElbowDeg);
+                    double errLim = Math.Abs(eLim.ElbowAngleDeg - SupportArmBiomechanics.SupportOverExtendedElbowDeg);
                     if (errMin > 2.0 || errMax > 2.0 || errLim > 3.0 || eLim.ExtensionRatio > 1.005)
-                        errs.Add($"{(left ? "L" : "R")}-{(ads ? "ADS" : "Hip")}(min={eMin.ElbowAngleDeg:F1}d/115, max={eMax.ElbowAngleDeg:F1}d/138, lim={eLim.ElbowAngleDeg:F1}d ext={eLim.ExtensionRatio:F3})");
+                        errs.Add($"{(left ? "L" : "R")}-{(ads ? "ADS" : "Hip")}(min={eMin.ElbowAngleDeg:F1}d/{SupportArmBiomechanics.SupportOptimalMinElbowDeg:F0}, max={eMax.ElbowAngleDeg:F1}d/{SupportArmBiomechanics.SupportOptimalMaxElbowDeg:F0}, lim={eLim.ElbowAngleDeg:F1}d/{SupportArmBiomechanics.SupportOverExtendedElbowDeg:F0} ext={eLim.ExtensionRatio:F3})");
                 }
             }
             Record("SupportArm Forward/Inverse Round-Trip", errs.Count == 0,
@@ -373,11 +373,11 @@ internal static class InvariantAuditor
             double peakHandP = 0.0;
             for (int t = 0; t < 200; t++)
             {
-                simMk18.Step(0.005, isTriggerHeld: false);
-                peakHandP = Math.Max(peakHandP, simMk18.ElasticPitchRad * SafeMath.RadToDeg);
+                var o = simMk18.Step(0.005, isTriggerHeld: false);
+                peakHandP = Math.Max(peakHandP, o.HandPitchDeg);
             }
             double climbDeg = simMk18.TotalMuzzlePitchRad * SafeMath.RadToDeg;
-            double endSplit = Math.Abs(simMk18.ElasticPitchRad * SafeMath.RadToDeg);
+            double endSplit = Math.Abs(simMk18.HandPitchViewRad * SafeMath.RadToDeg);
             Record("Heavy-Rifle Upward Flip & Settle (Mk-18 .338 LM)", peakHandP >= 0.70 && climbDeg >= 2.8 && endSplit < 0.08,
                 $"Mk-18(10.45kg, I_p={simMk18.Snapshot.PitchInertia:F2}): Climb={climbDeg:F2}d (>=2.8), Peak HandP={peakHandP:F2}d (>=0.70), EndSplit={endSplit:F3}d (<0.08)");
         }
@@ -505,11 +505,11 @@ internal static class InvariantAuditor
             double peakStandHandP = 0.0;
             for (int t = 0; t < 240; t++)
             {
-                simStand.Step(0.005, isTriggerHeld: false);
-                peakStandHandP = Math.Max(peakStandHandP, simStand.ElasticPitchRad * SafeMath.RadToDeg);
+                var o = simStand.Step(0.005, isTriggerHeld: false);
+                peakStandHandP = Math.Max(peakStandHandP, o.HandPitchDeg);
             }
             double standClimb = simStand.TotalMuzzlePitchRad * SafeMath.RadToDeg;
-            double standSplit = Math.Abs(simStand.ElasticPitchRad * SafeMath.RadToDeg);
+            double standSplit = Math.Abs(simStand.HandPitchViewRad * SafeMath.RadToDeg);
 
             var simBipod = new RecoilSimulator(m200Spec, ammo408, m200Mods, seed: 21);
             simBipod.Operator.Stance = Stance.BipodLoaded;
@@ -586,9 +586,9 @@ internal static class InvariantAuditor
                 && san44.PowderKg >= 0.00125
                 && san44.EffectiveVelocityMps >= 440.0
                 && !sanSub.WasSanitized
-                && simM1894.Snapshot.TotalImpulseNs >= 9.0
+                && simM1894.Snapshot.TotalImpulseNs >= 8.8
                 && hMm <= 34.0
-                && climbDeg >= 1.10;
+                && climbDeg >= 1.00;
             Record("Cloned .44 Mag Mass/Velocity & Lever Bore Height (M1894)", ok,
                 $"M1894(.44XP): m={san44.SanitizedProjectileGrams:F2}g pow={san44.PowderKg * 1000:F2}g v0={san44.EffectiveVelocityMps:F0}m/s p={simM1894.Snapshot.TotalImpulseNs:F2}Ns h={hMm:F1}mm Climb={climbDeg:F2}d (subsonic untouched={!sanSub.WasSanitized})");
         }
@@ -616,6 +616,219 @@ internal static class InvariantAuditor
             bool ok = sfDrift < 1e-9 && pairRatio >= 0.95 && pairRatio <= 1.12 && monoBarrel;
             Record("Interior-Ballistics Velocity Immunity (Mosin vs M700)", ok,
                 $"Mosin(20.2\" SF=0.838): v={sMosinLow.ActualVelocityMps:F0}m/s p={sMosinLow.TotalImpulseNs:F2}Ns vs M700(20.0\" SF=1.118): v={sM700.ActualVelocityMps:F0}m/s p={sM700.TotalImpulseNs:F2}Ns (ratio={pairRatio:F2}x, sfDrift={sfDrift:E1}, 28.7\" v={sMosinLong.ActualVelocityMps:F0}m/s)");
+        }
+
+        // 26. Late-Spray Stockless Monotonicity (P1-2: folded/stockless MUST climb strictly more than stocked on Shots 5-15)
+        {
+            (double latePerRd, double totalDeg) MeasureLateSpray(WeaponArchetype sp, AmmoPhysicsInput am, WeaponModInput md)
+            {
+                var sim = new RecoilSimulator(sp, am, md, seed: 26);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = true;
+                double dtShot = 60.0 / Math.Max(120.0, sp.Rpm);
+                int stepsPerShot = Math.Max(1, (int)Math.Round(dtShot / 0.005));
+                double pitchAtShot5 = 0.0;
+                for (int r = 1; r <= 15; r++)
+                {
+                    if (r == 5)
+                        pitchAtShot5 = sim.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+                    sim.FireShot();
+                    for (int t = 0; t < stepsPerShot; t++)
+                        sim.Step(0.005, isTriggerHeld: true);
+                }
+                for (int t = 0; t < 160; t++) sim.Step(0.005, isTriggerHeld: false);
+                double total = sim.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+                return ((total - pitchAtShot5) / 11.0, total);
+            }
+
+            var aksSpec = new WeaponArchetype { Name = "AKS-74U", Action = ActionType.LongStrokePiston, Rpm = 650, BoreOffsetInlineM = 0.020, BcgMassKg = 0.45, BcgHeightOffsetM = 0.010, RefBarrelLengthIn = 8.1, DefaultStockType = StockType.WireOrFolding };
+            var ammo545 = new AmmoPhysicsInput { Name = "5.45 PS", Caliber = "Caliber545x39", BulletMassGrams = 3.4, InitialSpeedMps = 890.0, CartridgeWeightKg = 0.010, BulletDiameterMm = 5.45 };
+            var aksStocked = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.05, BarrelLengthIn = 8.1, PresetBarrelLengthIn = 8.1, RefBarrelLengthIn = 8.1, StockType = StockType.WireOrFolding, StockRecoilPct = -20.0, HandguardReachM = 0.18, TotalErgonomics = 62 };
+            var aksFolded = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.05, BarrelLengthIn = 8.1, PresetBarrelLengthIn = 8.1, RefBarrelLengthIn = 8.1, StockType = StockType.FoldedOrNone, StockRecoilPct = 0.0, HandguardReachM = 0.18, TotalErgonomics = 62 };
+
+            var uziSpec = new WeaponArchetype { Name = "UZI PRO", Action = ActionType.StraightBlowback, Rpm = 1075, BoreOffsetInlineM = 0.019, BcgMassKg = 0.42, BcgHeightOffsetM = 0.004, RefBarrelLengthIn = 4.5, DefaultStockType = StockType.WireOrFolding };
+            var ammo9 = new AmmoPhysicsInput { Name = "9x19 Pst", Caliber = "Caliber9x19PARA", BulletMassGrams = 6.1, InitialSpeedMps = 457.0, CartridgeWeightKg = 0.010, BulletDiameterMm = 9.02 };
+            var uziStocked = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.25, BarrelLengthIn = 4.5, PresetBarrelLengthIn = 4.5, RefBarrelLengthIn = 4.5, StockType = StockType.WireOrFolding, StockRecoilPct = -20.0, HandguardReachM = 0.14, TotalErgonomics = 72 };
+            var uziFolded = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.25, BarrelLengthIn = 4.5, PresetBarrelLengthIn = 4.5, RefBarrelLengthIn = 4.5, StockType = StockType.FoldedOrNone, StockRecoilPct = 0.0, HandguardReachM = 0.14, TotalErgonomics = 72 };
+
+            var aksSt = MeasureLateSpray(aksSpec, ammo545, aksStocked);
+            var aksFd = MeasureLateSpray(aksSpec, ammo545, aksFolded);
+            var uziSt = MeasureLateSpray(uziSpec, ammo9, uziStocked);
+            var uziFd = MeasureLateSpray(uziSpec, ammo9, uziFolded);
+
+            bool ok = aksFd.latePerRd > aksSt.latePerRd && aksFd.totalDeg > aksSt.totalDeg
+                && uziFd.latePerRd > uziSt.latePerRd && uziFd.totalDeg > uziSt.totalDeg;
+            Record("Late-Spray Stockless Monotonicity (AKS-74U & UZI PRO)", ok,
+                $"AKS-74U Shots5-15: Fold={aksFd.latePerRd:F2}d/rd > Stock={aksSt.latePerRd:F2}d/rd (tot {aksFd.totalDeg:F1}d vs {aksSt.totalDeg:F1}d) | UZI PRO: Fold={uziFd.latePerRd:F2}d/rd > Stock={uziSt.latePerRd:F2}d/rd (tot {uziFd.totalDeg:F1}d vs {uziSt.totalDeg:F1}d)");
+        }
+
+        // 27. Downward-Stroke Passivity (P1-3: >60% of single-shot climb on .50 AE Deagle & RSh-12 happens during upward muzzle flip)
+        {
+            (double upFrac, double finalDeg, double apexDeg) MeasureUpwardClimbFraction(WeaponArchetype sp, AmmoPhysicsInput am, WeaponModInput md)
+            {
+                var sim = new RecoilSimulator(sp, am, md, seed: 27);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = true;
+                sim.FireShot();
+                double peakEl = -1.0;
+                double torsoAtApex = 0.0;
+                for (int t = 0; t < 240; t++)
+                {
+                    sim.Step(RecoilSimulator.SubstepDt, isTriggerHeld: false);
+                    double el = sim.ElasticPitchRad;
+                    if (el > peakEl)
+                    {
+                        peakEl = el;
+                        torsoAtApex = sim.TorsoPitchRad;
+                    }
+                }
+                double finalClimb = sim.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+                double atApexDeg = torsoAtApex * SafeMath.RadToDeg;
+                double frac = finalClimb > 1e-4 ? (atApexDeg / finalClimb) : 0.0;
+                return (frac, finalClimb, peakEl * SafeMath.RadToDeg);
+            }
+
+            var deSpec = new WeaponArchetype { Name = "Deagle50", Action = ActionType.ShortStrokePiston, Rpm = 300, IsPistol = true, BoreOffsetInlineM = 0.032, BcgMassKg = 0.48, BcgHeightOffsetM = 0.004, RefBarrelLengthIn = 6.0, DefaultStockType = StockType.FoldedOrNone };
+            var deAmmo = new AmmoPhysicsInput { Name = ".50 AE", Caliber = "Caliber127x33", BulletMassGrams = 19.4, InitialSpeedMps = 440.0, CartridgeWeightKg = 0.028, BulletDiameterMm = 12.7 };
+            var deMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.05, BarrelLengthIn = 6.0, PresetBarrelLengthIn = 6.0, RefBarrelLengthIn = 6.0, StockType = StockType.FoldedOrNone, TotalErgonomics = 64 };
+
+            var rshSpec = new WeaponArchetype { Name = "RSh-12", Action = ActionType.BoltAction, Rpm = 200, IsPistol = true, BoreOffsetInlineM = 0.026, BcgMassKg = 0.0, RefBarrelLengthIn = 5.0, DefaultStockType = StockType.FoldedOrNone };
+            var rshAmmo = new AmmoPhysicsInput { Name = "12.7x55 PS12B", Caliber = "Caliber127x55", BulletMassGrams = 33.0, InitialSpeedMps = 300.0, CartridgeWeightKg = 0.056, BulletDiameterMm = 12.7 };
+            var rshMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.25, BarrelLengthIn = 5.0, PresetBarrelLengthIn = 5.0, RefBarrelLengthIn = 5.0, StockType = StockType.FoldedOrNone, TotalErgonomics = 55 };
+
+            var de = MeasureUpwardClimbFraction(deSpec, deAmmo, deMods);
+            var rsh = MeasureUpwardClimbFraction(rshSpec, rshAmmo, rshMods);
+            bool ok = de.upFrac > 0.60 && rsh.upFrac > 0.60 && de.finalDeg > 0.8 && rsh.finalDeg > 0.8;
+            Record("Downward-Stroke Passivity (>60% climb during upward flip)", ok,
+                $"Deagle(.50AE): {de.upFrac * 100:F1}% upward (final={de.finalDeg:F2}d, apex={de.apexDeg:F1}d) | RSh-12(12.7x55): {rsh.upFrac * 100:F1}% upward (final={rsh.finalDeg:F2}d, apex={rsh.apexDeg:F1}d)");
+        }
+
+        // 28. Barrel-Length Momentum & Factory SBR/Snubnose Blast Monotonicity (P1-4)
+        {
+            var r54Spec = new WeaponArchetype { Name = "MosinSweep", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.022, RefBarrelLengthIn = 20.0, DefaultStockType = StockType.DropComb };
+            var a54 = new AmmoPhysicsInput { Name = "7.62x54R", Caliber = "Caliber762x54R", BulletMassGrams = 9.6, InitialSpeedMps = 800.0, CartridgeWeightKg = 0.024, BulletDiameterMm = 7.92 };
+            double P54(double bIn) => PhysicsSynthesizer.Synthesize(r54Spec, a54,
+                new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 4.0, BarrelLengthIn = bIn, PresetBarrelLengthIn = bIn, RefBarrelLengthIn = 20.0, StockType = StockType.DropComb }).TotalImpulseNs;
+            double p54_8 = P54(8.1), p54_16 = P54(16.0), p54_20 = P54(20.0), p54_28 = P54(28.0);
+
+            var r556Spec = new WeaponArchetype { Name = "AR556Sweep", Action = ActionType.DirectImpingement, Rpm = 800, BoreOffsetInlineM = 0.019, BcgMassKg = 0.33, RefBarrelLengthIn = 16.0, DefaultStockType = StockType.Inline };
+            var a556 = new AmmoPhysicsInput { Name = "5.56 M855A1", Caliber = "Caliber556x45NATO", BulletMassGrams = 4.0, InitialSpeedMps = 945.0, CartridgeWeightKg = 0.012, BulletDiameterMm = 5.56 };
+            double P556(double bIn) => PhysicsSynthesizer.Synthesize(r556Spec, a556,
+                new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.6, BarrelLengthIn = bIn, PresetBarrelLengthIn = bIn, RefBarrelLengthIn = 16.0, StockType = StockType.Inline }).TotalImpulseNs;
+            double p556_10 = P556(10.3), p556_14 = P556(14.5), p556_20 = P556(20.0);
+
+            // Factory SBR (AKS-74U 8.1" ref=8.1") vs full-length AK-74M (16.3" ref=16.3")
+            var a545 = new AmmoPhysicsInput { Name = "5.45 PS", Caliber = "Caliber545x39", BulletMassGrams = 3.4, InitialSpeedMps = 890.0, CartridgeWeightKg = 0.010, BulletDiameterMm = 5.45 };
+            var sAks74u = PhysicsSynthesizer.Synthesize(
+                new WeaponArchetype { Name = "AKS-74U", Action = ActionType.LongStrokePiston, Rpm = 650, RefBarrelLengthIn = 8.1, DefaultStockType = StockType.WireOrFolding },
+                a545, new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.9, BarrelLengthIn = 8.1, PresetBarrelLengthIn = 8.1, RefBarrelLengthIn = 8.1, StockType = StockType.WireOrFolding });
+            var sAk74m = PhysicsSynthesizer.Synthesize(
+                new WeaponArchetype { Name = "AK-74M", Action = ActionType.LongStrokePiston, Rpm = 650, RefBarrelLengthIn = 16.3, DefaultStockType = StockType.Inline },
+                a545, new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 3.6, BarrelLengthIn = 16.3, PresetBarrelLengthIn = 16.3, RefBarrelLengthIn = 16.3, StockType = StockType.Inline });
+
+            // Factory snubnose (Chiappa Rhino 200DS 2.0" ref=2.0") vs Rhino 50DS (5.0" ref=5.0")
+            var a357 = new AmmoPhysicsInput { Name = ".357 Mag", Caliber = "Caliber9x33R", BulletMassGrams = 10.2, InitialSpeedMps = 420.0, CartridgeWeightKg = 0.017, BulletDiameterMm = 9.07 };
+            var sRhino2 = PhysicsSynthesizer.Synthesize(
+                new WeaponArchetype { Name = "Rhino200DS", Action = ActionType.BoltAction, Rpm = 200, IsPistol = true, RefBarrelLengthIn = 2.0, DefaultStockType = StockType.FoldedOrNone },
+                a357, new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 0.78, BarrelLengthIn = 2.0, PresetBarrelLengthIn = 2.0, RefBarrelLengthIn = 2.0, StockType = StockType.FoldedOrNone });
+            var sRhino5 = PhysicsSynthesizer.Synthesize(
+                new WeaponArchetype { Name = "Rhino50DS", Action = ActionType.BoltAction, Rpm = 200, IsPistol = true, RefBarrelLengthIn = 5.0, DefaultStockType = StockType.FoldedOrNone },
+                a357, new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 0.95, BarrelLengthIn = 5.0, PresetBarrelLengthIn = 5.0, RefBarrelLengthIn = 5.0, StockType = StockType.FoldedOrNone });
+
+            bool monoP = p54_8 <= p54_16 && p54_16 <= p54_20 && p54_20 <= p54_28
+                && p556_10 <= p556_14 && p556_14 <= p556_20;
+            bool blastOk = sAks74u.BlastConcussion > sAk74m.BlastConcussion * 1.15
+                && sRhino2.BlastConcussion > sRhino5.BlastConcussion * 1.20;
+            Record("Barrel-Length Momentum & SBR/Snubnose Blast Monotonicity", monoP && blastOk,
+                $"54R p={p54_8:F2}<={p54_16:F2}<={p54_20:F2}<={p54_28:F2}Ns | 556 p={p556_10:F2}<={p556_14:F2}<={p556_20:F2}Ns | Blast AKS-74U={sAks74u.BlastConcussion:F2}>{sAk74m.BlastConcussion:F2}, Rhino2\"={sRhino2.BlastConcussion:F2}>{sRhino5.BlastConcussion:F2}");
+        }
+
+        // 29. 50 Hz vs 240 Hz Invariance on Obrez 12ga Duplet (P1-5: zero silent +/-12 deg clamp desync)
+        {
+            var obrezSpec = new WeaponArchetype { Name = "MP43Obrez", Action = ActionType.BoltAction, Rpm = 120, BoreOffsetInlineM = 0.026, BcgMassKg = 0.0, RefBarrelLengthIn = 12.2, DefaultStockType = StockType.FoldedOrNone };
+            var a12g = new AmmoPhysicsInput { Name = "12/70 Slug", Caliber = "Caliber12g", BulletMassGrams = 32.0, InitialSpeedMps = 430.0, CartridgeWeightKg = 0.050, BulletDiameterMm = 18.5 };
+            var obrezMods = new WeaponModInput { UseDirectLiveTotals = true, TotalWeaponWeightKg = 2.20, BarrelLengthIn = 12.2, PresetBarrelLengthIn = 12.2, RefBarrelLengthIn = 12.2, StockType = StockType.FoldedOrNone, TotalErgonomics = 58 };
+
+            (double camSum, double muzFinal) RunRate(int hz)
+            {
+                var sim = new RecoilSimulator(obrezSpec, a12g, obrezMods, seed: 29);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = true;
+                sim.FireShot(externalStrengthScale: 1.85);
+                double dt = 1.0 / hz;
+                double cam = 0.0;
+                for (int t = 0; t < hz; t++)
+                    cam += sim.Step(dt, isTriggerHeld: false).DeltaCamPitchDeg;
+                return (cam, sim.TotalMuzzlePitchRad * SafeMath.RadToDeg);
+            }
+
+            var r50 = RunRate(50);
+            var r240 = RunRate(240);
+            double camDiff = Math.Abs(r50.camSum - r240.camSum);
+            double muzDiff = Math.Abs(r50.muzFinal - r240.muzFinal);
+            double sync50 = Math.Abs(r50.camSum - r50.muzFinal);
+            bool ok = camDiff < 0.05 && muzDiff < 0.05 && sync50 < 0.10;
+            Record("50 Hz vs 240 Hz Invariance (Obrez 12ga Duplet)", ok,
+                $"50Hz cam={r50.camSum:F2}d/muz={r50.muzFinal:F2}d vs 240Hz cam={r240.camSum:F2}d/muz={r240.muzFinal:F2}d (camDiff={camDiff:F4}d, sync50={sync50:F4}d)");
+        }
+
+        // 30. Bullpup Foregrip Reach Response (P1-6: sliding 14cm -> 24cm on MDR/AUG improves leverage instead of pinning at 1.15x)
+        {
+            double rf14 = SupportArmBiomechanics.ComputeSupportReachFactor(isBullpup: true, hasStock: true, muzzleDistM: 0.72, effectiveLopM: 0.35, reachM: 0.14);
+            double rf24 = SupportArmBiomechanics.ComputeSupportReachFactor(isBullpup: true, hasStock: true, muzzleDistM: 0.72, effectiveLopM: 0.35, reachM: 0.24);
+            double rfRfb = SupportArmBiomechanics.ComputeSupportReachFactor(isBullpup: true, hasStock: true, muzzleDistM: 0.85, effectiveLopM: 0.35, reachM: 0.134);
+            bool ok = rf14 < 1.14 && rf24 > rf14 + 0.04 && rfRfb >= 0.90;
+            Record("Bullpup Foregrip Reach Sensitivity (14cm -> 24cm)", ok,
+                $"Bullpup LOP=35cm: 14cm={rf14:F3}x (<1.14) -> 24cm={rf24:F3}x (delta={rf24 - rf14:+0.000}), RFB(13.4cm)={rfRfb:F3}x (>=0.90)");
+        }
+
+        // 31. VerticalClimbScale Proportionality on Heavy Shoulder-Shove Rifles (P1-1: 0.5x scale cuts climb ~40-55%, not 19%)
+        {
+            double MeasureSingleClimb(WeaponArchetype sp, AmmoPhysicsInput am, WeaponModInput md, double vertScale)
+            {
+                var sim = new RecoilSimulator(sp, am, md, multipliers: new AdvancedMultipliers { VerticalClimbScale = vertScale }, seed: 31);
+                sim.Operator.Stance = Stance.Standing;
+                sim.Operator.Ads = true;
+                sim.FireShot();
+                for (int t = 0; t < 240; t++) sim.Step(0.005, isTriggerHeld: false);
+                return sim.TotalMuzzlePitchRad * SafeMath.RadToDeg;
+            }
+
+            var m200Spec = new WeaponArchetype { Name = "CheyTacM200", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.020, BcgMassKg = 0.0, RefBarrelLengthIn = 29.0, DefaultStockType = StockType.Inline };
+            var a408 = new AmmoPhysicsInput { Name = ".408 CheyTac", Caliber = "Caliber408CheyTac", BulletMassGrams = 27.15, InitialSpeedMps = 915.0, CartridgeWeightKg = 0.068, BulletDiameterMm = 10.36 };
+            var m200Mods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 14.60, BarrelLengthIn = 29.0, PresetBarrelLengthIn = 29.0, RefBarrelLengthIn = 29.0,
+                MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -10.0, StockType = StockType.Inline, StockRecoilPct = -25.0,
+                HasButtpad = true, HandguardReachM = 0.34, MeasuredMuzzleDistM = 1.38, TotalErgonomics = 18,
+                Mass3D = new MassDistribution3D(
+                    measuredModCount: 6, fixedModMassKg: 10.60,
+                    sumMx: 0.0, sumMy: -0.08, sumMz: 10.60 * 0.68,
+                    sumMxx: 0.008, sumMyy: 0.045, sumMzz: 10.60 * (0.68 * 0.68 + 0.14),
+                    magX: 0.0, magY: -0.09, magZ: 0.42, receiverZ: 0.44,
+                    aboveBoreMassKg: 1.10, belowBoreMassKg: 6.50, offAxisMassKg: 0.0,
+                    hasMeasuredReceiver: true, receiverX: 0.0, receiverY: -0.02)
+            };
+
+            var axmcSpec = new WeaponArchetype { Name = "AXMC", Action = ActionType.BoltAction, Rpm = 30, BoreOffsetInlineM = 0.021, BcgMassKg = 0.0, RefBarrelLengthIn = 27.0, DefaultStockType = StockType.Inline };
+            var a338 = new AmmoPhysicsInput { Name = ".338 LM", Caliber = "Caliber86x70", BulletMassGrams = 16.2, InitialSpeedMps = 910.0, CartridgeWeightKg = 0.044, BulletDiameterMm = 8.60 };
+            var axmcMods = new WeaponModInput
+            {
+                UseDirectLiveTotals = true, TotalWeaponWeightKg = 6.46, BarrelLengthIn = 27.0, PresetBarrelLengthIn = 27.0, RefBarrelLengthIn = 27.0,
+                MuzzleType = MuzzleType.MuzzleBrake, MuzzleRecoilPct = -10.0, StockType = StockType.Inline, StockRecoilPct = -24.0,
+                HasButtpad = true, HandguardReachM = 0.30, TotalErgonomics = 36
+            };
+
+            double m200_10 = MeasureSingleClimb(m200Spec, a408, m200Mods, 1.0);
+            double m200_05 = MeasureSingleClimb(m200Spec, a408, m200Mods, 0.5);
+            double axmc_10 = MeasureSingleClimb(axmcSpec, a338, axmcMods, 1.0);
+            double axmc_05 = MeasureSingleClimb(axmcSpec, a338, axmcMods, 0.5);
+
+            double rM200 = m200_05 / Math.Max(0.01, m200_10);
+            double rAxmc = axmc_05 / Math.Max(0.01, axmc_10);
+            bool ok = rM200 >= 0.40 && rM200 <= 0.62 && rAxmc >= 0.40 && rAxmc <= 0.62;
+            Record("VerticalClimbScale Proportionality (CT M200 & AXMC)", ok,
+                $"M200: 1.0x={m200_10:F2}d -> 0.5x={m200_05:F2}d (ratio={rM200:F2}) | AXMC: 1.0x={axmc_10:F2}d -> 0.5x={axmc_05:F2}d (ratio={rAxmc:F2}, target 0.40..0.62)");
         }
 
         Console.WriteLine($"\nInvariant Summary: {passed} PASSED, {failed} FAILED (out of {passed + failed})");

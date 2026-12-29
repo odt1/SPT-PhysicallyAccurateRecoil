@@ -88,11 +88,11 @@ public static class PartClassificationRules
         double cant45 = SafeMath.Clamp(Math.Max(cantRot, cantRot * 0.60 + cantLat * 0.40), 0.0, 1.0);
 
         // 2. Enclosed Rear-Swept Thumbhole Brace (e.g. Hera Arms CQR: fFwd=-0.46, drop=10.9cm, uUp=+0.14)
+        //    Smooth C^1 Hermite transitions eliminate step cliffs at enclPitch=0.25 and enclosed=0.35.
         double enclPitch = SafeMath.Clamp((-fFwd - 0.34) / 0.14, 0.0, 1.0);
         double enclDrop = SafeMath.Clamp((dropBelowRailM - 0.094) / 0.018, 0.0, 1.0);
-        double enclosed = enclPitch >= 0.25
-            ? SafeMath.Clamp((0.65 * enclPitch + 0.35 * enclDrop) * (1.0 - cant45), 0.0, 1.0)
-            : 0.0;
+        double enclGate = SupportArmBiomechanics.SmoothStep01((enclPitch - 0.15) / 0.25);
+        double enclosed = SafeMath.Clamp(enclGate * (0.65 * enclPitch + 0.35 * enclDrop) * (1.0 - cant45), 0.0, 1.0);
 
         // 3. Continuous Vertical (-1.0) <-> Hybrid/Stubby (0.0) <-> Angled Cradle (+1.0)
         double palmAngle01 = SafeMath.Clamp((-uUp - 0.08) / 0.40, 0.0, 1.0);
@@ -103,8 +103,8 @@ public static class PartClassificationRules
             angledRaw = Math.Min(1.0, angledRaw + 0.12);
 
         double angledBias = (2.0 * SafeMath.Clamp(angledRaw, 0.0, 1.0) - 1.0) * (1.0 - cant45);
-        if (enclosed > 0.35)
-            angledBias = -0.55 * enclosed + angledBias * (1.0 - enclosed);
+        double enclBlend = SupportArmBiomechanics.SmoothStep01((enclosed - 0.20) / 0.30);
+        angledBias = (-0.55 * enclosed + angledBias * (1.0 - enclosed)) * enclBlend + angledBias * (1.0 - enclBlend);
 
         return new ForegripPoseMetrics(angledBias, cant45, enclosed, isMeasured3D: true);
     }
@@ -158,10 +158,12 @@ public static class PartClassificationRules
 
     /// <summary>
     /// Detects modded barrels erroneously parented as Silencer (e.g. WTT-Armory Colt RO991 13.8" barrel,
-    /// which also has Loudness == 0 and empty muzzleModType).
+    /// which also has Loudness == 0 and empty muzzleModType). Per-ID JSON muzzleType overrides always win first.
     /// </summary>
-    public static bool IsSilencerParentedBarrel(string searchText, double loudness = 0.0, string? muzzleModTypeName = null)
+    public static bool IsSilencerParentedBarrel(string searchText, double loudness = 0.0, string? muzzleModTypeName = null, string? templateId = null)
     {
+        if (PartRuleRegistry.Current.TryGetPartOverride(templateId, out PartOverrideEntry ovr) && ovr.MuzzleType.HasValue)
+            return false;
         if (loudness <= -5.0)
             return false;
         if (string.IsNullOrEmpty(searchText))
@@ -308,17 +310,19 @@ public static class PartClassificationRules
 
         string s = searchText.ToLowerInvariant();
 
-        if (TryParseUnitNumber(s, isMillimeters: true, out double mmVal) && mmVal >= 65.0 && mmVal <= 1050.0)
+        // Bounds-check inside TryParseUnitNumber so out-of-range caliber prefixes (e.g. "9mm" before "225mm")
+        // are skipped cleanly instead of aborting the scan. Lower bound 45.7 mm / 1.8" supports 2.0" Rhino 200DS.
+        if (TryParseUnitNumber(s, isMillimeters: true, minValue: 45.7, maxValue: 1050.0, out double mmVal))
         {
             double inches = mmVal / 25.4;
-            if (inches >= 2.5 && inches <= 36.0)
+            if (inches >= 1.8 && inches <= 36.0)
             {
                 barrelLengthIn = inches;
                 return true;
             }
         }
 
-        if (TryParseUnitNumber(s, isMillimeters: false, out double inVal) && inVal >= 2.5 && inVal <= 36.0)
+        if (TryParseUnitNumber(s, isMillimeters: false, minValue: 1.8, maxValue: 36.0, out double inVal))
         {
             barrelLengthIn = inVal;
             return true;
@@ -327,7 +331,7 @@ public static class PartClassificationRules
         return false;
     }
 
-    private static bool TryParseUnitNumber(string s, bool isMillimeters, out double value)
+    private static bool TryParseUnitNumber(string s, bool isMillimeters, double minValue, double maxValue, out double value)
     {
         value = 0.0;
         int n = s.Length;
@@ -395,7 +399,9 @@ public static class PartClassificationRules
 
             if (unitMatched
                 && double.TryParse(s.Substring(start, end - start), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsed)
-                && SafeMath.IsFinite(parsed))
+                && SafeMath.IsFinite(parsed)
+                && parsed >= minValue
+                && parsed <= maxValue)
             {
                 value = parsed;
                 return true;
@@ -417,7 +423,8 @@ public static class PartClassificationRules
         if (ContainsAny(s, rules.NonButtstockAccessories))
             return true;
 
-        if (s.Contains("pistol grip") || s.Contains("pistol_grip") || s.Contains("pistolgrip") || s.Contains("mr133_pistol"))
+        if (s.Contains("pistol grip") || s.Contains("pistol_grip") || s.Contains("pistolgrip")
+            || s.Contains("mr133_pistol") || s.Contains("_pistol_"))
         {
             if (ContainsAny(s, rules.CombinedPistolGripButtstocks))
                 return false;
@@ -425,6 +432,45 @@ public static class PartClassificationRules
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Detects combined pistol-grip + buttstock / grip-stock assemblies (Hera CQR, CQR47, Benelli M3 Urbino,
+    /// thumbhole stocks, pistol-grip stocks) across all 17 EFT locales using raw template tokens alongside names.
+    /// </summary>
+    public static bool IsCombinedPistolGripStock(string searchText)
+    {
+        if (string.IsNullOrEmpty(searchText))
+            return false;
+        string s = searchText.ToLowerInvariant();
+        if (s.Contains("end_cap") || s.Contains("end cap") || s.Contains("sling_adapter") || s.Contains("sling adapter") || s.Contains("brace"))
+            return false;
+        return s.Contains("cqr")
+            || s.Contains("urbino")
+            || s.Contains("thumbhole")
+            || s.Contains("pistol grip")
+            || s.Contains("pistol_grip")
+            || s.Contains("pistolgrip")
+            || s.Contains("_pistol_")
+            || s.Contains("raptor_grip")
+            || s.Contains("sfs_adapter")
+            || s.Contains("пистолетн");
+    }
+
+    /// <summary>
+    /// Applies a clean OEM full-stock recoil floor (-18% equivalent) for fixed/mandatory rigid buttstocks
+    /// whose BSG template stores 0% vanilla recoil (e.g. M60E4/M60E6 buttstock, AA-12 stock assembly)
+    /// so they couple like solid full stocks (~87.5%) instead of dropping to the 79% wire-stock floor.
+    /// </summary>
+    public static double ApplyOemFullStockRecoilFloor(double stockRecoilPct, StockType stockType)
+    {
+        if ((stockType == StockType.Inline || stockType == StockType.DropComb)
+            && SafeMath.IsFinite(stockRecoilPct)
+            && Math.Abs(stockRecoilPct) <= 0.5)
+        {
+            return -18.0;
+        }
+        return stockRecoilPct;
     }
 
     /// <summary>
@@ -598,22 +644,38 @@ public static class PartClassificationRules
     {
         for (int i = 0; i < tokens.Length; i++)
         {
-            if (haystackLower.Contains(tokens[i]))
+            string tok = tokens[i];
+            if (string.IsNullOrEmpty(tok))
+                continue;
+            // Enforce token boundaries on short raw tokens ("oss", "rbs", "m4", "m82", "acr", "_lock", etc.)
+            // so substring coincidences (e.g. "mossberg", "crosshair", "macro", "_locking") cannot collide.
+            if (tok.Length <= 3 || string.Equals(tok, "_lock", StringComparison.Ordinal))
+            {
+                if (ContainsToken(haystackLower, tok))
+                    return true;
+            }
+            else if (haystackLower.Contains(tok))
+            {
                 return true;
+            }
         }
         return false;
     }
 
     public static bool ContainsToken(string text, string token)
     {
+        if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(token))
+            return false;
+        bool checkLeft = char.IsLetterOrDigit(token[0]);
+        bool checkRight = char.IsLetterOrDigit(token[token.Length - 1]);
         int start = 0;
         while (start < text.Length)
         {
             int idx = text.IndexOf(token, start, StringComparison.Ordinal);
             if (idx < 0) return false;
-            bool leftOk = idx == 0 || !char.IsLetterOrDigit(text[idx - 1]);
+            bool leftOk = !checkLeft || idx == 0 || !char.IsLetterOrDigit(text[idx - 1]);
             int after = idx + token.Length;
-            bool rightOk = after >= text.Length || !char.IsLetterOrDigit(text[after]);
+            bool rightOk = !checkRight || after >= text.Length || !char.IsLetterOrDigit(text[after]);
             if (leftOk && rightOk) return true;
             start = idx + 1;
         }

@@ -11,8 +11,8 @@ Instead of guns climbing on arbitrary stat curves and magically pulling themselv
 - **Real 3-stage gun physics**: Every shot simulates bullet + propellant gas kick, the reciprocating bolt carrier slamming rearward, and the bolt returning into battery at 240 Hz. A piston AK, a DI AR-15, a roller-delayed MP5, a downward-bolt Vector, a balanced-action rifle, a straight-blowback SMG, and a single-stage bolt-action sniper all feel mechanically distinct.
 - **True 3D Center of Mass, handling & live ammo depletion**: Every mounted attachment is measured in 3D space around your bore axis and buttpad. Heavy front ends increase pitch/yaw inertia and cantilever arm torque; tall stacked optics become genuinely top-heavy and wobbly in roll; low-slung magazines and underbarrels act like a stabilizing keel; asymmetric side-rail loads pull yaw and twist roll; and emptying a heavy 100-round belt box or drum live shifts your 3D CoM and lightens ADS hold drain shot by shot.
 - **Unified Two-Arm PMC Biomechanics**: Models both your left support arm and right firing arm from real PMC skeleton measurements across standing, crouch, prone, mounted, bipod, hip-fire, and left-shoulder swaps. Foregrip distance, stock Length of Pull (LOP), pistol grip ergonomics, and `WeaponCustomizer` slides place your arms into real tucked, optimal, or overextended elbow zones instead of acting as flat stat sticks.
-- **Canted sights & Q/E lean roll coupling**: Aiming through a 45-degree canted red dot or leaning left/right rotates recoil forces cleanly into your canted receiver and leaned horizon plane, while trimming top-heavy optic wobble when sighting through a low canted offset.
-- **Torque-based arm stamina & directional walk-and-shoot**: Standing ADS stamina drain scales from your gun's real gravity cantilever torque (anchored around ~30 s standing ADS for a loaded PKM) plus optional dynamic firing drain per shot. Firing a heavy rifle while walking forward creates genuine rearward recoil drag, while walking backward kicks harder than bracing forward.
+- **Canted sights & Q/E lean roll coupling**: Aiming through a 45-degree canted red dot or leaning left/right (including prone side-rolls) rotates recoil forces cleanly into your canted receiver and leaned horizon plane.
+- **Torque-based arm stamina & directional walk-and-shoot**: Standing ADS stamina drain scales from your gun's real gravity cantilever torque (anchored around ~20 s standing ADS at Strength 0, ~30-35 s at mid Strength for a loaded PKM, and ~55 s for an M4A1) plus optional dynamic firing drain per shot. Firing a heavy rifle while walking forward creates genuine rearward recoil drag, while walking backward kicks harder than bracing forward.
 - **Gas-only muzzle devices, blast diffusers & no laser magic**: Muzzle brakes and compensators redirect propellant gas (huge effect on high-pressure 5.56 / 7.62 / .338 rifles, tiny effect on subsonic 9x39 / .45 ACP). Clamping a forward blast diffuser (Lantac BMD, Ferfrans CRD, SureFire Warden) over a brake trades most of the brake's gas cut for softer blast shock. Switching on a laser pointer no longer grants magical hip-fire recoil reduction.
 - **Tunable realism + gameplay parity**: Real physics drives the core simulation, while a tunable **Part Stat Influence** slider (0% Pure Sim, 100% balanced default, 150% strong progression) lets foregrip styles (Vertical / Hybrid / Angled / 45-deg / Enclosed), stocks, handguards, pistol grips, rubber buttpads, enhanced buffer tubes, and upper receivers all keep meaningful build diversity.
 - **In-game Weapon Inspector UI, 2D Spray Preview & 3D Physics X-Ray**: The item Inspector, Weapon Modding, and Edit Preset screens display live PAR physics bars, plain-English attachment role cards, a live 2D spray pattern preview, and an interactive **3D Physics X-Ray Rig** (available in preview screens and live on the Main Camera) with clickable layer filters, Compact/Full mode, UI scaling, and green 3D optimal support-reach and stock-LOP brackets.
@@ -56,7 +56,7 @@ Open any gun in the **Inspector**, **Weapon Modding**, or **Edit Preset** screen
   - **Pure flash hiders** (A2 birdcage, 3-prong/4-prong, KX3) hide muzzle flash; they barely reduce recoil.
 - **Watch your 3D balance, not just total kg**:
   - Weight out at the muzzle reduces climb, but stretches your **Standing Balance Torque (Nm)**, slows ADS snap, and drains arm stamina faster.
-  - Tall optics stacks raise your 3D Center of Mass above the receiver, triggering **Top-Heavy** roll wobble and extra holding fatigue. Using a 45-degree canted red dot trims that top-heavy sway when fighting up close.
+  - Tall optics stacks raise your 3D Center of Mass above the receiver, triggering **Top-Heavy** roll wobble and extra holding fatigue; lower mounts, lightweight optics, or supported stances (crouch, prone, mount, bipod) tame that roll torque.
   - Low-slung magazines and underbarrel weight create a stabilizing **Keel** effect that calms roll wobble.
   - Piling flashlights and lasers onto one side rail creates **Rail Clutter** and asymmetric side-load yaw/roll pull instead of giving free recoil reduction.
 - **Stocks, rubber buttpads, buffers & gas blocks**:
@@ -95,7 +95,7 @@ All three stages strictly conserve total angular momentum (`0.000%` leak), rifli
 - Every mounted part's measured 3D mesh center contributes to live 3D CoM `(X, Y, Z)` and full principal inertia `(I_pitch, I_yaw, I_roll)` around the buttpad shoulder pivot.
 - **3D Handling & Sway**: ADS speed, horizontal/vertical inertia drag, roll cant sway, and aim-in settle follow real rotational inertia, top-heavy inverted-pendulum torque, below-bore keel stability, and rail clutter.
 - **Live CoM Depletion**: Firing down a heavy drum or LMG belt box continuously recalculates 3D CoM, cantilever torque, and live ADS hold drain without stutters, and moves the gold CoM marker live in Main-Camera X-Ray.
-- **Torque-Based Arm Stamina & Dynamic Firing Drain**: Standing ADS hold time follows a Rohmert endurance curve driven by real cantilever torque (`~30 s` baseline for a loaded PKM) while keeping native Strength skill, stims, crouch/prone/mount/bipod, and arm injuries working natively. Firing adds tunable dynamic stamina drain per shot down to a soft floor so prolonged heavy sprays exhaust your arms naturally.
+- **Torque-Based Arm Stamina & Dynamic Firing Drain**: Standing ADS hold time follows a Rohmert endurance curve driven by real cantilever torque (`~20 s` at Strength 0 / `~30-35 s` at mid Strength for a loaded PKM, `~55 s` for a standard M4A1) while keeping native Strength skill, stims, crouch/prone/mount/bipod, and arm injuries working natively. Firing adds tunable dynamic stamina drain per shot down to a soft floor so prolonged heavy sprays exhaust your arms naturally.
 - **Directional Walk-and-Shoot Drag**: Heavy recoil impulses push back against forward walking velocity proportionally to momentum, while walking backward shifts balance rearward and kicks harder than stepping into the shot.
 
 ### 3. Unified Two-Arm PMC Biomechanics & Rigid Live IK
@@ -136,12 +136,11 @@ All built-in weapon archetypes, custom caliber rules, and part classification ov
 
 - **01. General**: `Enable Mod`, `Control Preset`, `Part Stat Influence`, `Show Physics Debug HUD`, `Show Recoil Visualizer in HUD`, `Debug HUD Toggle Hotkey` (`F8`), and one-click `Reset All PAR Settings to Defaults`.
 - **02. Game Assists (Uncoupled)**: `Auto-Recovery`, `In-Burst Auto-Compensation`, `Camera Climb Transfer`, `Compensation-Aware Mouse Control`.
-- **03. Handling, Stamina & Movement**: `Disable Vanilla Laser Hipfire Magic`, `Enable 3D Physics Handling & Sway`, `Handling Inertia Speed Scale`, `Mass Swing & Top-Heavy Sway Scale`, `Enable Torque-Based Arm Stamina`, `ADS Stamina Hold Scale`, `Dynamic Firing Stamina Drain`, `Enable Recoil Walk Drag`, `Recoil Walk Drag Scale`.
-- **04. Operator & Skills**: `Enable RecoilControl Skill`, `Enable Weapon Skill`, `Torso Compliance`.
-- **05. In-Game Weapon UI & X-Ray**: `Rework Weapon Inspector UI`, `Recoil Display Format`, `Show Expanded Physics Bars`, `Show Modding 2D Spray Preview`, `Show Attachment Role Badges`, `Show 3D Physics X-Ray (Preview)`, `Show 3D Physics X-Ray (Main Camera)`, `Show 3D X-Ray Button in Inspector`, `3D Physics X-Ray Toggle Hotkey` (`F9`), `X-Ray UI & Text Scale`, `X-Ray Compact Mode (Everyday)`, `X-Ray Animate BCG Stroke`, `X-Ray Layer: Bore Axis Guide`, `X-Ray Show Optimal Hand & LOP Guides`, and individual layer toggles (`Forces`, `BCG`, `CoM`, `Parts`, `Hands`).
-- **06. Advanced Multipliers** *(Advanced)*: Master and per-channel dials (`Global`, `Vertical Climb`, `Horizontal Yaw`, `Rearward Kickback Z`, `Camera Punch`, `Bolt Carrier`, `Muzzle Brake`, `Compensator`, `Suppressor Backpressure`, `Stock Coupling`, `Foregrip Leverage`, `Foregrip Pose Specialization`, `Pistol Grip`, `Handguard Rigidity`, `Upper Receiver`, `Rubber Buttpad`, `Enhanced Buffer Tube`, `WeaponCustomizer Influence`).
-- **07. Advanced Tuning (Curves & Clamps)** *(Advanced)*: Underlying curves, gas ceilings, standing balance / bore CoM / two-arm biomechanics scales, firing stamina soft floor, stock quality baselines, pistol forearm inertia, rapid-fire grip shift, and WeaponCustomizer safety clamps.
-- **08. Diagnostics** *(Advanced)*: HUD X/Y coordinates and `Verbose Synthesis Logging` (also enables raw SI and live rig telemetry lines at the bottom of the F8 HUD).
+- **03. Handling, Stamina & Movement**: `Enable Physics Handling & 3D Sway`, `Handling Inertia Scale (ADS Speed)`, `3D Mass Swing & Roll Sway Scale`, `Enable Physics Arm Stamina`, `ADS Holding Stamina Scale`, `Dynamic Firing Stamina Drain`, `Firing Stamina Soft Floor` *(Advanced)*, `Recoil Counters Forward Walk`, `Recoil Forward-Walk Drag Scale`.
+- **04. Operator & Skills**: `Enable RecoilControl Skill`, `Enable Weapon Skill`, `Torso Compliance`, `Disable Vanilla Laser Hipfire Magic`.
+- **05. In-Game Weapon UI & X-Ray**: `Rework Weapon Inspector & Modding UI`, `Recoil Bar Format`, `Show Expanded Physics Bars`, `Show Modding 2D Spray Preview`, `Show Attachment PAR Roles`, `Show 3D Physics X-Ray Overlay`, `Show 3D X-Ray on Main Camera (FPS)`, `Show 3D X-Ray Button in Inspector`, `3D Physics X-Ray Toggle Hotkey` (`F9`), `X-Ray UI & Text Scale`, `X-Ray Compact Mode (Everyday)`, `X-Ray Animate BCG Stroke`, `X-Ray Layer: Bore Axis Guide`, `X-Ray Show Optimal Hand & LOP Guides`, and individual layer toggles (`Muzzle Forces`, `Bolt Carrier (BCG)`, `3D Center of Mass`, `Part Mass Bubbles`, `Hands & Shoulder Lever`).
+- **06. Advanced Multipliers** *(Advanced)*: Orthogonal physics dials (`Global Recoil`, `Vertical Climb`, `Horizontal Yaw`, `Rearward Kickback (Z)`, `Camera Punch (Cheek Shock)`, `Bolt Carrier (Stage 2/3)`, `Muzzle Brake Efficiency`, `Suppressor Backpressure`, `Stock Coupling`, `Foregrip & Support-Hand Leverage`, `3D Grip Pose Specialization`, `WeaponCustomizer Position Influence`, `Horizontal Random Scatter`, `Shoulder Lateral Drift`, `Standing Balance, CoM & Rail Clutter`, `Support-Arm Elbow & Reach Biomechanics`, `Stance Bonus`, `Point-Fire (Hip-Fire) Penalty`, `Movement Recoil Penalty`).
+- **08. Diagnostics** *(Advanced)*: `Debug HUD X Position`, `Debug HUD Y Position`, and `Verbose Synthesis Logging` (also enables raw SI and live rig telemetry lines at the bottom of the F8 HUD).
 
 ---
 
@@ -156,7 +155,7 @@ All built-in weapon archetypes, custom caliber rules, and part classification ov
 
 ## Documentation, Backlog & Building From Source
 
-- [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md): Plain-language technical breakdown of every system, physics calculation, 29 Harmony hooks, and design choice.
+- [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md): Plain-language technical breakdown of every system, physics calculation, Harmony hook, and design choice.
 - [docs/BALLISTICS_AND_DATA_NOTES.md](docs/BALLISTICS_AND_DATA_NOTES.md): Full catalog of condition-gated database guards, intentional game-sync disparities, and SPT 5 porting/audit instructions.
 - [docs/TODO.md](docs/TODO.md): Planned roadmap and backlog items (Thermal Overhaul, Modding Stance Switcher, PiP X-Ray Auto-Fade, WebGL Visualizer Polish).
 - [docs/visualizer.html](docs/visualizer.html): Standalone interactive 3D WebGL comparison visualizer (open directly in any browser to compare PAR vs base-game recoil side by side).
@@ -164,13 +163,19 @@ All built-in weapon archetypes, custom caliber rules, and part classification ov
 To build from source, you need the **.NET 10 SDK** and an **SPT 4.1.7+** install. Everything else the build needs is included in this repository (pass `-p:SptPath="D:\Games\SPT"`, set `SPT_PATH`, or copy `Spt.User.props.example` to `Spt.User.props` if your install is not in `C:\Games\SPT`):
 
 ```powershell
-# Run the full 1,517-assertion physics, biomechanics, classifier, and live Harmony verification suite
+# Run the full physics, biomechanics, classifier, and live Harmony verification suite
 dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj
+
+# Run strict mathematical & physical regression invariants
+dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj -- --audit-invariants --strict
+
+# Audit the full canonical + vanilla arsenal physics calibration matrix
+dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj -- --audit-physics
 
 # Audit all items in an SPT items.json database offline
 dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj -- --audit-db "<path-to-items.json>"
 
-# Audit all installed third-party server mods (weapons, ammo sanity hits, parsed barrels, unknown calibers)
+# Audit all installed third-party server mods (add --strict to fail on unresolved fallbacks)
 dotnet run --project Tests\PhysicallyAccurateRecoil.Tests.csproj -- --audit-mods "<path-to-SPT_Runtime\user\mods>"
 
 # Build and deploy client plugin (add -p:SptDeploy=false if the game is running)

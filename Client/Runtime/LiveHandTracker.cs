@@ -140,10 +140,11 @@ internal static partial class RecoilController
             changedFromPrev = prevHas;
         }
 
-        // Gate on settled ADS blend (prevents latching mid-ADS transition frames!)
+        // Gate on settled ADS blend (prevents latching mid-ADS transition frames or mounted/bipod overrides!)
         float aimWt = pwa._aimingWeight;
         bool adsBlendSettled = op.Ads ? (aimWt >= 0.92f) : (aimWt <= 0.08f);
         if (!adsBlendSettled
+            || pwa.IsMountedState
             || fc == null || _burstShots > 0 || player.IsSprintEnabled || player.LeftHandInteractionTarget != null
             || Mathf.Abs(pwa.BlindfireBlender.Value) > 0.25f)
         {
@@ -168,7 +169,16 @@ internal static partial class RecoilController
             return changedFromPrev;
         }
         FirearmsAnimator? anim = fc.FirearmsAnimator;
-        if (anim == null || !anim.IsIdling())
+        if (anim == null || !anim.IsIdling() || anim.IsHandsProcessing())
+        {
+            _postureStableTime = 0f;
+            _hasPrevPalmSample = false;
+            _revalDriftTime = 0f;
+            return changedFromPrev;
+        }
+        if (anim.LACTIONS_LAYER_INDEX >= 0
+            && (anim.GetLayerWeight(anim.LACTIONS_LAYER_INDEX) >= 0.01f
+                || (anim.Animator != null && anim.Animator.IsInTransition(anim.LACTIONS_LAYER_INDEX))))
         {
             _postureStableTime = 0f;
             _hasPrevPalmSample = false;

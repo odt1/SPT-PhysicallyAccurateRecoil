@@ -87,6 +87,7 @@ public class Plugin : BaseUnityPlugin
     private void OnDestroy()
     {
         RecoilController.ResetSession("Plugin unloaded");
+        WeaponCustomizerBridge.Dispose();
         WeaponInspectorUi.Dispose();
         ModdingSprayPreviewOverlay.Dispose();
         Weapon3DPhysicsOverlay.Dispose();

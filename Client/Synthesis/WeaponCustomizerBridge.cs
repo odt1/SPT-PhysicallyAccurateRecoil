@@ -16,6 +16,7 @@ internal static class WeaponCustomizerBridge
 {
     private static bool _probed;
     private static bool _liveHooksInstalled;
+    private static Harmony? _harmony;
     private static Type? _customizedModType;
     private static PropertyInfo? _customizationProp;
     private static FieldInfo? _origPosField;
@@ -129,6 +130,7 @@ internal static class WeaponCustomizerBridge
             _liveHooksInstalled = patched > 0;
             if (_liveHooksInstalled)
             {
+                _harmony = harmony;
                 Plugin.Log.LogInfo($"WeaponCustomizer live UI hooks active ({patched} hooks)");
             }
         }
@@ -136,6 +138,20 @@ internal static class WeaponCustomizerBridge
         {
             Plugin.Log.LogDebug($"WeaponCustomizer live UI hook skipped: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Unpatches the WeaponCustomizer live-edit Harmony instance cleanly on plugin unload.
+    /// </summary>
+    public static void Dispose()
+    {
+        _onLiveMoveCallback = null;
+        if (_harmony != null)
+        {
+            try { _harmony.UnpatchSelf(); } catch { }
+            _harmony = null;
+        }
+        _liveHooksInstalled = false;
     }
 
     private static void OnDraggableDragPostfix(object __instance)

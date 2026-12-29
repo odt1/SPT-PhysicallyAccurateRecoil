@@ -96,7 +96,10 @@ public static class WeaponHandlingModel
         double ipTerm = ipRatio <= 1.0 ? ipRatio : (1.0 + Math.Pow(ipRatio - 1.0, 0.72));
         double balRatio = unstockedPistol ? (s.WeaponMassKg / 3.8) : (s.StandingCantileverNm / 13.0);
         double balTerm = balRatio <= 1.0 ? balRatio : (1.0 + Math.Pow(balRatio - 1.0, 0.78));
-        double effTopHeavy = isCantedSight ? (s.TopHeavyLoad * 0.65) : s.TopHeavyLoad;
+        // Tilting a top-heavy optic stack onto a 45-degree canted sight does not reduce its roll mass or wrist load
+        // (keep isCantedSight parameter for signature compatibility without an inverted 0.65x discount).
+        double effTopHeavy = s.TopHeavyLoad;
+        _ = isCantedSight;
         double topTerm = effTopHeavy * (0.35 + 0.65 * gravSupport);
         double clutterTerm = s.RailClutterLoad * (0.30 + 0.70 * gravSupport);
 
@@ -111,59 +114,91 @@ public static class WeaponHandlingModel
         // - Unstocked pistols already get EFT's maximum lightweight native AimingSpeed -> no lightBonus double-dip.
         // - Unstocked carbines/shotguns (e.g. folded TOZ-106, Obrez, PM-9) lack a shoulder/cheek index point, so
         //   aligning iron sights takes slightly LONGER than a stocked carbine rather than getting a speed bonus!
-        double excess = Math.Max(0.0, handlingEffort - 1.0);
-        double lightBonus = (unstockedPistol || stocklessCarbine)
-            ? 0.0
-            : (Math.Max(0.0, 1.0 - handlingEffort) * 0.09 * inertiaScale);
-        double noStockAlignMult = stocklessCarbine
-            ? (1.0 - (0.10 + Math.Min(0.08, s.WeaponMassKg * 0.015)) * inertiaScale)
-            : 1.0;
-        double armAdsRaw = s.ArmRig.Active ? liveArm.CombinedAdsSpeedMult : s.SupportArm.AdsSpeedMult;
-        double armAdsMult = 1.0 + (armAdsRaw - 1.0) * (0.45 + 0.55 * gravSupport);
-        double adsSpeedMult = SafeMath.Clamp(
-            ((1.0 + lightBonus) / (1.0 + 0.56 * excess * inertiaScale)) * noStockAlignMult * armAdsMult,
-            0.22, 1.15);
+        double adsSpeedMult;
+        if (inertiaScale <= 1e-4)
+        {
+            adsSpeedMult = 1.0;
+        }
+        else
+        {
+            double excess = Math.Max(0.0, handlingEffort - 1.0);
+            double lightBonus = (unstockedPistol || stocklessCarbine)
+                ? 0.0
+                : (Math.Max(0.0, 1.0 - handlingEffort) * 0.09 * inertiaScale);
+            double noStockAlignMult = stocklessCarbine
+                ? (1.0 - (0.10 + Math.Min(0.08, s.WeaponMassKg * 0.015)) * inertiaScale)
+                : 1.0;
+            double armAdsRaw = s.ArmRig.Active ? liveArm.CombinedAdsSpeedMult : s.SupportArm.AdsSpeedMult;
+            double armAdsMult = 1.0 + (armAdsRaw - 1.0) * (0.45 + 0.55 * gravSupport) * Math.Min(1.0, inertiaScale);
+            adsSpeedMult = SafeMath.Clamp(
+                ((1.0 + lightBonus) / (1.0 + 0.56 * excess * inertiaScale)) * noStockAlignMult * armAdsMult,
+                0.22, 1.15);
+        }
 
         // 3D Mass Swinging & Roll Sway (scales MotionReact.SwayFactors X/Y/Z, SwaySpring damping/freq, and standing ADS idle sway).
         // Unstocked pistols and stockless carbines have no shoulder/cheek anchor so they must never get a -23% sway discount.
-        double swingPosture = stProf.SwingPosture;
+        // When MassSwingSwayScale == 0, cleanly bypass all sway/arm/floor tweaks to pure identity.
+        double swayPitchMult;
+        double swayYawMult;
+        double swayRollMult;
+        double aimInSwayAdd;
+        double springDampingMult;
+        double springFreqMult;
+        double idleSwayMult;
 
-        double iyRatio = s.YawInertia / 0.62;
-        double iyTerm = iyRatio <= 1.0 ? iyRatio : (1.0 + Math.Pow(iyRatio - 1.0, 0.74));
-        double ipDelta = Math.Max(-0.55, ipTerm - 1.0);
-        double iyDelta = Math.Max(-0.55, iyTerm - 1.0);
-        double irExcess = Math.Max(0.0, (s.RollInertia / 0.028) - 1.0);
+        if (swingScale <= 1e-4)
+        {
+            swayPitchMult = 1.0;
+            swayYawMult = 1.0;
+            swayRollMult = 1.0;
+            aimInSwayAdd = 0.0;
+            springDampingMult = 1.0;
+            springFreqMult = 1.0;
+            idleSwayMult = 1.0;
+        }
+        else
+        {
+            double swingPosture = stProf.SwingPosture;
+            double swingBlend = Math.Min(1.0, swingScale);
 
-        double minSwayFloor = unstockedPistol ? 0.96 : (stocklessCarbine ? 1.04 : 0.86);
-        double armPanRaw = s.ArmRig.Active ? liveArm.CombinedPanSwayMult : s.SupportArm.PanSwayMult;
-        double armPanMult = 1.0 + (armPanRaw - 1.0) * swingPosture;
-        double armPitchMult = 1.0 + (armPanRaw - 1.0) * 0.50 * swingPosture;
-        double swayPitchMult = SafeMath.Clamp(
-            (1.0 + (ipDelta * 0.38 + s.RailClutterLoad * 0.35 + effTopHeavy * 0.30) * swingScale * swingPosture) * armPitchMult,
-            minSwayFloor, 2.80);
-        double swayYawMult = SafeMath.Clamp(
-            (1.0 + (iyDelta * 0.42 + s.RailClutterLoad * 0.42 + effTopHeavy * 0.32) * swingScale * swingPosture) * armPanMult,
-            minSwayFloor, 3.00);
-        double swayRollMult = SafeMath.Clamp(
-            1.0 + (effTopHeavy * 2.10 + irExcess * 0.45 + s.RailClutterLoad * 0.55 - s.KeelStabilityBonus) * swingScale * swingPosture,
-            0.70, 4.20);
+            double iyRatio = s.YawInertia / 0.62;
+            double iyTerm = iyRatio <= 1.0 ? iyRatio : (1.0 + Math.Pow(iyRatio - 1.0, 0.74));
+            double ipDelta = Math.Max(-0.55, ipTerm - 1.0);
+            double iyDelta = Math.Max(-0.55, iyTerm - 1.0);
+            double irExcess = Math.Max(0.0, (s.RollInertia / 0.028) - 1.0);
 
-        // Aim-in settle sway boost on overloaded / top-heavy builds
-        double aimInSwayAdd = SafeMath.Clamp(
-            (s.StandingOverload * 0.65 + effTopHeavy * 0.68 + s.RailClutterLoad * 0.40) * swingScale * swingPosture,
-            0.0, 0.95);
+            double rawMinFloor = unstockedPistol ? 0.96 : (stocklessCarbine ? 1.04 : 0.86);
+            double minSwayFloor = 1.0 + (rawMinFloor - 1.0) * swingBlend;
+            double armPanRaw = s.ArmRig.Active ? liveArm.CombinedPanSwayMult : s.SupportArm.PanSwayMult;
+            double armPanMult = 1.0 + (armPanRaw - 1.0) * swingPosture * swingBlend;
+            double armPitchMult = 1.0 + (armPanRaw - 1.0) * 0.50 * swingPosture * swingBlend;
+            swayPitchMult = SafeMath.Clamp(
+                (1.0 + (ipDelta * 0.38 + s.RailClutterLoad * 0.35 + effTopHeavy * 0.30) * swingScale * swingPosture) * armPitchMult,
+                minSwayFloor, 2.80);
+            swayYawMult = SafeMath.Clamp(
+                (1.0 + (iyDelta * 0.42 + s.RailClutterLoad * 0.42 + effTopHeavy * 0.32) * swingScale * swingPosture) * armPanMult,
+                minSwayFloor, 3.00);
+            swayRollMult = SafeMath.Clamp(
+                1.0 + (effTopHeavy * 2.10 + irExcess * 0.45 + s.RailClutterLoad * 0.55 - s.KeelStabilityBonus) * swingScale * swingPosture,
+                0.70, 4.20);
 
-        // Rotational spring overshoot on heavy / top-heavy builds (keeps normal M4/AK/P90 crisp)
-        double overshootDrive = Math.Max(0.0, handlingEffort - 1.15) * 0.22 + effTopHeavy * 0.45;
-        double springDampingMult = SafeMath.Clamp(1.0 - overshootDrive * swingScale * swingPosture, 0.46, 1.04);
-        double springFreqMult = SafeMath.Clamp(1.0 - overshootDrive * 0.85 * swingScale * swingPosture, 0.50, 1.05);
+            // Aim-in settle sway boost on overloaded / top-heavy builds
+            aimInSwayAdd = SafeMath.Clamp(
+                (s.StandingOverload * 0.65 + effTopHeavy * 0.68 + s.RailClutterLoad * 0.40) * swingScale * swingPosture,
+                0.0, 0.95);
 
-        // Standing offhand ADS idle sway multiplier (drives Breath.Intensity on overloaded / top-heavy builds;
-        // drops cleanly back toward 1.0x on normal carbines and when crouched/prone/mounted/bipod!)
-        double idleGrav = stProf.RecoilGravitySupport;
-        double idleSwayMult = SafeMath.Clamp(
-            1.0 + (s.StandingOverload * 1.10 + effTopHeavy * 1.25 + s.RailClutterLoad * 0.75) * swingScale * idleGrav,
-            1.0, 2.85);
+            // Rotational spring overshoot on heavy / top-heavy builds (keeps normal M4/AK/P90 crisp)
+            double overshootDrive = Math.Max(0.0, handlingEffort - 1.15) * 0.22 + effTopHeavy * 0.45;
+            springDampingMult = SafeMath.Clamp(1.0 - overshootDrive * swingScale * swingPosture, 0.46, 1.04);
+            springFreqMult = SafeMath.Clamp(1.0 - overshootDrive * 0.85 * swingScale * swingPosture, 0.50, 1.05);
+
+            // Standing offhand ADS idle sway multiplier (drives Breath.Intensity on overloaded / top-heavy builds;
+            // drops cleanly back toward 1.0x on normal carbines and when crouched/prone/mounted/bipod!)
+            double idleGrav = stProf.RecoilGravitySupport;
+            idleSwayMult = SafeMath.Clamp(
+                1.0 + (s.StandingOverload * 1.10 + effTopHeavy * 1.25 + s.RailClutterLoad * 0.75) * swingScale * idleGrav,
+                1.0, 2.85);
+        }
 
         return new HandlingEvaluation(
             handlingEffort: handlingEffort,

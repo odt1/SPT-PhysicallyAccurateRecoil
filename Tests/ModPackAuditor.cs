@@ -14,7 +14,7 @@ namespace PhysicallyAccurateRecoil.Tests;
 /// weapClass/ammoCaliber from their clone target), stock HasShoulderContact bugs, pistol-grip
 /// stock subtrees (SVD), extreme receiver weights, unparseable barrels, ammo sanitizer hits,
 /// and unknown calibers.
-/// Usage: dotnet run --project Tests -- --audit-mods [modsDir] [--data sptDbDir] [--verbose]
+/// Usage: dotnet run --project Tests -- --audit-mods [modsDir] [--data sptDbDir] [--verbose] [--strict]
 /// </summary>
 internal static class ModPackAuditor
 {
@@ -24,8 +24,10 @@ internal static class ModPackAuditor
     private const string ParentAmmo = "5485a8684bdc2da71d8b4567";
     private const string ParentBarrel = "555ef6e44bdc2de9068b457e";
     private const string ParentStock = "55818a594bdc2db9688b456a";
+    private const string ParentMuzzle = "5448fe394bdc2d0d028b456c";
     private const string ParentSilencer = "550aa4cd4bdc2dd8348b456c";
-    private const string ParentMuzzle = "5448fe7a4bdc2d6f028b456b";
+    private const string ParentFlashHider = "550aa4bf4bdc2dd6348b456b";
+    private const string ParentMuzzleCombo = "550aa4dd4bdc2dc9348b4569";
     private const string ParentForegrip = "55818af64bdc2d5b648b4570";
 
     private sealed class ItemRecord
@@ -43,6 +45,9 @@ internal static class ModPackAuditor
         public double? Rpm;
         public double? Weight;
         public double? Recoil;
+        public double? Ergonomics;
+        public double? Loudness;
+        public string? MuzzleModType;
         public double? Velocity;
         public double? CenterOfImpact;
         public double? BulletMassGram;
@@ -65,6 +70,9 @@ internal static class ModPackAuditor
         public double Rpm;
         public double Weight;
         public double Recoil;
+        public double Ergonomics;
+        public double Loudness;
+        public string MuzzleModType = string.Empty;
         public bool HasVelocityOrCoi;
         public double BulletMassGram = -1.0;
         public double InitialSpeed = -1.0;
@@ -79,6 +87,7 @@ internal static class ModPackAuditor
     public static int Run(string[] args)
     {
         bool verbose = Array.Exists(args, a => a.Equals("--verbose", StringComparison.OrdinalIgnoreCase));
+        bool strict = Array.Exists(args, a => a.Equals("--strict", StringComparison.OrdinalIgnoreCase));
         string modsDir = DefaultModsDir;
         string sptDataDir = PhysicsMatrixAuditor.DefaultSptDataDir;
 
@@ -227,6 +236,9 @@ internal static class ModPackAuditor
                 Rpm = chain.Select(c => c.Rpm).FirstOrDefault(v => v.HasValue) ?? 0.0,
                 Weight = chain.Select(c => c.Weight).FirstOrDefault(v => v.HasValue) ?? 0.0,
                 Recoil = chain.Select(c => c.Recoil).FirstOrDefault(v => v.HasValue) ?? 0.0,
+                Ergonomics = chain.Select(c => c.Ergonomics).FirstOrDefault(v => v.HasValue) ?? 0.0,
+                Loudness = chain.Select(c => c.Loudness).FirstOrDefault(v => v.HasValue) ?? 0.0,
+                MuzzleModType = chain.Select(c => c.MuzzleModType).FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? string.Empty,
                 HasVelocityOrCoi = chain.Any(c => c.Velocity.HasValue || c.CenterOfImpact.HasValue),
                 BulletMassGram = chain.Select(c => c.BulletMassGram).FirstOrDefault(v => v.HasValue) ?? -1.0,
                 InitialSpeed = chain.Select(c => c.InitialSpeed).FirstOrDefault(v => v.HasValue) ?? -1.0,
@@ -242,10 +254,15 @@ internal static class ModPackAuditor
         // 3. Audit every modded item
         int weaponsFound = 0, weaponsWithRule = 0;
         int stocksFound = 0, stocksGuarded = 0, barrelsFound = 0, barrelsParsed = 0, ammoFound = 0, ammoSanitized = 0;
+        int muzzlesFound = 0, foregripsFound = 0;
 
         var unknownCalibers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var weaponAnomalies = new List<string>();
         var stockAnomalies = new List<string>();
+        var muzzleCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var muzzleDetails = new List<string>();
+        var foregripCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var foregripDetails = new List<string>();
         var unparsedBarrels = new List<string>();
         var sanitizedAmmo = new List<string>();
         var weaponsWithoutRule = new List<string>();
@@ -384,19 +401,71 @@ internal static class ModPackAuditor
                 continue;
             }
 
-            // Suppress unused constant warnings while documenting tracked parents
-            _ = ParentSilencer;
-            _ = ParentMuzzle;
-            _ = ParentForegrip;
+            // E. Modded Muzzles & Silencers
+            if (IsDescendant(res.EffectiveParent, ParentMuzzle)
+                || IsDescendant(res.EffectiveParent, ParentSilencer)
+                || IsDescendant(res.EffectiveParent, ParentFlashHider)
+                || IsDescendant(res.EffectiveParent, ParentMuzzleCombo))
+            {
+                muzzlesFound++;
+                bool isSilClass = IsDescendant(res.EffectiveParent, ParentSilencer);
+                bool isSilType = res.MuzzleModType.Equals("silencer", StringComparison.OrdinalIgnoreCase)
+                    || res.MuzzleModType.Equals("pms", StringComparison.OrdinalIgnoreCase);
+                bool isBrakeOrComp = res.MuzzleModType.Equals("brake", StringComparison.OrdinalIgnoreCase)
+                    || res.MuzzleModType.Equals("conpensator", StringComparison.OrdinalIgnoreCase);
+                bool hasChildMuz = res.SlotNames.Any(s => s.Contains("muzzle", StringComparison.OrdinalIgnoreCase));
+
+                string mCls;
+                if (PartClassificationRules.IsIgnoredByOverride(id))
+                    mCls = "Ignored(Override)";
+                else if (rules.TryGetPartOverride(id, out PartOverrideEntry po) && po.MuzzleType.HasValue)
+                    mCls = po.MuzzleType.Value.ToString() + "(Override)";
+                else if (isSilClass && PartClassificationRules.IsSilencerParentedBarrel(searchText, res.Loudness, res.MuzzleModType, id))
+                    mCls = "SilencerParentedBarrel";
+                else if (PartClassificationRules.IsFalseSilencerMuzzleBrake(isSilClass, isSilType, searchText, res.Loudness))
+                    mCls = "MuzzleBrake(FalseSilFix)";
+                else if (isSilClass || isSilType)
+                    mCls = PartClassificationRules.IsFlowThroughSuppressor(searchText) ? "FlowSuppressor" : "Suppressor";
+                else if (PartClassificationRules.IsThreadProtectorOrAdapter(searchText, res.Recoil, isBrakeOrComp, hasChildMuz))
+                    mCls = "ThreadCap/Adapter";
+                else
+                    mCls = PartClassificationRules.ClassifyNonSilencerMuzzle(res.MuzzleModType, res.Recoil, searchText, id).ToString();
+
+                muzzleCounts[mCls] = muzzleCounts.TryGetValue(mCls, out int mc) ? mc + 1 : 1;
+                if (verbose)
+                    muzzleDetails.Add($"[{raw.ModName}] {id} | {displayName} -> {mCls} (mmt={res.MuzzleModType}, rec={res.Recoil:0.#}%, loud={res.Loudness:0})");
+                continue;
+            }
+
+            // F. Modded Foregrips
+            if (IsDescendant(res.EffectiveParent, ParentForegrip))
+            {
+                foregripsFound++;
+                string fgCls;
+                if (PartClassificationRules.IsIgnoredByOverride(id))
+                    fgCls = "Ignored(Override)";
+                else if (PartClassificationRules.IsCarryHandleNotForegrip(searchText))
+                    fgCls = "CarryHandle(Skipped)";
+                else
+                    fgCls = PartClassificationRules.EvaluateForegripPrior(id, searchText, res.Ergonomics, res.Recoil).ToDisplayStyle().ToString();
+
+                foregripCounts[fgCls] = foregripCounts.TryGetValue(fgCls, out int fc) ? fc + 1 : 1;
+                if (verbose)
+                    foregripDetails.Add($"[{raw.ModName}] {id} | {displayName} -> {fgCls} (ergo={res.Ergonomics:0.#}, rec={res.Recoil:0.#}%)");
+                continue;
+            }
         }
 
-        Console.WriteLine("=== PAR Third-Party Mod Pack Auditor v2 (Full Clone-Chain Resolution) ===");
+        int fallbackWeapons = weaponsFound - weaponsWithRule;
+        Console.WriteLine($"=== PAR Third-Party Mod Pack Auditor v2 ({(strict ? "STRICT" : "DIAGNOSTIC")}, Full Clone-Chain Resolution) ===");
         Console.WriteLine($"Mods Dir:          {modsDir}");
         Console.WriteLine($"Vanilla DB Items:  {vanillaLoaded} ({(vanillaLoaded > 0 ? "loaded" : "not found")})");
         Console.WriteLine($"PAR Rules:         {string.Join(" + ", rules.LoadedFiles)} (weapons={rules.Weapons.Count}, calibers={rules.Calibers.Count})");
         Console.WriteLine($"Files Scanned:     {filesScanned} | Modded Items: {moddedItemsSeen}");
-        Console.WriteLine($"Modded Weapons:    {weaponsFound} (explicit rule={weaponsWithRule}, fallback={weaponsFound - weaponsWithRule}, structural flags={weaponAnomalies.Count})");
+        Console.WriteLine($"Modded Weapons:    {weaponsFound} (explicit rule={weaponsWithRule}, fallback={fallbackWeapons}, structural flags={weaponAnomalies.Count})");
         Console.WriteLine($"Modded Stocks:     {stocksFound} (PAR guards neutralized={stocksGuarded}, unhandled anomalies={stockAnomalies.Count})");
+        Console.WriteLine($"Modded Muzzles:    {muzzlesFound} ({string.Join(", ", muzzleCounts.OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value}"))})");
+        Console.WriteLine($"Modded Foregrips:  {foregripsFound} ({string.Join(", ", foregripCounts.OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value}"))})");
         Console.WriteLine($"Modded Barrels:    {barrelsFound} (length parsed={barrelsParsed}/{barrelsFound}, unparsed={unparsedBarrels.Count})");
         Console.WriteLine($"Modded Ammo:       {ammoFound} (sanitizer guards fired={ammoSanitized})");
         Console.WriteLine($"Unknown Calibers:  {unknownCalibers.Count}");
@@ -433,6 +502,29 @@ internal static class ModPackAuditor
         {
             Console.WriteLine($"\n--- Modded Weapons Without Explicit Override Rule ({weaponsWithoutRule.Count}) ---");
             foreach (string w in weaponsWithoutRule) Console.WriteLine("  " + w);
+        }
+        if (verbose && muzzleDetails.Count > 0)
+        {
+            Console.WriteLine($"\n--- Modded Muzzle Classifications ({muzzleDetails.Count}) ---");
+            foreach (string m in muzzleDetails) Console.WriteLine("  " + m);
+        }
+        if (verbose && foregripDetails.Count > 0)
+        {
+            Console.WriteLine($"\n--- Modded Foregrip Classifications ({foregripDetails.Count}) ---");
+            foreach (string f in foregripDetails) Console.WriteLine("  " + f);
+        }
+
+        if (strict)
+        {
+            bool hasStrictFailure = unknownCalibers.Count > 0
+                || weaponAnomalies.Count > 0
+                || stockAnomalies.Count > 0
+                || fallbackWeapons > 0;
+            if (hasStrictFailure)
+            {
+                Console.WriteLine($"\n[STRICT FAIL] Unresolved mod-pack items: unknownCalibers={unknownCalibers.Count}, weaponAnomalies={weaponAnomalies.Count}, stockAnomalies={stockAnomalies.Count}, fallbackWeapons={fallbackWeapons}");
+                return 1;
+            }
         }
 
         return 0;
@@ -488,6 +580,9 @@ internal static class ModPackAuditor
             rec.Rpm = GetNumNull(props, "bFirerate");
             rec.Weight = GetNumNull(props, "Weight");
             rec.Recoil = GetNumNull(props, "Recoil");
+            rec.Ergonomics = GetNumNull(props, "Ergonomics");
+            rec.Loudness = GetNumNull(props, "Loudness");
+            rec.MuzzleModType = GetStrNull(props, "muzzleModType");
             rec.Velocity = GetNumNull(props, "Velocity");
             rec.CenterOfImpact = GetNumNull(props, "CenterOfImpact");
             rec.BulletMassGram = GetNumNull(props, "BulletMassGram");

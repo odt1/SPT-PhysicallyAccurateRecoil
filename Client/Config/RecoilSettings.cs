@@ -9,6 +9,7 @@ internal static class RecoilSettings
 {
     private static ConfigFile? _config;
     private static bool _suppressPresetCallback;
+    private static bool _suppressNotify;
 
     // 01. General
     public static ConfigEntry<bool> Enabled = null!;
@@ -170,11 +171,11 @@ internal static class RecoilSettings
             new AcceptableValueRange<float>(0.0f, 2.5f), new ConfigurationManagerAttributes { Order = 80 }));
 
         EnablePhysicsArmStamina = config.Bind(secHandle, "Enable Physics Arm Stamina", true, new ConfigDescription(
-            "[Physics Overhaul] ON (default) replaces BSG's flat sqrt(weight) ADS drain with shoulder cantilever torque + top-heavy roll holding effort (~30 s standing ADS for a 11.5 kg PKM, ~100 s for a 3.8 kg M4A1, minimal mounted/bipod/prone) plus dynamic firing recoil energy drain.",
+            "[Physics Overhaul] ON (default) replaces BSG's flat sqrt(weight) ADS drain with shoulder cantilever torque + top-heavy roll holding effort (~20 s standing ADS for an 11.5 kg PKM, ~55 s for a 3.8 kg M4A1 at Strength 0, minimal mounted/bipod/prone) plus dynamic firing recoil energy drain.",
             null, new ConfigurationManagerAttributes { Order = 70 }));
 
         AdsStaminaHoldScale = config.Bind(secHandle, "ADS Holding Stamina Scale", 1.0f, new ConfigDescription(
-            "[Gameplay / Realism] Scales static arm stamina drain while holding ADS (1.0 = ~30 s standing on PKM, ~100 s on M4A1; Strength skill, arm injuries, crouch, prone, mount, and bipod still apply natively).",
+            "[Gameplay / Realism] Scales static arm stamina drain while holding ADS (1.0 = ~20 s standing on PKM, ~55 s on M4A1 at Strength 0; Strength skill, arm injuries, crouch, prone, mount, and bipod still apply natively).",
             new AcceptableValueRange<float>(0.2f, 2.5f), new ConfigurationManagerAttributes { Order = 60 }));
 
         DynamicFiringStaminaDrain = config.Bind(secHandle, "Dynamic Firing Stamina Drain", 1.0f, new ConfigDescription(
@@ -186,7 +187,7 @@ internal static class RecoilSettings
             new AcceptableValueRange<float>(0.0f, 0.30f), new ConfigurationManagerAttributes { Order = 45, IsAdvanced = true, ShowRangeAsPercent = true }));
 
         EnableRecoilWalkDrag = config.Bind(secHandle, "Recoil Counters Forward Walk", true, new ConfigDescription(
-            "[Physics Overhaul] ON (default) models directional walk-and-shoot physics: sustained rearward recoil thrust slows forward walking speed (most noticeable dumping heavy LMGs/battle rifles), backpedaling over heels increases climb, and strafing increases horizontal scatter.",
+            "[Physics Overhaul] ON (default) applies physical rearward recoil impulse pushback against forward walking velocity while firing (most noticeable dumping heavy LMGs and battle rifles; never pushes stationary players into walls or speeds up backpedaling). Backpedal and strafe recoil penalties are controlled separately by Movement Recoil Penalty Scale.",
             null, new ConfigurationManagerAttributes { Order = 40 }));
 
         RecoilWalkDragScale = config.Bind(secHandle, "Recoil Forward-Walk Drag Scale", 1.0f, new ConfigDescription(
@@ -392,6 +393,7 @@ internal static class RecoilSettings
             return;
 
         _suppressPresetCallback = true;
+        _suppressNotify = true;
         bool prevSave = _config.SaveOnConfigSet;
         _config.SaveOnConfigSet = false;
         try
@@ -407,6 +409,7 @@ internal static class RecoilSettings
         {
             _config.SaveOnConfigSet = prevSave;
             if (prevSave) _config.Save();
+            _suppressNotify = false;
             _suppressPresetCallback = false;
         }
         NotifyChanged();
@@ -578,6 +581,8 @@ internal static class RecoilSettings
 
     private static void NotifyChanged()
     {
+        if (_suppressNotify)
+            return;
         try { OnSettingsChanged?.Invoke(); }
         catch { /* never throw from BepInEx settings UI */ }
     }

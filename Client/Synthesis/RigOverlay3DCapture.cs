@@ -306,19 +306,14 @@ internal static partial class EftWeaponSynthesizer
             catch { }
 
             bool isFolded = false;
-            try
-            {
-                FoldableComponent? fold = weapon.GetItemComponent<FoldableComponent>();
-                isFolded = fold != null && fold.Folded;
-            }
-            catch { }
+            try { isFolded = weapon.Folded; } catch { isFolded = false; }
 
             PistolGrip? pgMod = null;
             Foregrip? fgMod = null;
             for (int i = 0; i < allMods.Count; i++)
             {
                 if (pgMod == null && allMods[i] is PistolGrip pg) pgMod = pg;
-                else if (fgMod == null && allMods[i] is Foregrip fg) fgMod = fg;
+                else if (fgMod == null && allMods[i] is Foregrip fg && !ModPartClassifier.ClassifyForegrip(fg).IsCarryHandle) fgMod = fg;
             }
 
             bool GetRigidPos(Transform tf, out Vector3 loc)

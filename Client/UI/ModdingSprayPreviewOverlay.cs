@@ -453,6 +453,37 @@ internal static class ModdingSprayPreviewOverlay
         GUI.Label(new Rect(lx, cy, cw, 15f), _statLine2, s2);
     }
 
+    private readonly struct ScopeMapper
+    {
+        private readonly float _originX;
+        private readonly float _originY;
+        private readonly float _halfPlotW;
+        private readonly float _plotH;
+        private readonly float _maxUp;
+        private readonly float _minDown;
+        private readonly float _invPitchSpan;
+        private readonly float _invMaxSide;
+
+        public ScopeMapper(float originX, float originY, float plotW, float plotH, float maxUp, float minDown, float maxSide)
+        {
+            _originX = originX;
+            _originY = originY;
+            _halfPlotW = plotW * 0.5f;
+            _plotH = plotH;
+            _maxUp = maxUp;
+            _minDown = minDown;
+            _invPitchSpan = 1f / (maxUp + minDown);
+            _invMaxSide = 1f / maxSide;
+        }
+
+        public Vector2 Map(float yawDeg, float pitchDeg)
+        {
+            float nx = Mathf.Clamp(yawDeg * _invMaxSide, -1f, 1f);
+            float ny = Mathf.Clamp(pitchDeg, -_minDown, _maxUp);
+            return new Vector2(_originX + nx * _halfPlotW, _originY - ny * _invPitchSpan * _plotH);
+        }
+    }
+
     private static void DrawScopeCanvas(Rect scope, WeaponUiPreviewResult cur, WeaponUiPreviewResult? cmp)
     {
         DrawRect(scope, ScopeBg);
@@ -467,21 +498,13 @@ internal static class ModdingSprayPreviewOverlay
 
         float originX = scope.x + scope.width * 0.5f;
         float originY = scope.y + pad + plotH * (maxUp / (maxUp + minDown));
-
-        Vector2 Map(float yawDeg, float pitchDeg)
-        {
-            float nx = Mathf.Clamp(yawDeg / maxSide, -1f, 1f);
-            float ny = Mathf.Clamp(pitchDeg, -minDown, maxUp);
-            float px = originX + nx * (plotW * 0.5f);
-            float py = originY - (ny / (maxUp + minDown)) * plotH;
-            return new Vector2(px, py);
-        }
+        var mapper = new ScopeMapper(originX, originY, plotW, plotH, maxUp, minDown, maxSide);
 
         // Subtle gridlines (horizontal every 50% of maxUp, vertical at +/-50% of maxSide)
-        DrawRect(new Rect(scope.x + 1f, Map(0f, maxUp * 0.5f).y, scope.width - 2f, 1f), ScopeGrid);
-        DrawRect(new Rect(scope.x + 1f, Map(0f, maxUp).y, scope.width - 2f, 1f), ScopeGrid);
-        DrawRect(new Rect(Map(-maxSide * 0.5f, 0f).x, scope.y + 1f, 1f, scope.height - 2f), ScopeGrid);
-        DrawRect(new Rect(Map(maxSide * 0.5f, 0f).x, scope.y + 1f, 1f, scope.height - 2f), ScopeGrid);
+        DrawRect(new Rect(scope.x + 1f, mapper.Map(0f, maxUp * 0.5f).y, scope.width - 2f, 1f), ScopeGrid);
+        DrawRect(new Rect(scope.x + 1f, mapper.Map(0f, maxUp).y, scope.width - 2f, 1f), ScopeGrid);
+        DrawRect(new Rect(mapper.Map(-maxSide * 0.5f, 0f).x, scope.y + 1f, 1f, scope.height - 2f), ScopeGrid);
+        DrawRect(new Rect(mapper.Map(maxSide * 0.5f, 0f).x, scope.y + 1f, 1f, scope.height - 2f), ScopeGrid);
 
         // Crosshair axes through (0,0)
         DrawRect(new Rect(scope.x + 1f, originY, scope.width - 2f, 1f), ScopeAxis);
@@ -492,10 +515,10 @@ internal static class ModdingSprayPreviewOverlay
         GUI.Label(new Rect(scope.xMax - 36f, originY - 12f, 34f, 13f), _sideScaleLabel, _microStyle!);
 
         // Draw Current trace (amber) first, then Hovered trace (cyan) cleanly on top
-        DrawSprayTrace(cur, Map, ColAmberLine, ColAmber, isOverlay: false);
+        DrawSprayTrace(cur, in mapper, ColAmberLine, ColAmber, isOverlay: false);
         if (cmp != null)
         {
-            DrawSprayTrace(cmp, Map, ColCyanLine, ColCyan, isOverlay: true);
+            DrawSprayTrace(cmp, in mapper, ColCyanLine, ColCyan, isOverlay: true);
         }
 
         // Origin crosshair dot
@@ -504,7 +527,7 @@ internal static class ModdingSprayPreviewOverlay
 
     private static void DrawSprayTrace(
         WeaponUiPreviewResult preview,
-        Func<float, float, Vector2> map,
+        in ScopeMapper mapper,
         Color lineCol,
         Color dotCol,
         bool isOverlay)
@@ -513,10 +536,10 @@ internal static class ModdingSprayPreviewOverlay
         if (trace != null && trace.Length >= 2)
         {
             float thickness = isOverlay ? 1.7f : 1.5f;
-            Vector2 prev = map(trace[0].YawDeg, trace[0].PitchDeg);
+            Vector2 prev = mapper.Map(trace[0].YawDeg, trace[0].PitchDeg);
             for (int i = 1; i < trace.Length; i++)
             {
-                Vector2 cur = map(trace[i].YawDeg, trace[i].PitchDeg);
+                Vector2 cur = mapper.Map(trace[i].YawDeg, trace[i].PitchDeg);
                 DrawLine(prev, cur, thickness, lineCol);
                 prev = cur;
             }
@@ -529,13 +552,13 @@ internal static class ModdingSprayPreviewOverlay
             float half = sz * 0.5f;
             for (int i = 0; i < shots.Length; i++)
             {
-                Vector2 pt = map(shots[i].YawDeg, shots[i].PitchDeg);
+                Vector2 pt = mapper.Map(shots[i].YawDeg, shots[i].PitchDeg);
                 DrawRect(new Rect(pt.x - half, pt.y - half, sz, sz), dotCol);
             }
         }
 
         // End marker ring
-        Vector2 endPt = map(preview.EndYawDeg, preview.EndPitchDeg);
+        Vector2 endPt = mapper.Map(preview.EndYawDeg, preview.EndPitchDeg);
         DrawBorder(new Rect(endPt.x - 3.5f, endPt.y - 3.5f, 7f, 7f), dotCol);
     }
 
